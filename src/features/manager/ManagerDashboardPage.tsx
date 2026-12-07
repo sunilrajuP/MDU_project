@@ -4,7 +4,6 @@ import { useGetJobsQuery } from '@/api/baseApi';
 import { useAppSelector } from '@/store/hooks';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { selectAllUsers } from '@/features/teamlead/teamSlice';
-import { selectAllJobs } from '@/features/jobs/jobsSlice';
 import { computeJobCounts, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
 import { JobCard } from '@/features/jobs/components/JobCard';
 import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
@@ -27,17 +26,17 @@ export function ManagerDashboardPage() {
   const detailsPath = PATHS.MANAGEMENT_JOB_DETAILS_ROUTE;
   const editPath = PATHS.MANAGEMENT_EDIT_JOB_ROUTE;
   const users = useAppSelector(selectAllUsers);
-  const allJobs = useAppSelector(selectAllJobs);
-  const jobsFromApi = allJobs.filter((job) => job.jobsApiListed);
 
   const [filter, setFilter] = useState<StatusFilterKey>('total');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  // Keep the dashboard limited to jobs previously returned by the jobs API, including offline.
-  const { isFetching } = useGetJobsQuery();
+  const { data, isFetching, isError } = useGetJobsQuery(undefined, {
+    refetchOnMountOrArgChange: true,
+  });
+  const apiJobs = !isFetching && !isError ? data?.jobs ?? [] : [];
 
-  const scopedJobs = scopeJobsToActor(jobsFromApi, actor);
+  const scopedJobs = scopeJobsToActor(apiJobs, actor);
   const counts = computeJobCounts(scopedJobs);
   const overdueCount = scopedJobs.filter(isJobOverdue).length;
 
@@ -117,8 +116,9 @@ export function ManagerDashboardPage() {
         </div>
       </div>
 
-      {isFetching && jobsFromApi.length === 0 && <p className={styles.empty}>Loading jobs…</p>}
-      {!isFetching && visibleJobs.length === 0 && <p className={styles.empty}>No jobs match this filter.</p>}
+      {isFetching && <p className={styles.empty}>Loading jobs…</p>}
+      {isError && <p className={styles.empty} role="alert">Could not load jobs from the server.</p>}
+      {!isFetching && !isError && visibleJobs.length === 0 && <p className={styles.empty}>No jobs match this filter.</p>}
 
       <div className={styles.list}>
         {pageJobs.map((job) => (

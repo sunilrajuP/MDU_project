@@ -51,11 +51,10 @@ export const jobsRepo = {
     return db.transaction('rw', db.jobs, async () => {
       const cached = await db.jobs.toArray();
       const byId = new Map(cached.map((job) => [job.id, job]));
-      const jobs: Job[] = rows.map((row) => {
+      const jobs = rows.map((row) => {
         const existing = byId.get(String(row.id));
-        const job = existing && (existing.dirty || Date.parse(existing.updatedAt) >= requestedAt)
+        return existing && (existing.dirty || Date.parse(existing.updatedAt) >= requestedAt)
           ? existing : map(row, existing);
-        return { ...job, jobsApiListed: true };
       });
       jobs.push(...cached.filter((job) => (job.dirty || Date.parse(job.updatedAt) >= requestedAt)
         && !jobs.some((row) => row.id === job.id)));

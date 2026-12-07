@@ -130,7 +130,6 @@ describe('job card metadata loading', () => {
     expect(within(otherCard).getAllByText('Not available')).toHaveLength(2);
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(['/api/jobs']);
     expect(await jobsRepo.getById('local-only')).toMatchObject({ siteName: 'Local Draft' });
-    expect(await jobsRepo.getById('21')).toMatchObject({ jobsApiListed: true });
 
     fireEvent.click(screen.getByRole('link', { name: 'View more details for Metadata Site' }));
     expect(await screen.findByText('Detail Creator')).toBeTruthy();
@@ -141,7 +140,6 @@ describe('job card metadata loading', () => {
     stores.push(fresh);
     await runHydrators(fresh.dispatch);
     expect(selectJobById(fresh.getState(), '21')?.createdByName).toBe('Detail Creator');
-    expect(selectJobById(fresh.getState(), '21')?.jobsApiListed).toBe(true);
     expect(selectJobById(fresh.getState(), '22')?.siteName).toBe('Other Site');
   });
 

@@ -102,8 +102,6 @@ export interface Job {
   /** Local-first bookkeeping (offline-data hard rule: every mutable table carries this). */
   dirty: boolean;
   syncStatus: 'synced' | 'pending' | 'failed';
-  /** True after this job has been returned by GET /api/jobs. */
-  jobsApiListed?: boolean;
   /** Retains retry access if an unsynced reassignment moves the job away from its Team Lead. */
   pendingEditBy?: AssignmentActor;
   rev?: number;
