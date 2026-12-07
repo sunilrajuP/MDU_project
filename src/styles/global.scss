@@ -29,6 +29,16 @@ textarea {
   font-family: inherit;
 }
 
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    filter: brightness(1.15);
+  }
+
+  button:not(:disabled):not(:focus-visible):hover {
+    outline: $border-width-default solid $color-nav-active;
+  }
+}
+
 a {
   color: inherit;
 }

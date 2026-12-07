@@ -1,0 +1,38 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2;
+}
+
+.pageControls {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+}
+
+.pageSummary {
+  color: $color-text-secondary;
+  font-size: $font-size-md;
+}
+
+.pageButton {
+  @include touch-target;
+  @include focus-visible-ring;
+  padding: 0 $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-primary;
+  font-size: $font-size-md;
+  cursor: pointer;
+
+  &:disabled {
+    color: $color-text-faint;
+    cursor: not-allowed;
+  }
+}

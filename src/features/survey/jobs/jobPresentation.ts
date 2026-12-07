@@ -22,11 +22,11 @@ export interface JobAction {
 export function jobAction(job: SurveyorJobSummary): JobAction | null {
   switch (job.status) {
     case 'not_started':
-      return { label: 'Start Survey', to: PATHS.SURVEYOR_JOB_OVERVIEW(job.jobRef) };
+      return { label: 'Start Survey', to: PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE };
     case 'in_progress':
-      return { label: 'Continue Survey', to: PATHS.SURVEYOR_JOB_RUNBOOK(job.jobRef) };
+      return { label: 'Continue Survey', to: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE };
     case 'returned':
-      return { label: 'Rework', to: PATHS.SURVEYOR_JOB_RUNBOOK(job.jobRef) };
+      return { label: 'Rework', to: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE };
     default:
       return null;
   }

@@ -155,7 +155,7 @@ describe('role login and roster selection', () => {
     ]));
     const assignedSurveyorId = role === 'Manager' ? 8 : 9;
     const result = await store.dispatch(createJob({
-      siteName: job.siteName, siteAddress: job.address, scheduledDate: '2026-12-01',
+      siteName: 'New Site', siteAddress: job.address, scheduledDate: '2026-12-01',
       assignedSurveyorId, notes: '',
     })).unwrap();
     const assignment = role === 'Manager' ? result.assignedTo : result.assignedSurveyor;
@@ -218,6 +218,6 @@ describe('shared management features', () => {
     expect(screen.getByRole('link', { name: 'Create Job' }).getAttribute('href')).toBe('/createJob');
     expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull();
     expect(screen.getByRole('link', { name: 'View more details for Shared Site' }).getAttribute('href'))
-      .toBe('/dashboard/jobdetails/21');
+      .toBe('/dashboard/jobdetails');
   });
 });

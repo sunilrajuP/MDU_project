@@ -60,7 +60,7 @@ describe('BFD Selector carousel', () => {
     const carousel = screen.getByRole('region', { name: 'BFD Selector' });
     expect(row('bfd').getAttribute('aria-expanded')).toBe('true');
     expect(carousel.closest('#runbook-bfd-body')).toBeTruthy(); // inside the BFD section body
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000004/runbook');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
     expect(within(carousel).getByText('Question 1 of 6')).toBeTruthy();
     expect(within(carousel).getByRole('list', { name: 'BFD selector steps' }).children).toHaveLength(7);
     expect(within(carousel).getByRole('button', { name: 'Previous' })).toHaveProperty('disabled', true);

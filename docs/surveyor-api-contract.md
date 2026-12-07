@@ -107,6 +107,7 @@ Query: `status` optional (`not_started | in_progress | returned | submitted`). A
       "address": "12–18 Bourke Street, Melbourne VIC",
       "status": "in_progress",
       "scheduledDate": "2026-10-01",
+      "latestSurveyorAssignedAt": "2026-09-25",
       "progress": { "percent": 35, "currentStep": "Floor Survey" },
       "sync": { "state": "synced", "lastSyncedAt": "2026-10-01T09:41:00Z" },
       "returned": null
@@ -129,6 +130,7 @@ Query: `status` optional (`not_started | in_progress | returned | submitted`). A
 }
 ```
 `sync.state`: `synced | pending | failed`. The client overrides this with its local state while offline.
+`latestSurveyorAssignedAt` is optional; the client maps it from the job response when available.
 
 ### 2. GET `/api/surveyor/jobs/{jobRef}`
 ```json

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { router } from '@/app/router';
 import { setSimulatedOffline } from '@/dev/devNetwork';
 import { authHydrated } from '@/features/auth/authSlice';
@@ -24,7 +24,10 @@ function renderAt(path: string, role: Role = 'Surveyor') {
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 beforeEach(() => setSimulatedOffline(false));
-afterEach(() => setSimulatedOffline(false));
+afterEach(() => {
+  setSimulatedOffline(false);
+  vi.restoreAllMocks();
+});
 
 describe('Surveyor layout and routes', () => {
   it('shows My Jobs at /survey with My Jobs and Account navigation', () => {
@@ -64,7 +67,7 @@ describe('Surveyor layout and routes', () => {
 });
 
 describe('dev-only network toggle', () => {
-  it('simulates offline and online, and the connection pill follows it', () => {
+  it('does not change the browser connection pill when toggled', () => {
     renderAt('/survey');
     const toggle = screen.getByRole('switch', { name: 'Network' });
     expect(toggle.getAttribute('aria-checked')).toBe('true');
@@ -72,11 +75,31 @@ describe('dev-only network toggle', () => {
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(navigator.onLine).toBe(false);
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(navigator.onLine).toBe(true);
+    expect(screen.getByText('Online')).toBeTruthy();
 
     fireEvent.click(toggle);
     expect(navigator.onLine).toBe(true);
     expect(screen.getByText('Online')).toBeTruthy();
+  });
+
+  it('reflects browser connectivity independently of the toggle', () => {
+    let connected = false;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => connected);
+    renderAt('/survey');
+    const toggle = screen.getByRole('switch', { name: 'Network' });
+    expect(screen.getByText('Offline')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText('Offline')).toBeTruthy();
+    connected = true;
+    fireEvent(window, new Event('online'));
+    expect(screen.getByText('Online')).toBeTruthy();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    connected = false;
+    fireEvent(window, new Event('offline'));
+    fireEvent.click(toggle);
+    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 });

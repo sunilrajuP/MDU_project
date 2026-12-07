@@ -32,14 +32,18 @@
   font-size: $font-size-md;
 }
 
-// One column on mobile/tablet (as in Figma), two columns on desktop.
 .list {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: $space-3;
 
-  @include desktop-up {
+  @include tablet-up {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include desktop-up {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: start;
+    gap: $space-2;
   }
 }

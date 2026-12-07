@@ -5,18 +5,10 @@
 export const DEV_NETWORK_TOGGLE_ENABLED: boolean = import.meta.env.DEV;
 
 let simulatedOffline = false;
-let installed = false;
 const listeners = new Set<() => void>();
 
-function installOnLineOverride() {
-  if (installed || typeof navigator === 'undefined') return;
-  installed = true;
-  const realOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine')?.get;
-  // Shadow navigator.onLine so every consumer (ConnectionPill, sync code) sees the simulated state, even on remount.
-  Object.defineProperty(navigator, 'onLine', {
-    configurable: true,
-    get: () => (simulatedOffline ? false : (realOnLine?.call(navigator) ?? true)),
-  });
+export function isNetworkAvailable(): boolean {
+  return navigator.onLine && !simulatedOffline;
 }
 
 export function isSimulatedOffline(): boolean {
@@ -25,7 +17,6 @@ export function isSimulatedOffline(): boolean {
 
 export function setSimulatedOffline(offline: boolean): void {
   if (!DEV_NETWORK_TOGGLE_ENABLED || offline === simulatedOffline) return;
-  installOnLineOverride();
   simulatedOffline = offline;
   window.dispatchEvent(new Event(offline ? 'offline' : 'online'));
   listeners.forEach((listener) => listener());

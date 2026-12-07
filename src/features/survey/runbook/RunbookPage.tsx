@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { Callout } from '@/components/ui/Callout';
 import { Button } from '@/components/ui/Button';
 import {
@@ -130,7 +131,7 @@ function RunbookView({ jobRef, siteName, config, initial, bomRows, surveyorName 
 }
 
 export function RunbookPage() {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const surveyorName = useAppSelector(selectAuth).name ?? 'Surveyor';
   const job = useGetSurveyorJobQuery(jobRef);
   const config = useGetRunbookConfigQuery();

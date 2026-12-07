@@ -25,13 +25,13 @@ export function SyncBadge({ state, lastSyncedAt, dataRetained }: Readonly<SyncBa
       </span>
     );
   }
-  if (state === 'failed') {
-    return (
-      <span className={[styles.badge, styles.failed].join(' ')}>
-        <CircleAlert size={11} aria-hidden="true" /> Sync failed
-      </span>
-    );
-  }
+  // if (state === 'failed') {
+  //   return (
+  //     <span className={[styles.badge, styles.failed].join(' ')}>
+  //       <CircleAlert size={11} aria-hidden="true" /> Sync failed
+  //     </span>
+  //   );
+  // }
   // return (
   //   <span className={[styles.badge, styles.ok].join(' ')}>
   //     <Check size={11} aria-hidden="true" /> Synced {formatClock(lastSyncedAt)}

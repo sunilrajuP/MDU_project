@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { baseApi } from '@/api/baseApi';
 import authReducer, { authHydrated } from '@/features/auth/authSlice';
-import jobsReducer, { jobsHydrated } from '@/features/jobs/jobsSlice';
+import jobsReducer, { jobUpserted, jobsHydrated } from '@/features/jobs/jobsSlice';
 import { ManagerDashboardPage } from '@/features/manager/ManagerDashboardPage';
 import teamReducer from '@/features/teamlead/teamSlice';
 import type { Job } from '@/types/domain';
@@ -28,6 +28,7 @@ function makeJobs(count: number): Job[] {
     updatedAt: '2026-11-01T00:00:00Z',
     dirty: false,
     syncStatus: 'synced',
+    jobsApiListed: true,
   }));
 }
 
@@ -55,6 +56,60 @@ function nextPage() {
 }
 
 describe('dashboard pagination', () => {
+  it.each(['Manager', 'TeamLead'] as const)('shows newly created jobs first for %s after rehydration and filtering', (role) => {
+    const jobs = makeJobs(16).map((job, index) => ({
+      ...job,
+      id: String(index + 1),
+      createdDate: index === 0 ? '2026-10-31' : '2026-11-01',
+    }));
+    const store = renderDashboard(jobs, role);
+    const newest = { ...jobs[0], id: '17', siteName: 'Newest Site', createdDate: '2026-11-01T10:00:00Z' };
+    act(() => { store.dispatch(jobUpserted(newest)); });
+    expect(screen.getAllByRole('link', { name: /View more details for/ })[0].getAttribute('aria-label'))
+      .toBe('View more details for Newest Site');
+    expect(screen.queryByText('Site 1')).toBeNull();
+    expect(screen.getAllByRole('link', { name: /View more details for/ })[1].getAttribute('aria-label'))
+      .toBe('View more details for Site 16');
+
+    act(() => { store.dispatch(jobsHydrated([...jobs, newest])); });
+    expect(screen.getAllByRole('link', { name: /View more details for/ })[0].getAttribute('aria-label'))
+      .toBe('View more details for Newest Site');
+    fireEvent.click(screen.getByRole('tab', { name: /Yet to Assign/ }));
+    expect(screen.getAllByRole('link', { name: /View more details for/ })[0].getAttribute('aria-label'))
+      .toBe('View more details for Newest Site');
+  });
+
+  it.each(['Manager', 'TeamLead'] as const)('controls edit link visibility for %s', (role) => {
+    const jobs = makeJobs(6);
+    jobs[2].status = 'submitted';
+    jobs[3].status = 'pending_qc';
+    jobs[4].status = 'returned';
+    jobs[5].status = 'assigned_surveyor';
+    renderDashboard(jobs, role);
+
+    for (const name of ['Site 1', 'Site 2', 'Site 5', 'Site 6']) {
+      const link = screen.queryByRole('link', { name: `Edit ${name}` });
+      if (role === 'TeamLead') {
+        expect(link?.getAttribute('href')).toBe('/dashboard/editjob');
+      } else {
+        expect(link).toBeNull();
+      }
+    }
+    expect(screen.queryByRole('link', { name: 'Edit Site 3' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit Site 4' })).toBeNull();
+  });
+
+  it.each(['Manager', 'TeamLead'] as const)('retains the 15-job pagination for %s', (role) => {
+    renderDashboard(makeJobs(31), role);
+    expect(screen.getAllByRole('link', { name: /View more details for Site/ })).toHaveLength(15);
+    expect(screen.getByText('Showing 1 – 15 of 31')).toBeTruthy();
+    nextPage();
+    expect(screen.getByText('Showing 16 – 30 of 31')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /View more details for Site/ })).toHaveLength(15);
+    nextPage();
+    expect(screen.getByText('Showing 31 – 31 of 31')).toBeTruthy();
+  });
+
   it.each(['Manager', 'TeamLead'] as const)('shows twelve cards per page for %s without scroll loading', (role) => {
     renderDashboard(makeJobs(25), role);
     expect(cardLinks()).toHaveLength(12);

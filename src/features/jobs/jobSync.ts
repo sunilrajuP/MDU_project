@@ -3,18 +3,19 @@ import type { RootState } from '@/store';
 import { baseApi } from '@/api/baseApi';
 import { authRepo } from '@/data/repos/authRepo';
 import { jobSyncRepo } from '@/data/repos/jobSyncRepo';
+import { isNetworkAvailable } from '@/dev/devNetwork';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { jobSyncCompleted, jobUpserted, syncFinished, syncStarted } from './jobsSlice';
 
 export const syncPendingJobs = (): ThunkAction<Promise<void>, RootState, unknown, UnknownAction> =>
   async (dispatch, getState) => {
-    if (getState().jobs.syncing || !navigator.onLine) return;
+    if (getState().jobs.syncing || !isNetworkAvailable()) return;
     const actor = selectCurrentActor(getState());
     if (!actor || (actor.role !== 'Manager' && actor.role !== 'TeamLead')) return;
     dispatch(syncStarted());
     let workerError: string | undefined;
     try {
-      while (navigator.onLine) {
+      while (isNetworkAvailable()) {
         const session = await authRepo.get();
         const currentActor = selectCurrentActor(getState());
         if (session?.userId !== actor.userId || session.role !== actor.role

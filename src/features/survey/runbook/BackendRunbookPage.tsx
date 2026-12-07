@@ -1,24 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { useJobRef } from '@/app/useJobRef';
+import { useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSaveSurveyProgressMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
 import { Input } from '@/components/ui/Input';
+import { StatusChip } from '@/components/ui/StatusChip';
 import { backendSurveyRepo, pendingAnswer } from '@/data/repos/backendSurveyRepo';
+import { jobsRepo } from '@/data/repos/jobsRepo';
 import { runbookRepo } from '@/data/repos/runbookRepo';
 import { mediaRepo } from '@/data/repos/mediaRepo';
+import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BackendSurveyRecord } from '@/data/db/schema';
 import { selectAuth } from '@/features/auth/authSlice';
 import { useAppSelector } from '@/store/hooks';
 import { normalizeChoice, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
 import type { MediaAttachment, SectionKey } from '@/types/surveyor';
 import { EvidenceCapture } from '../capture/EvidenceCapture';
-import { useOnlineStatus } from '../useOnlineStatus';
+import { useBrowserOnlineStatus, useOnlineStatus } from '../useOnlineStatus';
 import { RunbookShell } from './shell/RunbookShell';
 import { SectionAccordion } from './shell/SectionAccordion';
 import { SurveyGuideCard } from './shell/SurveyGuideCard';
+import { InternalPreview } from './sections/internal/InternalPreview';
 import styles from './RunbookPage.module.scss';
 
 const SECTION_KEYS: Record<string, SectionKey> = {
@@ -158,8 +164,38 @@ function Question({
   );
 }
 
+function InternalQuestion(props: Readonly<{
+  item: SurveyItem;
+  answer: SurveyAnswer;
+  onChange: (answer: SurveyAnswer) => void;
+}>) {
+  const [expanded, setExpanded] = useState(true);
+  const answered = props.item.answerType === 'PHOTO' ? props.item.isAnswered : props.answer.value.trim() !== '';
+  return (
+    <section className={styles.internalQuestion} aria-label={props.item.prompt}>
+      <div className={styles.internalQuestionHeader}>
+        <span className={[styles.internalQuestionIcon, answered ? styles.answered : ''].filter(Boolean).join(' ')} aria-hidden="true">
+          {answered ? <Check size={14} /> : '!'}
+        </span>
+        <h3>{props.item.prompt}{props.item.isRequired ? ' *' : ''}</h3>
+        <StatusChip tone={answered ? 'success' : 'warning'}>{answered ? 'Captured' : props.item.isRequired ? 'Missing' : 'Pending'}</StatusChip>
+        <button
+          type="button"
+          className={styles.internalQuestionToggle}
+          aria-expanded={expanded}
+          aria-label={`${expanded ? 'Collapse' : 'Expand'} ${props.item.prompt}`}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        </button>
+      </div>
+      {expanded && <div className={styles.internalQuestionBody}><Question {...props} showNote /></div>}
+    </section>
+  );
+}
+
 export function BackendRunbookPage() {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const { userId } = useAppSelector(selectAuth);
   if (!userId || !jobRef) return <RunbookShell jobRef={jobRef}><p role="status">Loading survey…</p></RunbookShell>;
   return <BackendRunbook key={JSON.stringify([userId, jobRef])} userId={userId} jobRef={jobRef} />;
@@ -167,14 +203,19 @@ export function BackendRunbookPage() {
 
 function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: string }>) {
   const online = useOnlineStatus();
+  const browserOnline = useBrowserOnlineStatus();
   // Loading the survey also calls survey-start, so the session is resumed or opened as part of the query.
   const query = useGetBackendSurveyQuery({ jobRef, userId }, { refetchOnMountOrArgChange: true });
   const [saveAnswers] = useSaveBackendSurveyAnswersMutation();
   const [submitSurvey, { isLoading: submitting }] = useSubmitBackendSurveyMutation();
+  const [saveProgress] = useSaveSurveyProgressMutation();
+  const sentProgress = useRef<number | null>(null);
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState('');
   const [record, setRecord] = useState<BackendSurveyRecord>();
   const [error, setError] = useState('');
+  const [siteName, setSiteName] = useState(jobRef);
+  const [siteNameError, setSiteNameError] = useState('');
   const [syncError, setSyncError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [legacyDrafts, setLegacyDrafts] = useState(false);
@@ -197,6 +238,19 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     active.current = true;
     return () => { active.current = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void jobsRepo.getAll().then((jobs) => {
+      if (!active) return;
+      const job = jobs.find((entry) => entry.jobRef === jobRef);
+      if (job) setSiteName(job.siteName);
+      else setSiteNameError('The site name is not available in the local job record.');
+    }).catch((loadError: unknown) => {
+      if (active) setSiteNameError(message(loadError));
+    });
+    return () => { active = false; };
+  }, [jobRef]);
 
   useEffect(() => {
     if (!userId || !jobRef) return;
@@ -264,7 +318,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
 
   const sync = useCallback(async (requestedSectionId?: number) => {
     if (saving.current || !userId || !recordRef.current || isReadOnly(recordRef.current.survey.status) ||
-        !navigator.onLine || storageError) return;
+        !isNetworkAvailable() || storageError) return;
     saving.current = true;
     setBusy(true);
     setSyncError('');
@@ -339,6 +393,18 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     return () => window.removeEventListener('online', retry);
   }, []);
 
+  // Push the survey progress (%) to the backend whenever it changes (best effort, never blocks the survey).
+  const progressPercent = record && record.survey.sections.length
+    ? Math.round(100 * record.survey.sections.filter((section) =>
+      section.isCompleted && !section.items.some((item) => pendingAnswer(record, section.id, item.id))).length
+      / record.survey.sections.length)
+    : null;
+  useEffect(() => {
+    if (progressPercent === null || !online || sentProgress.current === progressPercent) return;
+    sentProgress.current = progressPercent;
+    saveProgress({ jobRef, percent: progressPercent }).unwrap().catch(() => { sentProgress.current = null; });
+  }, [progressPercent, online, jobRef, saveProgress]);
+
   if (error) {
     return (
       <RunbookShell jobRef={jobRef}>
@@ -368,9 +434,10 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       continueDisabled={readOnly || submitting || busy || writing || !online || !!storageError}
     >
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
+      {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
       <div className={styles.titleRow}>
         <div>
-          <h2 className={styles.jobTitle}>{record.survey.jobRef}</h2>
+          <h2 className={styles.jobTitle}>{siteName}</h2>
           <p className={styles.jobSubtitle} role="status">
             {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : 'Answers synced'}
           </p>
@@ -381,7 +448,9 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       {readOnly && pendingCount > 0 && <Callout tone="warning">This survey is read-only. Pending local answers remain on this device and cannot be synced.</Callout>}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
       {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>}
-      {!online && <Callout tone="warning">Offline: answers are saved on this device and will sync when connected.</Callout>}
+      {!online && <Callout tone="warning">{browserOnline
+        ? 'Network sync is paused: answers are saved on this device and will sync when Network is on.'
+        : 'Offline: answers are saved on this device and will sync when connected.'}</Callout>}
       <SurveyGuideCard
         percent={sections.length ? Math.round(100 * completeCount / sections.length) : 0}
         completeCount={completeCount}
@@ -428,19 +497,25 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                     window.requestAnimationFrame(() => document.getElementById(`runbook-${SECTION_KEYS[following.code]}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
                   }}
                 >
-                  Next
+                  Save
                 </Button>
               )}
             >
-              {section.repeatPerFloor && <Callout tone="warning">Floor-specific answers are unavailable until floor creation is supported by the API.</Callout>}
+              {key === 'internal' && section.repeatPerFloor && <InternalPreview jobRef={jobRef} />}
+              {section.repeatPerFloor && <Callout tone="warning">Floor-specific answers are unavailable until floor creation is supported by the API. The actual survey questions are shown below.</Callout>}
               <fieldset disabled={section.repeatPerFloor} className={styles.questions}>
                 {[...section.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
-                  <Question
-                    key={item.id}
-                    item={item}
-                    showNote={NOTE_SECTIONS.has(key)}
-                    photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
-                    answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
+                  key === 'internal' ? (
+                    <InternalQuestion key={item.id} item={item} answer={answerFor(record, section, item)}
+                      onChange={(answer) => edit(section.id, answer)} />
+                  ) : (
+                    <Question
+                      key={item.id}
+                      item={item}
+                      showNote={NOTE_SECTIONS.has(key)}
+                      photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
+                      answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
+                  )
                 ))}
               </fieldset>
               {key === 'signoff' && <Callout tone="warning">Survey submission is not available through this API yet.</Callout>}

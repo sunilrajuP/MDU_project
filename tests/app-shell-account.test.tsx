@@ -31,7 +31,7 @@ describe('AppShell account control', () => {
 
     const accountButton = screen.getByRole('button', { name: 'Account for Alex Morgan' });
     expect(accountButton.textContent).toContain('Alex Morgan');
-    expect(screen.getAllByText('Alex Morgan')).toHaveLength(2);
+    expect(screen.getAllByText('Alex Morgan')).toHaveLength(1);
 
     fireEvent.pointerEnter(accountButton.parentElement!, { pointerType: 'mouse' });
 
@@ -59,5 +59,39 @@ describe('AppShell account control', () => {
     fireEvent.click(within(accountDetails).getByRole('button', { name: 'Sign Out' }));
 
     expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it('closes a hover-opened menu when the trigger or card is clicked', () => {
+    renderAppShell();
+    const trigger = screen.getByRole('button', { name: 'Account for Alex Morgan' });
+    const control = trigger.parentElement!;
+
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' });
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('region', { name: 'Account details' })).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.pointerLeave(control, { pointerType: 'mouse' });
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Account details' })).getByText('Team Lead'));
+    expect(screen.queryByRole('region', { name: 'Account details' })).toBeNull();
+  });
+
+  it('dismisses the menu on outside interaction and keeps it open while entering the card', () => {
+    renderAppShell();
+    const trigger = screen.getByRole('button', { name: 'Account for Alex Morgan' });
+    const control = trigger.parentElement!;
+
+    fireEvent.pointerEnter(control, { pointerType: 'mouse' });
+    const menu = screen.getByRole('region', { name: 'Account details' });
+    fireEvent.pointerMove(menu, { pointerType: 'mouse' });
+    expect(screen.getByRole('region', { name: 'Account details' })).toBeTruthy();
+
+    fireEvent.pointerDown(screen.getByText('Dashboard'), { pointerType: 'mouse' });
+    expect(screen.queryByRole('region', { name: 'Account details' })).toBeNull();
+
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(screen.queryByRole('region', { name: 'Account details' })).toBeNull();
   });
 });

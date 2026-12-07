@@ -91,26 +91,26 @@ describe('My Jobs -> Overview -> Runbook flow', () => {
   it('Continue Survey opens the runbook directly', async () => {
     const memoryRouter = renderAt('/survey');
     fireEvent.click(await screen.findByRole('button', { name: 'Continue Survey for Block A' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000001/runbook');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
   });
 
   it('Rework opens the runbook of a returned job', async () => {
     const memoryRouter = renderAt('/survey');
     fireEvent.click(await screen.findByRole('button', { name: 'Rework for Northbank Apartments' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000005/runbook');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
   });
 
   it('Start Survey goes to the overview, then Start Survey creates the runbook and navigates to it', async () => {
     const memoryRouter = renderAt('/survey');
     fireEvent.click(await screen.findByRole('button', { name: 'Start Survey for Parkside Residences' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000004/overview');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/overview');
 
     expect(await screen.findByRole('heading', { name: 'Parkside Residences' })).toBeTruthy();
     expect(screen.getByText('MDU-000004 · SCHEDULED 2 OCT 2026')).toBeTruthy();
     expect(screen.getByText('42 Lansdowne Street, East Melbourne VIC 3000')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Survey' }));
-    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000004/runbook'));
+    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook'));
 
     // The job is now in progress, so the overview offers Continue Survey.
     await act(async () => {
@@ -138,7 +138,7 @@ describe('Job Overview and Map', () => {
     expect(screen.getByRole('group', { name: 'Map type' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Map' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000001/map');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/map');
   });
 
   it('switches between Terrain and Satellite', async () => {
@@ -153,7 +153,7 @@ describe('Job Overview and Map', () => {
     const memoryRouter = renderAt('/survey/jobs/MDU-000001/map');
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm Site Location' }));
 
-    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000001/overview'));
+    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/overview'));
     expect(await screen.findByText('Confirmed')).toBeTruthy();
   });
 });
@@ -179,7 +179,7 @@ describe('Contacts & Access', () => {
     expect(await screen.findByText('Enter the contact name.')).toBeTruthy();
     expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
     expect(screen.getByText('Enter a valid email address.')).toBeTruthy();
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000001/site-info');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/site-info');
 
     // Fixing a field clears its error.
     fireEvent.change(screen.getByLabelText(/Contact name/), { target: { value: 'Ella Brown' } });
@@ -191,7 +191,7 @@ describe('Contacts & Access', () => {
     fireEvent.change(await screen.findByLabelText(/Access requirements/), { target: { value: 'Bring a torch.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue survey' }));
 
-    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/MDU-000004/runbook'));
+    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook'));
 
     // The saved value is returned when the form is reopened.
     await act(async () => {

@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { ChevronLeft } from 'lucide-react';
-import { useGetJobQuery, useGetJobsQuery, useGetJobSiteInformationQuery } from '@/api/baseApi';
+import { useGetJobQuery, useGetJobsQuery } from '@/api/baseApi';
+import { useGetSiteInfoQuery } from '@/api/surveyorApi';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectAllUsers } from '@/features/teamlead/teamSlice';
 import { selectJobByJobRefOrId } from '@/features/jobs/jobsSlice';
@@ -23,18 +25,8 @@ interface JobDetailsPageProps {
   backPath: string;
 }
 
-/** basement 2, above ground 12 -> "B2 / B1 / GF / L1–12" */
-function formatFloors(basement = 0, above = 0): string {
-  const parts: string[] = [];
-  for (let i = basement; i >= 1; i--) parts.push(`B${i}`);
-  parts.push('GF');
-  if (above === 1) parts.push('L1');
-  else if (above > 1) parts.push(`L1–${above}`);
-  return parts.join(' / ');
-}
-
 export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const users = useAppSelector(selectAllUsers);
   const job = useAppSelector((state) => selectJobByJobRefOrId(state, jobRef));
   const dispatch = useAppDispatch();
@@ -42,10 +34,10 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
 
   useGetJobsQuery();
   useGetJobQuery(job?.id ?? '', { skip: !job, refetchOnMountOrArgChange: true });
-  const { isFetching: loadingSiteInformation, isError: siteInformationFailed, refetch: refetchSiteInformation } =
-    useGetJobSiteInformationQuery(job?.id ?? '', {
-      skip: !job, refetchOnMountOrArgChange: true, refetchOnReconnect: true,
-    });
+  // Site information (GET /api/jobs/{jobId}/site-information), which also carries the survey progress (%).
+  const siteInfoQuery = useGetSiteInfoQuery(job?.jobRef ?? job?.id ?? '', { skip: !job });
+  const siteInfo = siteInfoQuery.data?.siteInfo;
+  const percent = siteInfo?.surveyProgress ?? 0;
 
 
   const [transitionAction, setTransitionAction] = useState<TransitionAction | null>(null);
@@ -138,6 +130,14 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
             <span className={styles.label}>Lead</span>
             <p className={styles.value}>{leadName}</p>
           </div>
+          {leadName !== job.createdByName && (
+            <div>
+              <span className={styles.label}>Assigned Date</span>
+              <p className={styles.value}>
+                {job.teamLeadAssignedAt ? formatDate(job.teamLeadAssignedAt) : '-'}
+              </p>
+            </div>
+          )}
           <div>
             <span className={styles.label}>Created Date</span>
             <p className={styles.value}>{formatDate(job.createdDate) ?? "-"}</p>
@@ -177,12 +177,26 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
         <hr className={styles.divider} />
 
         <div className={styles.infoGrid}>
-          {siteFields.map(([label, value]) => (
-            <div key={label}>
-              <span className={styles.label}>{label}</span>
-              <p className={styles.value}>{value === null || value === '' ? '—' : value}</p>
-            </div>
-          ))}
+          <div>
+            <span className={styles.label}>Building / Complex</span>
+            <p className={styles.value}>{siteInfo?.building.name || job.buildingName || '—'}</p>
+          </div>
+          <div>
+            <span className={styles.label}>Building type</span>
+            <p className={styles.value}>{siteInfo?.building.type || '—'}</p>
+          </div>
+          <div>
+            <span className={styles.label}>Ground</span>
+            <p className={styles.value}>{siteInfo?.building.ground || '—'}</p>
+          </div>
+          <div>
+            <span className={styles.label}>Contact name</span>
+            <p className={styles.value}>{siteInfo?.stakeholder.name.value || '—'}</p>
+          </div>
+          <div>
+            <span className={styles.label}>Contact phone</span>
+            <p className={styles.value}>{siteInfo?.stakeholder.phone.value || '—'}</p>
+          </div>
         </div>
       </Card>
 
@@ -194,7 +208,29 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
             <span className={styles.label}>Assigned to</span>
             <p className={styles.value}>{surveyorName}</p>
           </div>
+          <div>
+            <span className={styles.label}>Assigned Date</span>
+            <p className={styles.value}>{job.surveyorAssignedAt ? formatDate(job.surveyorAssignedAt) : '-'}</p>
+          </div>
         </div>
+        {(
+          <div>
+            <div className={styles.progressHeader}>
+              <span>Survey progress</span>
+              <span className={styles.progressValue}>{percent}%</span>
+            </div>
+            <div
+              className={styles.progressTrack}
+              role="progressbar"
+              aria-label="Survey progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <div className={styles.progressFill} style={{ width: `${percent}%` }} />
+            </div>
+          </div>
+        )}
       </Card>
 
       {transitionAction && (
