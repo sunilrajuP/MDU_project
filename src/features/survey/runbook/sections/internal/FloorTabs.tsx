@@ -8,15 +8,16 @@ interface FloorTabsProps {
   selected: string;
   onSelect: (code: string) => void;
   onConfigure: () => void;
+  configureDisabled?: boolean;
 }
 
 /** "Floors" header + the data-driven floor strip (code and checks done/total per floor). */
-export function FloorTabs({ data, selected, onSelect, onConfigure }: Readonly<FloorTabsProps>) {
+export function FloorTabs({ data, selected, onSelect, onConfigure, configureDisabled = false }: Readonly<FloorTabsProps>) {
   return (
     <div className={styles.wrap}>
       <div className={styles.heading}>
         <h3 className={styles.title}>Floors</h3>
-        <button type="button" className={styles.configure} onClick={onConfigure}>
+        <button type="button" className={styles.configure} onClick={onConfigure} disabled={configureDisabled}>
           <Settings size={14} aria-hidden="true" /> Configure floors
         </button>
       </div>

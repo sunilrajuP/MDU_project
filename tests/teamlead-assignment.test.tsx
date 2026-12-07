@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseApi } from '@/api/baseApi';
+import { surveyorApi } from '@/api/surveyorApi';
 import { db } from '@/data/db/schema';
 import { runHydrators } from '@/data/hydration/registry';
 import { authRepo } from '@/data/repos/authRepo';
@@ -12,6 +13,7 @@ import authReducer, { authHydrated } from '@/features/auth/authSlice';
 import { CreateJobPage } from '@/features/createJob/CreateJobPage';
 import { JobCard } from '@/features/jobs/components/JobCard';
 import { JobDetailsPage } from '@/features/jobs/JobDetailsPage';
+import { SurveyorJobCard } from '@/features/survey/jobs/SurveyorJobCard';
 import { ManagerDashboardPage } from '@/features/manager/ManagerDashboardPage';
 import { syncPendingJobs } from '@/features/jobs/jobSync';
 import jobsReducer, { jobsHydrated } from '@/features/jobs/jobsSlice';
@@ -21,8 +23,8 @@ import type { ApiJob } from '@/types/api';
 
 function makeStore() {
   return configureStore({
-    reducer: { auth: authReducer, jobs: jobsReducer, team: teamReducer, api: baseApi.reducer },
-    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware),
+    reducer: { auth: authReducer, jobs: jobsReducer, team: teamReducer, api: baseApi.reducer, surveyorApi: surveyorApi.reducer },
+    middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(baseApi.middleware, surveyorApi.middleware),
   });
 }
 
@@ -75,10 +77,63 @@ beforeEach(async () => {
 
 afterEach(() => {
   store.dispatch(baseApi.util.resetApiState());
+  store.dispatch(surveyorApi.util.resetApiState());
   vi.unstubAllGlobals();
 });
 
 describe('Team Lead surveyor assignment', () => {
+  it('maps and persists the surveyor assignment date and displays both card dates consistently', async () => {
+    row = { ...row, latestSurveyorAssignedAt: '2026-11-25', scheduledDate: '2026-12-26' };
+    const result = await store.dispatch(surveyorApi.endpoints.getSurveyorJobs.initiate()).unwrap();
+    const job = result.jobs[0];
+    expect(job.latestSurveyorAssignedAt).toBe('2026-11-25');
+
+    const fresh = makeStore();
+    await runHydrators(fresh.dispatch);
+    expect(fresh.getState().jobs.entities['21']?.surveyorAssignedAt).toBe('2026-11-25');
+    render(<MemoryRouter><SurveyorJobCard job={job} /></MemoryRouter>);
+    expect(screen.getByText('25/11/2026')).toBeTruthy();
+    expect(screen.getByText('26/12/2026')).toBeTruthy();
+    fresh.dispatch(baseApi.util.resetApiState());
+    fresh.dispatch(surveyorApi.util.resetApiState());
+  });
+
+  it('shows placeholders for missing surveyor card dates', async () => {
+    row = { ...row, scheduledDate: null };
+    const result = await store.dispatch(surveyorApi.endpoints.getSurveyorJobs.initiate()).unwrap();
+    render(<MemoryRouter><SurveyorJobCard job={result.jobs[0]} /></MemoryRouter>);
+    expect(screen.getByText('Unscheduled')).toBeTruthy();
+    expect(screen.getByText('-')).toBeTruthy();
+  });
+
+  it('reveals truncated surveyor card text on hover, focus and touch, and dismisses it with Escape', async () => {
+    row = { ...row, siteName: 'A very long site name', siteAddress: 'A very long address' };
+    const result = await store.dispatch(surveyorApi.endpoints.getSurveyorJobs.initiate()).unwrap();
+    render(<MemoryRouter><SurveyorJobCard job={result.jobs[0]} /></MemoryRouter>);
+    const name = screen.getByText('A very long site name');
+    const trigger = name.parentElement!;
+    Object.defineProperties(name, {
+      scrollWidth: { configurable: true, value: 200 },
+      clientWidth: { configurable: true, value: 100 },
+    });
+
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('A very long site name');
+    fireEvent.mouseLeave(trigger);
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+    fireEvent.focus(trigger);
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeTruthy();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('tooltip', { hidden: true })).toBeTruthy();
+    fireEvent.blur(trigger);
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+
+    fireEvent.focus(screen.getByText('A very long address').parentElement!);
+    expect(screen.queryByRole('tooltip', { hidden: true })).toBeNull();
+  });
+
   it('maps the Team Lead jobs response into separate lead and surveyor display values', async () => {
     row = {
       id: 21, jobRef: 'MDU-000024', siteName: 'Jntu',
@@ -196,6 +251,62 @@ describe('Team Lead surveyor assignment', () => {
     expect(screen.getByText('Assigned to').parentElement?.textContent).toBe('Assigned toSurveyor');
   });
 
+  it('aligns the scheduled and surveyor assignment dates with their related fields', async () => {
+    row = {
+      ...row, assigneeTeamLead: 'Lead', latestSurveyorName: 'Surveyor',
+      teamLeadAssignedAt: '2026-11-25', latestSurveyorAssignedAt: '2026-11-26',
+      updatedDate: '2026-11-27', scheduledDate: '2026-12-26',
+    };
+    await store.dispatch(baseApi.endpoints.getJobs.initiate()).unwrap();
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/jobs/MDU-21']}>
+          <Routes><Route path="/jobs/:jobRef" element={<JobDetailsPage backPath="/" />} /></Routes>
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    const updated = screen.getByText('Updated date').parentElement;
+    const scheduled = screen.getByText('Scheduled date').parentElement;
+    const leadDate = screen.getAllByText('Assigned Date')[0].parentElement;
+    const assignedTo = screen.getByText('Assigned to').parentElement;
+    const surveyorDate = screen.getAllByText('Assigned Date')[1].parentElement;
+    const siteField = screen.getByText('Building / Complex').parentElement;
+    expect(updated?.parentElement).toBe(scheduled?.parentElement);
+    expect(leadDate?.parentElement).toBe(updated?.parentElement);
+    expect(updated?.nextElementSibling).toBe(scheduled);
+    expect(Array.from(updated!.parentElement!.children).indexOf(leadDate!)).toBe(2);
+    expect(Array.from(updated!.parentElement!.children).indexOf(scheduled!)).toBe(5);
+    expect(assignedTo?.parentElement).toBe(surveyorDate?.parentElement);
+    expect(assignedTo?.nextElementSibling).toBe(surveyorDate);
+    expect(assignedTo?.parentElement?.className).toBe(siteField?.parentElement?.className);
+    expect(updated?.parentElement?.className).toBe(siteField?.parentElement?.className);
+    expect(surveyorDate?.textContent).toContain('26/11/2026');
+  });
+
+  it('shows the lead but reserves the assignment date position when the lead is the creator', async () => {
+    row = { ...row, assigneeTeamLead: 'Creator', createdByName: 'Creator' };
+    await store.dispatch(baseApi.endpoints.getJobs.initiate()).unwrap();
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/jobs/MDU-21']}>
+          <Routes><Route path="/jobs/:jobRef" element={<JobDetailsPage backPath="/" />} /></Routes>
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    const lead = screen.getByText('Lead').parentElement;
+    const createdDate = screen.getByText('Created Date').parentElement;
+    const updated = screen.getByText('Updated date').parentElement;
+    const scheduled = screen.getByText('Scheduled date').parentElement;
+    expect(lead?.textContent).toBe('LeadCreator');
+    expect(screen.getAllByText('Assigned Date')).toHaveLength(1);
+    expect(lead?.nextElementSibling?.textContent).toBe('');
+    expect(lead?.nextElementSibling?.nextElementSibling).toBe(createdDate);
+    expect(createdDate?.nextElementSibling).toBe(updated);
+    expect(updated?.nextElementSibling).toBe(scheduled);
+  });
+
   it('shows an unknown lead as unavailable without requesting details', async () => {
     row = {
       ...row, assigneeName: undefined, assigneeTeamLead: undefined,
@@ -240,7 +351,7 @@ describe('Team Lead surveyor assignment', () => {
   );
 
   it('creates a surveyor assignment without assigning a lead and rehydrates it', async () => {
-    const job = await store.dispatch(createJob({ ...details, assignedSurveyorId: 9 })).unwrap();
+    const job = await store.dispatch(createJob({ ...details, siteName: 'New Site', assignedSurveyorId: 9 })).unwrap();
     expect(job.assigneeName).toBeUndefined();
     expect(job.assignedTo).toBeUndefined();
     expect(job.latestSurveyorName).toBe('Surveyor');

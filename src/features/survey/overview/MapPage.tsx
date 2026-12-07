@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useConfirmSiteLocationMutation, useGetSurveyorJobQuery } from '@/api/surveyorApi';
@@ -8,7 +9,7 @@ import { SiteMap, type Basemap } from './SiteMap';
 import styles from './MapPage.module.scss';
 
 export function MapPage() {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const navigate = useNavigate();
   const { data: job, isLoading, isError } = useGetSurveyorJobQuery(jobRef);
   const [confirmLocation, { isLoading: confirming, isError: confirmFailed }] = useConfirmSiteLocationMutation();
@@ -37,7 +38,7 @@ export function MapPage() {
     } catch {
       return;
     }
-    navigate(PATHS.SURVEYOR_JOB_OVERVIEW(jobRef));
+    navigate(PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE, { state: { jobRef } });
   }
 
   return (

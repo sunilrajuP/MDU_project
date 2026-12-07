@@ -35,6 +35,11 @@
   font-size: $font-size-sm;
   font-weight: 650;
   cursor: pointer;
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
 
 // Scrolls sideways on narrow screens; fills the row on tablet/desktop.

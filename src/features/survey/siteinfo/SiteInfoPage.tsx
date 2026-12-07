@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Card } from '@/components/ui/Card';
@@ -55,7 +56,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
       setFailed(true);
       return;
     }
-    navigate(PATHS.SURVEYOR_JOB_OVERVIEW(jobRef));
+    navigate(PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE, { state: { jobRef } });
   }
 
   return (
@@ -174,7 +175,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
 }
 
 export function SiteInfoPage() {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const { data: job, isLoading: jobLoading, isError: jobError } = useGetSurveyorJobQuery(jobRef);
   const { data, isLoading: infoLoading, isError: infoError } = useGetSiteInfoQuery(jobRef);
 

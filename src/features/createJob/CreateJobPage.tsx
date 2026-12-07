@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { ChevronLeft } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCurrentActor } from '@/features/auth/authSlice';
-import { createJob, editJob } from '@/features/jobs/jobsThunks';
+import { createJob, DUPLICATE_SITE_NAME_ERROR, editJob } from '@/features/jobs/jobsThunks';
 import { selectJobByJobRefOrId } from '@/features/jobs/jobsSlice';
 import { useGetJobsQuery } from '@/api/baseApi';
 import { useAssignmentTargets } from '@/features/jobs/useAssignmentTargets';
@@ -152,8 +153,7 @@ function AssigneeDropdown({ value, options, disabled, emptyLabel, onChange }: As
 }
 
 export function CreateJobPage({ backPath }: CreateJobPageProps) {
-  const { jobRef, id: legacyId } = useParams();
-  const jobIdentifier = jobRef ?? legacyId;
+  const jobIdentifier = useJobRef() || undefined;
   const job = useAppSelector((state) => jobIdentifier
     ? selectJobByJobRefOrId(state, jobIdentifier)
     : undefined);
@@ -226,6 +226,8 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
   const [notes, setNotes] = useState(job?.siteDetails.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
+  const [siteNameError, setSiteNameError] = useState<string>();
+  const siteNameErrorId = useId();
   const createRequest = useRef<{ payload: string; id: string; createdDate: string }>(null);
 
   function reportFailure(message: string) {
@@ -249,6 +251,7 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
     }
     setSubmitting(true);
     setError(undefined);
+    setSiteNameError(undefined);
     try {
       const details = { siteName, siteAddress: address, scheduledDate, notes, ...coordinates };
       const target = assignment.targets.find((candidate) => candidate.actor.userId === assignee);
@@ -286,7 +289,11 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
       const message = typeof failure === 'string' ? failure
         : failure && typeof failure === 'object' && 'message' in failure && typeof failure.message === 'string'
           ? failure.message : 'Check your connection and try again.';
-      reportFailure(message);
+      if (!job && message === DUPLICATE_SITE_NAME_ERROR) {
+        setSiteNameError(message);
+      } else {
+        reportFailure(message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -321,9 +328,15 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
                 className={field.control}
                 placeholder="Enter site/job name"
                 value={siteName}
-                onChange={(e) => setSiteName(e.target.value)}
+                onChange={(e) => {
+                  setSiteName(e.target.value);
+                  setSiteNameError(undefined);
+                }}
+                aria-invalid={siteNameError ? true : undefined}
+                aria-describedby={siteNameError ? siteNameErrorId : undefined}
                 required
               />
+              {siteNameError && <p id={siteNameErrorId} className={styles.error} role="alert">{siteNameError}</p>}
             </div>
 
             <AddressAutocomplete

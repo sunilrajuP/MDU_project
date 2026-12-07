@@ -9,6 +9,7 @@ export interface SurveyorJobSummary {
   address: string;
   status: SurveyorJobStatus;
   scheduledDate: string;
+  latestSurveyorAssignedAt?: string;
   progress: { percent: number; currentStep: string } | null;
   sync: { state: SyncState; lastSyncedAt: string };
   returned: ReturnedInfo | null;
@@ -77,6 +78,8 @@ export interface SiteInfo {
     type: string;
     ground: string;
   };
+  /** Survey progress (%) kept alongside the site information; set by the runbook, not the site-info form. */
+  surveyProgress?: number;
   rev: number;
 }
 

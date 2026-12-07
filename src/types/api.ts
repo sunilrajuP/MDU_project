@@ -64,6 +64,9 @@ export interface ApiJob {
   assigneeName?: string | null;
   assigneeTeamLead?: string | null;
   latestSurveyorName?: string | null;
+  latestSurveyorAssignedAt?: string | null;
+  teamLeadAssignedAt?: string | null;
+  surveyorAssignedAt?: string | null;
   scheduledDate: string | null;
   createdDate?: string | null;
   createdByName?: string | null;

@@ -55,6 +55,7 @@ export function toSiteInfo(values: SiteInfoValues, original: SiteInfo): Omit<Sit
       type: values.buildingType,
       ground: values.ground,
     },
+    surveyProgress: original.surveyProgress,
   };
 }
 

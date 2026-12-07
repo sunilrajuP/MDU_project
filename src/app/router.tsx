@@ -14,6 +14,7 @@ import { AccountPage } from '@/features/survey/account/AccountPage';
 import { QcHome } from '@/features/stubs/QcHome';
 import { DesignerHome } from '@/features/stubs/DesignerHome';
 import { RequireRole } from './guards';
+import { LegacyJobRedirect, RequireJob } from './jobRoute';
 import { PATHS } from './paths';
 
 export const router = createBrowserRouter([
@@ -35,12 +36,14 @@ export const router = createBrowserRouter([
       },
       {
         path: PATHS.MANAGEMENT_EDIT_JOB_ROUTE.slice(1),
-        element: <CreateJobPage backPath={PATHS.MANAGEMENT_DASHBOARD} />,
+        element: <RequireJob fallback={PATHS.MANAGEMENT_DASHBOARD}><CreateJobPage backPath={PATHS.MANAGEMENT_DASHBOARD} /></RequireJob>,
       },
       {
         path: PATHS.MANAGEMENT_JOB_DETAILS_ROUTE.slice(1),
-        element: <JobDetailsPage backPath={PATHS.MANAGEMENT_DASHBOARD} />,
+        element: <RequireJob fallback={PATHS.MANAGEMENT_DASHBOARD}><JobDetailsPage backPath={PATHS.MANAGEMENT_DASHBOARD} /></RequireJob>,
       },
+      { path: 'dashboard/editjob/:jobRef', element: <LegacyJobRedirect to={PATHS.MANAGEMENT_EDIT_JOB_ROUTE} /> },
+      { path: 'dashboard/jobdetails/:jobRef', element: <LegacyJobRedirect to={PATHS.MANAGEMENT_JOB_DETAILS_ROUTE} /> },
     ],
   },
 
@@ -49,7 +52,7 @@ export const router = createBrowserRouter([
     path: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE,
     element: (
       <RequireRole roles={['Surveyor']}>
-        <BackendRunbookPage />
+        <RequireJob fallback={PATHS.SURVEYOR_ROOT}><BackendRunbookPage /></RequireJob>
       </RequireRole>
     ),
   },
@@ -65,16 +68,20 @@ export const router = createBrowserRouter([
       { path: PATHS.SURVEYOR_ACCOUNT.slice(PATHS.SURVEYOR_ROOT.length + 1), element: <AccountPage /> },
       {
         path: PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE.slice(PATHS.SURVEYOR_ROOT.length + 1),
-        element: <JobOverviewPage />,
+        element: <RequireJob fallback={PATHS.SURVEYOR_ROOT}><JobOverviewPage /></RequireJob>,
       },
       {
         path: PATHS.SURVEYOR_JOB_MAP_ROUTE.slice(PATHS.SURVEYOR_ROOT.length + 1),
-        element: <MapPage />,
+        element: <RequireJob fallback={PATHS.SURVEYOR_ROOT}><MapPage /></RequireJob>,
       },
       {
         path: PATHS.SURVEYOR_JOB_SITE_INFO_ROUTE.slice(PATHS.SURVEYOR_ROOT.length + 1),
-        element: <SiteInfoPage />,
+        element: <RequireJob fallback={PATHS.SURVEYOR_ROOT}><SiteInfoPage /></RequireJob>,
       },
+      { path: 'jobs/:jobRef/overview', element: <LegacyJobRedirect to={PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} /> },
+      { path: 'jobs/:jobRef/map', element: <LegacyJobRedirect to={PATHS.SURVEYOR_JOB_MAP_ROUTE} /> },
+      { path: 'jobs/:jobRef/site-info', element: <LegacyJobRedirect to={PATHS.SURVEYOR_JOB_SITE_INFO_ROUTE} /> },
+      { path: 'jobs/:jobRef/runbook', element: <LegacyJobRedirect to={PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE} /> },
       { path: '*', element: <Navigate to={PATHS.SURVEYOR_ROOT} replace /> },
     ],
   },

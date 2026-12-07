@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { baseApi } from '@/api/baseApi';
 import type { AppDispatch, RootState } from '@/store';
 import { jobsRepo } from '@/data/repos/jobsRepo';
+import { isNetworkAvailable } from '@/dev/devNetwork';
 import { canAssign, canEditJob, isJobLocked, validAssignmentTargets } from '@/config/rules/assignment';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { selectAllUsers, selectTeamMembership } from '@/features/teamlead/teamSlice';
@@ -37,6 +38,8 @@ interface CreateJobInput {
   request?: { id: string; createdDate: string };
 }
 
+export const DUPLICATE_SITE_NAME_ERROR = 'A job with the same site name already exists.';
+
 export const createJob = createAsyncThunk<
   Job,
   CreateJobInput,
@@ -47,7 +50,7 @@ export const createJob = createAsyncThunk<
   if (!actor || (actor.role !== 'Manager' && actor.role !== 'TeamLead')) {
     return rejectWithValue('You are not permitted to create a job.');
   }
-  if (!navigator.onLine) return rejectWithValue('Connect to the internet to create a job.');
+  if (!isNetworkAvailable()) return rejectWithValue('Connect to the internet to create a job.');
   if (!input.siteName.trim() || !input.siteAddress.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.scheduledDate)) {
     return rejectWithValue('Enter a site name, address, and valid scheduled date.');
   }
@@ -58,6 +61,13 @@ export const createJob = createAsyncThunk<
     )
   )) {
     return rejectWithValue('Select an eligible assignee.');
+  }
+  const { jobs } = await dispatch(baseApi.endpoints.getJobs.initiate(undefined, {
+    subscribe: false, forceRefetch: true,
+  })).unwrap();
+  const normalizedSiteName = input.siteName.trim().toLowerCase();
+  if (jobs.some((job) => job.siteName.trim().toLowerCase() === normalizedSiteName)) {
+    return rejectWithValue(DUPLICATE_SITE_NAME_ERROR);
   }
   const assignedTo = input.assignedSurveyorId === null ? undefined
     : validAssignmentTargets(actor, selectTeamMembership(state)).find(
@@ -164,7 +174,7 @@ export const editJob = createAsyncThunk<
   if (!job || !actor || !canEditJob(actor, job)) {
     return rejectWithValue('You are not permitted to edit this job, or it is locked for review.');
   }
-  if (!navigator.onLine) return rejectWithValue('Connect to the internet to edit a job.');
+  if (!isNetworkAvailable()) return rejectWithValue('Connect to the internet to edit a job.');
   if (job.dirty) return rejectWithValue('Wait for pending job changes to sync before editing.');
   if (!input.siteName.trim() || !input.siteAddress.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(input.scheduledDate)) {
     return rejectWithValue('Enter a site name, address, and valid scheduled date.');

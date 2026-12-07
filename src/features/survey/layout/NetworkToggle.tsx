@@ -9,7 +9,7 @@ import styles from './NetworkToggle.module.scss';
 
 /**
  * Dev-only "Network ON/OFF" switch from the Figma frames. Renders nothing in production builds.
- * OFF simulates being offline (navigator.onLine + offline event) so offline behaviour can be tested.
+ * OFF simulates being offline for sync without changing the browser's connection status.
  */
 export function NetworkToggle() {
   const offline = useSyncExternalStore(subscribeSimulatedNetwork, isSimulatedOffline, () => false);

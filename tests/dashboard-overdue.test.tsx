@@ -29,6 +29,7 @@ function makeJob(siteName: string, status: JobStatus, scheduledDate?: string): J
     updatedAt: '2026-11-01T00:00:00Z',
     dirty: false,
     syncStatus: 'synced',
+    jobsApiListed: true,
   };
 }
 

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
 import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
+import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
 import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
 import { SurveyorJobCard } from './SurveyorJobCard';
 import styles from './MyJobsPage.module.scss';
@@ -20,15 +21,21 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 
 export function MyJobsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
+  const [page, setPage] = useState(1);
   const { data, isLoading, isError, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
 
   const surveyorName = data?.assignedTo.name ?? '';
   const jobs = (data?.jobs ?? []).filter((job) => filter === 'all' || job.status === filter);
   const isReturnedView = filter === 'returned';
+  const totalPages = Math.max(1, Math.ceil(jobs.length / JOB_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  if (page !== currentPage) setPage(currentPage);
+  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
+  const pageJobs = jobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
 
   const summary = isReturnedView
     ? `${surveyorName} · ${plural(jobs.length, 'returned job')}`
-    : `Assigned jobs - ${plural(jobs.length, 'job')}`;
+    : `Total jobs - ${jobs.length}`;
 
   return (
     <div className={styles.page}>
@@ -39,7 +46,10 @@ export function MyJobsPage() {
             variant="filter"
             label="Filter jobs"
             value={filter}
-            onChange={(event) => setFilter(event.target.value as FilterKey)}
+            onChange={(event) => {
+              setFilter(event.target.value as FilterKey);
+              setPage(1);
+            }}
             options={FILTERS}
           />
         </div>
@@ -58,13 +68,13 @@ export function MyJobsPage() {
 
       {data && (
         <>
-          {isReturnedView && jobs[0] && <ReturnedBanner job={jobs[0]} />}
+          {isReturnedView && pageJobs[0] && <ReturnedBanner job={pageJobs[0]} />}
 
           {jobs.length === 0 ? (
             <p className={styles.empty}>No jobs match this filter.</p>
           ) : (
             <div className={styles.list}>
-              {jobs.map((job) =>
+              {pageJobs.map((job) =>
                 isReturnedView ? (
                   <ReturnedJobCard key={job.jobRef} job={job} surveyorName={surveyorName} />
                 ) : (
@@ -73,6 +83,7 @@ export function MyJobsPage() {
               )}
             </div>
           )}
+          <JobPagination total={jobs.length} page={currentPage} onPageChange={setPage} />
         </>
       )}
     </div>

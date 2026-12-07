@@ -65,3 +65,66 @@
   margin: 0;
   border: 0;
 }
+
+.internalQuestion {
+  min-width: 0;
+  overflow: hidden;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+}
+
+.internalQuestionHeader {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  padding: $space-3;
+  background: $color-surface-muted;
+
+  h3 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: $color-text-primary;
+    font-size: $font-size-md;
+    line-height: $line-height-compact;
+    overflow-wrap: anywhere;
+  }
+}
+
+.internalQuestionIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $space-6;
+  height: $space-6;
+  border-radius: $radius-pill;
+  background: $color-pill-neutral-bg;
+  color: $color-pill-neutral-text;
+  font-size: $font-size-sm;
+  font-weight: 700;
+}
+
+.answered {
+  background: $color-pill-approved-bg;
+  color: $color-pill-approved-text;
+}
+
+.internalQuestionToggle {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
+}
+
+.internalQuestionBody {
+  padding: $space-3;
+}

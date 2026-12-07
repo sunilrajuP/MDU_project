@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useJobRef } from '@/app/useJobRef';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -15,7 +16,7 @@ import { useGpsFix } from './useGpsFix';
 import styles from './JobOverviewPage.module.scss';
 
 export function JobOverviewPage() {
-  const { jobRef = '' } = useParams();
+  const jobRef = useJobRef();
   const navigate = useNavigate();
   const { data: job, isLoading, isError } = useGetSurveyorJobQuery(jobRef);
   const { data: siteInfoData } = useGetSiteInfoQuery(jobRef);
@@ -36,7 +37,7 @@ export function JobOverviewPage() {
   const actionLabel = job.status === 'returned' ? 'Rework' : job.surveyStarted ? 'Continue Survey' : 'Start Survey';
 
   function handleStart() {
-    navigate(PATHS.SURVEYOR_JOB_RUNBOOK(jobRef), { state: { startSurvey: true } });
+    navigate(PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE, { state: { jobRef, startSurvey: true } });
   }
 
   return (
@@ -93,7 +94,7 @@ export function JobOverviewPage() {
             type="button"
             variant="outline"
             className={styles.wide}
-            onClick={() => navigate(PATHS.SURVEYOR_JOB_MAP(jobRef))}
+            onClick={() => navigate(PATHS.SURVEYOR_JOB_MAP_ROUTE, { state: { jobRef } })}
           >
             Open Map
           </Button>
@@ -114,7 +115,7 @@ export function JobOverviewPage() {
             type="button"
             variant="outline"
             className={styles.wide}
-            onClick={() => navigate(PATHS.SURVEYOR_JOB_SITE_INFO(jobRef))}
+            onClick={() => navigate(PATHS.SURVEYOR_JOB_SITE_INFO_ROUTE, { state: { jobRef } })}
           >
             Edit contacts &amp; access
           </Button>

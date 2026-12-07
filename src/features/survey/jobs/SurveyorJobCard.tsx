@@ -1,13 +1,44 @@
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { SurveyorJobSummary } from '@/types/surveyor';
-import { formatShortDate } from '../format';
+import { formatDate } from '@/utils/date';
 import { DISPLAY_STATUS, jobAction } from './jobPresentation';
 import { SyncBadge } from './SyncBadge';
 import styles from './SurveyorJobCard.module.scss';
+
+function OverflowText({ text }: Readonly<{ text: string }>) {
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  function showTooltip() {
+    const element = textRef.current;
+    setVisible(Boolean(element && element.scrollWidth > element.clientWidth));
+  }
+
+  return (
+    <span
+      className={styles.textContainer}
+      tabIndex={0}
+      onMouseEnter={showTooltip}
+      onMouseLeave={(event) => {
+        if (document.activeElement !== event.currentTarget) setVisible(false);
+      }}
+      onFocus={showTooltip}
+      onBlur={() => setVisible(false)}
+      onClick={showTooltip}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setVisible(false);
+      }}
+    >
+      <span ref={textRef} className={styles.ellipsis}>{text}</span>
+      {visible && <span className={styles.tooltip} role="tooltip" aria-hidden="true">{text}</span>}
+    </span>
+  );
+}
 
 export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) {
   const navigate = useNavigate();
@@ -18,16 +49,23 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
       <article className={styles.body} aria-label={`${job.siteName} ${job.jobRef}`}>
         <div className={styles.identity}>
           <div className={styles.titles}>
-            <h3 className={styles.title}>{job.siteName}</h3>
-            <span className={styles.ref}>{job.jobRef}</span>
+            <div className={styles.titleRow}>
+              <h3 className={styles.title}><OverflowText text={job.siteName} /></h3>
+              {/* <span className={styles.ref}><OverflowText text={job.jobRef} /></span> */}
+            </div>
+            <p className={styles.address}><OverflowText text={job.address} /></p>
           </div>
           <StatusBadge status={DISPLAY_STATUS[job.status]} />
         </div>
 
-        <p className={styles.address}>{job.address}</p>
 
-        <div className={styles.meta}>
-          <span>{formatShortDate(job.scheduledDate)}</span>
+        <div className={styles.meta1}>
+          <strong className={styles.metaLabel}>Assigned Date:</strong>{' '}
+          <OverflowText text={job.latestSurveyorAssignedAt ? formatDate(job.latestSurveyorAssignedAt) : '-'} />
+        </div>
+        <div className={styles.meta1}>
+          <strong className={styles.metaLabel}>Scheduled Date:</strong>{' '}
+          <OverflowText text={job.scheduledDate ? formatDate(job.scheduledDate) : 'Unscheduled'} />
           <SyncBadge
             state={job.sync.state}
             lastSyncedAt={job.sync.lastSyncedAt}
@@ -35,26 +73,28 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
           />
         </div>
 
-        {job.progress && (
-          <div className={styles.progress}>
-            <span className={styles.progressText}>
-              {job.progress.percent}% complete · {job.progress.currentStep}
-            </span>
-            <ProgressBar value={job.progress.percent} label={`${job.siteName} survey progress`} />
-          </div>
-        )}
+        <div className={styles.footer}>
+          {job.progress && (
+            <div className={styles.progress}>
+              <span className={styles.progressText}>
+                <OverflowText text={`${job.progress.percent}% complete · ${job.progress.currentStep}`} />
+              </span>
+              <ProgressBar value={job.progress.percent} label={`${job.siteName} survey progress`} />
+            </div>
+          )}
 
-        {action && (
-          <Button
-            type="button"
-            variant="outline"
-            className={styles.action}
-            onClick={() => navigate(action.to, { state: { startSurvey: job.status !== 'not_started' } })}
-            aria-label={`${action.label} for ${job.siteName}`}
-          >
-            {action.label}
-          </Button>
-        )}
+          {action && (
+            <Button
+              type="button"
+              variant="outline"
+              className={styles.action}
+              onClick={() => navigate(action.to, { state: { jobRef: job.jobRef, startSurvey: job.status !== 'not_started' } })}
+              aria-label={`${action.label} for ${job.siteName}`}
+            >
+              {action.label}
+            </Button>
+          )}
+        </div>
       </article>
     </Card>
   );

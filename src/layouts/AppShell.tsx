@@ -1,14 +1,8 @@
-import {
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type PointerEvent,
-  type PropsWithChildren,
-  type ReactNode,
-} from 'react';
+import { type PropsWithChildren, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ChevronDown, LogOut, Network, UserRound } from 'lucide-react';
+import { LogOut, Network } from 'lucide-react';
 import { ConnectionPill } from '@/components/ui/ConnectionPill';
+import { AccountControl } from './AccountControl';
 import styles from './AppShell.module.scss';
 
 export interface NavItem {
@@ -43,18 +37,6 @@ export function AppShell({
   sidebarDesktopOnly = false,
   children,
 }: PropsWithChildren<AppShellProps>) {
-  const [accountOpen, setAccountOpen] = useState(false);
-  const [accountHovered, setAccountHovered] = useState(false);
-  const accountButtonRef = useRef<HTMLButtonElement>(null);
-
-  function handleAccountKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      setAccountOpen(false);
-      setAccountHovered(false);
-      accountButtonRef.current?.focus();
-    }
-  }
-
   return (
     <div className={[styles.shell, sidebarDesktopOnly ? styles.sidebarDesktopOnly : ''].join(' ')}>
       <aside className={styles.sidebar}>
@@ -96,49 +78,7 @@ export function AppShell({
           </div>
           <div className={styles.appBarActions}>
             <ConnectionPill />
-            <div
-              className={styles.accountControl}
-              onPointerEnter={(event: PointerEvent<HTMLDivElement>) => {
-                if (event.pointerType !== 'touch') setAccountHovered(true);
-              }}
-              onPointerLeave={(event: PointerEvent<HTMLDivElement>) => {
-                if (event.pointerType !== 'touch') setAccountHovered(false);
-              }}
-              onKeyDown={handleAccountKeyDown}
-            >
-              <button
-                ref={accountButtonRef}
-                type="button"
-                className={styles.accountTrigger}
-                aria-label={`Account for ${userName || 'current user'}`}
-                aria-expanded={accountOpen || accountHovered}
-                aria-controls="app-account-details"
-                onClick={() => setAccountOpen((open) => !open)}
-              >
-
-                <span className={styles.accountRow}>
-                  <UserRound className={styles.accountIcon} size={18} aria-hidden="true" />
-                  <span className={styles.accountName}>{userName || 'Account'}</span>
-                  <ChevronDown className={styles.accountChevron} size={16} aria-hidden="true" />
-                </span>
-                <span className={styles.accountTriggerRole}>{roleLabel}</span>
-              </button>
-              {(accountOpen || accountHovered) && (
-                <div
-                  id="app-account-details"
-                  className={styles.accountMenu}
-                  role="region"
-                  aria-label="Account details"
-                >
-                  <span className={styles.accountUserName}>{userName}</span>
-                  <span className={styles.accountRole}>{roleLabel}</span>
-                  <button type="button" className={styles.accountSignOut} onClick={onSignOut} disabled={signingOut}>
-                    <LogOut size={18} aria-hidden="true" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <AccountControl userName={userName} roleLabel={roleLabel} onSignOut={onSignOut} signingOut={signingOut} />
           </div>
         </header>
         <main className={styles.content}>{children}</main>

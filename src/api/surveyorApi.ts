@@ -50,6 +50,7 @@ interface SiteInformationDto {
   buildingName?: string | null;
   buildingType?: string | null;
   ground?: string | null;
+  surveyProgress?: number | null;
 }
 
 const BUILDING_TYPE_OPTIONS = ['Vertical', 'Horizontal'];
@@ -229,6 +230,7 @@ function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
       type: dto.buildingType ?? '',
       ground: dto.ground ?? '',
     },
+    surveyProgress: dto.surveyProgress ?? undefined,
     rev: 0, // backend has no revision
   };
 }
@@ -246,6 +248,7 @@ function toSiteInformationDto(info: Omit<SiteInfo, 'rev'>): SiteInformationDto {
     buildingName: info.building.name,
     buildingType: info.building.type,
     ground: info.building.ground,
+    surveyProgress: info.surveyProgress, // keep the stored progress when the form saves
   };
 }
 
@@ -269,6 +272,7 @@ function toSurveyorJobSummary(job: Job): SurveyorJobSummary {
     address: job.address,
     status,
     scheduledDate: job.scheduledDate ?? '',
+    latestSurveyorAssignedAt: job.surveyorAssignedAt,
     progress: null,
     sync: { state: job.syncStatus, lastSyncedAt: job.updatedAt },
     returned: status === 'returned' ? { reason: job.comments ?? '', returnedAt: job.updatedAt, dataRetained: true } : null,
@@ -319,6 +323,24 @@ export const surveyorApi = createApi({
         );
         if (!survey) return { error: { status: 422, message: 'The server returned an invalid survey.' } };
         return { data: survey };
+      },
+    }),
+
+    // Saves the survey progress (%) into the job's site information (backend field `surveyProgress`) so Managers
+    // and Team Leads can read it from GET /api/jobs/{jobId}/site-information. Best effort: callers ignore failures.
+    saveSurveyProgress: builder.mutation<null, { jobRef: string; percent: number }>({
+      async queryFn({ jobRef, percent }, { dispatch }) {
+        const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
+        const current = await apiRequest<SiteInformationDto>(path, dispatch);
+        // 404 = nothing saved yet: the PUT then creates the record with only the progress.
+        if ('error' in current && current.error.status !== 404) return current;
+        const dto = 'error' in current ? {} : current.data;
+        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
+          method: 'PUT',
+          body: { ...dto, surveyProgress: percent },
+        });
+        if ('error' in res) return res;
+        return { data: null };
       },
     }),
 
@@ -605,6 +627,7 @@ export const surveyorApi = createApi({
 
 export const {
   useGetBackendSurveyQuery,
+  useSaveSurveyProgressMutation,
   useSaveBackendSurveyAnswersMutation,
   useSubmitBackendSurveyMutation,
   useGetSurveyorJobsQuery,

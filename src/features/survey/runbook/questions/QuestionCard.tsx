@@ -43,6 +43,7 @@ interface QuestionCardProps {
   footer?: ReactNode;
   floorCode?: string;
   disabled?: boolean;
+  initiallyExpanded?: boolean;
 }
 
 function StatusIcon({ status }: Readonly<{ status: ItemStatus }>) {
@@ -164,9 +165,10 @@ export function QuestionCard({
   footer,
   floorCode,
   disabled = false,
+  initiallyExpanded,
 }: Readonly<QuestionCardProps>) {
   // External cards stay open (as drawn); checklist cards collapse once confirmed.
-  const [expanded, setExpanded] = useState(variant === 'external' || !state.confirmed);
+  const [expanded, setExpanded] = useState(initiallyExpanded ?? (variant === 'external' || !state.confirmed));
   const [touched, setTouched] = useState(false);
 
   const showErrors = touched || forceShowErrors;

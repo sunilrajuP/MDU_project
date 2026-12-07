@@ -113,11 +113,7 @@
 
 .body {
   flex: 1;
-  padding: 14px 14px 96px; // bottom space so the fixed bar never covers the last field
-
-  @include tablet-up {
-    padding: 14px 24px 96px;
-  }
+  padding: $space-4 0 96px; // bottom space so the fixed bar never covers the last field
 }
 
 .card {

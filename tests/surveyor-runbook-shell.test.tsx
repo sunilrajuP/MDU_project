@@ -21,7 +21,7 @@ describe('Runbook shell (seeded in-progress job)', () => {
     expect(screen.getByText('Online')).toBeTruthy();
 
     act(() => setSimulatedOffline(true));
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.getByText('Online')).toBeTruthy();
   });
 
   it('derives progress and every section chip from state', async () => {

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, ChevronRight } from 'lucide-react';
+import { Pencil, ChevronRight, MapPin } from 'lucide-react';
 import type { Job } from '@/types/domain';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { getDisplayJobStatus } from '@/features/jobs/jobStatus';
+import { getDisplayJobStatus, isJobOverdue } from '@/features/jobs/jobStatus';
 import { isJobLocked } from '@/config/rules/assignment';
 import { formatDate } from '@/utils/date';
 import styles from './JobCard.module.scss';
@@ -15,6 +15,16 @@ interface JobCardProps {
   assigneeTeamLead?: string;
   createdByName?: string;
   latestSurveyorName?: string;
+}
+
+function getDaysOverdue(scheduledDate?: string): number {
+  const date = scheduledDate && /^(\d{4})-(\d{2})-(\d{2})/.exec(scheduledDate);
+  if (!date) return 0;
+
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const scheduledUtc = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
+  return Math.max(0, Math.floor((todayUtc - scheduledUtc) / 86_400_000));
 }
 
 export function JobCard({
@@ -31,106 +41,81 @@ export function JobCard({
   const creatorName = createdByName?.trim() || job.createdByName?.trim();
   const leadName = assigneeTeamLead ?? job.assigneeName
     ?? (job.leadAssignmentKnown === false ? 'Not available' : 'Unassigned');
-  const updatedDate = job.updatedDate;
-  const activityDate = updatedDate ?? job.createdDate;
-  console.log(job,"jobss")
+  const overdue = isJobOverdue(job);
+  const daysOverdue = overdue ? getDaysOverdue(job.scheduledDate) : 0;
   const locked = isJobLocked(job);
 
   return (
     <div className={styles.card}>
       <div className={styles.header}>
-        {/* Left: identity + meta grid */}
-        <div className={styles.main}>
-          <div className={styles.identity}>
-            <span className={styles.siteName} title={job.siteName}>{job.siteName}</span>
-            <span
-              className={styles.addressContainer}
-              tabIndex={0}
-              onMouseEnter={() => { setAddressHovered(true); setTooltipDismissed(false); }}
-              onMouseLeave={() => setAddressHovered(false)}
-              onFocus={() => { setAddressFocused(true); setTooltipDismissed(false); }}
-              onBlur={() => setAddressFocused(false)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') setTooltipDismissed(true);
-              }}
-            >
-              <span className={styles.address}>{job.address}</span>
-              {(addressHovered || addressFocused) && !tooltipDismissed && (
-                <span className={styles.addressTooltip} role="tooltip" aria-hidden="true">{job.address}</span>
-              )}
-            </span>
-          </div>
-
-          {/* Two-column grid: left = created/dates, right = lead/surveyor */}
-          <div className={styles.meta}>
-            {/* Row 1 */}
-            <span className={styles.schedule} title={`Created by: ${creatorName ?? "Not available"}`}>
-              <strong className={styles.metaLabel}>Created by:</strong>{' '}
-              <span className={styles.metaValue}>{creatorName ?? "Not available"}</span>
-            </span>
-            <span className={styles.schedule} title={`Lead: ${leadName}`}>
-              <strong className={styles.metaLabel}>Lead:</strong>{' '}
-              <span className={styles.metaValue}>{leadName}</span>
-            </span>
-
-            {/* Row 2 */}
-            <span className={styles.schedule}>
-              <strong className={styles.metaLabel}>
-                {updatedDate ? 'Updated Date:' : 'Created Date:'}
-              </strong>{' '}
-              <span className={styles.metaValue}>
-                {activityDate ? (
-                  <time dateTime={activityDate}>{formatDate(activityDate)}</time>
-                ) : (
-                  "Not available"
-                )}
-              </span>
-            </span>
-            <span className={styles.schedule} title={`Surveyor: ${latestSurveyorName ?? '-'}`}>
-              <strong className={styles.metaLabel}>Surveyor:</strong>{' '}
-              <span className={styles.metaValue}>{latestSurveyorName ?? 'Unassigned'}</span>
-            </span>
-
-            {/* Row 3 */}
-            <span className={styles.schedule}>
-              <strong className={styles.metaLabel}>Scheduled Date:</strong>{' '}
-              <span className={styles.metaValue}>
-                {job.scheduledDate ? formatDate(job.scheduledDate) : 'Unscheduled'}
-              </span>
-            </span>
-          </div>
+        <div className={styles.identity}>
+          <span className={styles.siteName} title={job.siteName}>{job.siteName}</span>
+          <span
+            className={styles.addressContainer}
+            tabIndex={0}
+            onMouseEnter={() => { setAddressHovered(true); setTooltipDismissed(false); }}
+            onMouseLeave={() => setAddressHovered(false)}
+            onFocus={() => { setAddressFocused(true); setTooltipDismissed(false); }}
+            onBlur={() => setAddressFocused(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setTooltipDismissed(true);
+            }}
+          >
+            <MapPin className={styles.addressIcon} size={14} aria-hidden="true" />
+            <span className={styles.address}>{job.address}</span>
+            {(addressHovered || addressFocused) && !tooltipDismissed && (
+              <span className={styles.addressTooltip} role="tooltip" aria-hidden="true">{job.address}</span>
+            )}
+          </span>
         </div>
+        <StatusBadge status={getDisplayJobStatus(job)} />
+      </div>
 
-        {/* Right: status column, then edit button */}
-        <div className={styles.side}>
-          <div className={styles.statusColumn}>
-            <StatusBadge status={getDisplayJobStatus(job)} />
-          </div>
-
+      <div className={styles.meta}>
+        <div className={styles.metaItem} title={`Lead: ${leadName}`}>
+          <span className={styles.metaLabel}>Lead</span>
+          <span className={`${styles.metaValue} ${leadName === 'Unassigned' ? styles.unassigned : ''}`}>{leadName}</span>
+        </div>
+        <div className={styles.metaItem} title={`Surveyor: ${latestSurveyorName ?? 'Unassigned'}`}>
+          <span className={styles.metaLabel}>Surveyor</span>
+          <span className={`${styles.metaValue} ${!latestSurveyorName ? styles.unassigned : ''}`}>
+            {latestSurveyorName ?? 'Unassigned'}
+          </span>
+        </div>
+        <div className={styles.metaItem}>
+          <span className={styles.metaLabel}>Scheduled</span>
+          <span className={`${styles.metaValue} ${overdue ? styles.overdueValue : ''}`}>
+            {job.scheduledDate ? formatDate(job.scheduledDate) : 'Unscheduled'}
+          </span>
         </div>
       </div>
 
-      {/* Bottom-right: navigate to site details */}
       <div className={styles.footer}>
-        <Link
-          to={detailsPath}
-          className={styles.viewMore}
-          aria-label={`View more details for ${job.siteName}`}
-        >
-          View More
-          <ChevronRight size={14} aria-hidden="true" />
-        </Link>
-        {editPath && !locked && (
+        <span className={styles.creator}>
+          <strong>Created by:</strong> <span>{creatorName ?? 'Not available'}</span>
+        </span>
+        <div className={styles.actions}>
           <Link
-            to={editPath}
+            to={detailsPath}
+            state={{ jobRef: job.jobRef || job.id }}
             className={styles.viewMore}
-            aria-label={`Edit ${job.siteName}`}
+            aria-label={`View more details for ${job.siteName}`}
           >
-            <Pencil size={12} aria-hidden="true" />
-            Edit Job 
-            
+            View More
+            <ChevronRight size={14} aria-hidden="true" />
           </Link>
-        )}
+          {editPath && !locked && (
+            <Link
+              to={editPath}
+              state={{ jobRef: job.jobRef || job.id }}
+              className={styles.viewMore}
+              aria-label={`Edit ${job.siteName}`}
+            >
+              <Pencil size={12} aria-hidden="true" />
+              Edit Job
+            </Link>
+          )}
+        </div>
       </div>
     </div>
   );

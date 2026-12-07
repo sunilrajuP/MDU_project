@@ -121,6 +121,8 @@ function mapApiJob(job: ApiJob, existing?: Job, role?: Role, detail = false): Jo
   const surveyorChanged = job.assignedSurveyorId !== undefined
     && String(job.assignedSurveyorId) !== existing?.assignedSurveyor?.userId;
   const returnedSurveyorName = job.latestSurveyorName?.trim() || undefined;
+  const surveyorAssignedAt = job.latestSurveyorAssignedAt !== undefined
+    ? job.latestSurveyorAssignedAt : job.surveyorAssignedAt;
   const surveyorName = job.latestSurveyorName === undefined
     ? isTeamLead && surveyorChanged ? undefined : existing?.latestSurveyorName
     : returnedSurveyorName;
@@ -153,6 +155,10 @@ function mapApiJob(job: ApiJob, existing?: Job, role?: Role, detail = false): Jo
     assigneeName: leadName === undefined ? existing?.assigneeName : leadName ?? undefined,
     leadAssignmentKnown: leadName !== undefined ? true : existing?.leadAssignmentKnown ?? false,
     latestSurveyorName: surveyorName,
+    teamLeadAssignedAt: job.teamLeadAssignedAt === undefined
+      ? existing?.teamLeadAssignedAt : job.teamLeadAssignedAt ?? undefined,
+    surveyorAssignedAt: surveyorAssignedAt === undefined
+      ? existing?.surveyorAssignedAt : surveyorAssignedAt ?? undefined,
     assignedSurveyor: isTeamLead ? surveyor : existing?.assignedSurveyor,
     createdBy: existing?.createdBy ?? { userId: "", role: "Manager" },
     assignedTo: isTeamLead

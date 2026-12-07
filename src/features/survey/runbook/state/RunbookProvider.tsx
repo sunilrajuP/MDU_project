@@ -5,6 +5,7 @@ import {
   useSubmitSurveyMutation,
 } from '@/api/surveyorApi';
 import { draftId, runbookRepo } from '@/data/repos/runbookRepo';
+import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BomRow, SectionKey } from '@/types/surveyor';
 import { useOnlineStatus } from '../../useOnlineStatus';
 import { computeIssues, computeProgress, computeSummaries } from '../logic';
@@ -114,7 +115,7 @@ export function RunbookProvider({
       for (const key of STORED) {
         const snapshot = latest.current;
         const version = snapshot.versions[key];
-        if (version <= snapshot.synced[key] || !navigator.onLine) continue;
+        if (version <= snapshot.synced[key] || !isNetworkAvailable()) continue;
         try {
           const saved = await saveSection({
             jobRef,
@@ -159,7 +160,7 @@ export function RunbookProvider({
   const submit = useCallback(
     async (signedAt: string) => {
       if (submitting_.current) return;
-      if (!navigator.onLine) {
+      if (!isNetworkAvailable()) {
         dispatch({
           type: 'update',
           key: 'signoff',

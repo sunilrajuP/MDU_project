@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isNetworkAvailable } from '@/dev/devNetwork';
 
 function subscribe(listener: () => void): () => void {
   window.addEventListener('online', listener);
@@ -9,11 +10,15 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Real connectivity (navigator.onLine + online/offline events). The dev network toggle drives these too. */
+/** Connectivity available to sync, including the dev network simulation. */
 export function useOnlineStatus(): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => navigator.onLine,
+    isNetworkAvailable,
     () => true,
   );
+}
+
+export function useBrowserOnlineStatus(): boolean {
+  return useSyncExternalStore(subscribe, () => navigator.onLine, () => true);
 }

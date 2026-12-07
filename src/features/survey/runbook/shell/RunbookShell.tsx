@@ -1,10 +1,13 @@
 import type { PropsWithChildren } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BriefcaseBusiness, ListChecks, LogOut, Network, Settings } from 'lucide-react';
+import { ArrowLeft, BriefcaseBusiness, LogOut, Network, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { ConnectionPill } from '@/components/ui/ConnectionPill';
 import { PATHS } from '@/app/paths';
 import { useSignOut } from '@/features/auth/useSignOut';
+import { selectAuth } from '@/features/auth/authSlice';
+import { useAppSelector } from '@/store/hooks';
+import { AccountControl } from '@/layouts/AccountControl';
 import { NetworkToggle } from '../../layout/NetworkToggle';
 import styles from './RunbookShell.module.scss';
 
@@ -17,12 +20,13 @@ interface RunbookShellProps {
 }
 
 /**
- * The runbook's own frame (per Figma): back arrow + title + connection pill header, content column,
- * anchored Continue button and the three-tab bottom bar. It deliberately does not use the AppShell app bar.
+ * The runbook's own frame: back arrow, title, connection status and account header, content column,
+ * anchored Continue button and the bottom bar. It deliberately does not use the AppShell app bar.
  */
-export function RunbookShell({ jobRef, onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
+export function RunbookShell({ onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
   const navigate = useNavigate();
-  const { signOut, signingOut } = useSignOut();
+  const { name } = useAppSelector(selectAuth);
+  const { signOut, signingOut, signOutError } = useSignOut();
   const side = ({ isActive }: { isActive: boolean }) => [styles.sideItem, isActive ? styles.sideItemActive : ''].filter(Boolean).join(' ');
   const tab = ({ isActive }: { isActive: boolean }) => [styles.tab, isActive ? styles.tabActive : ''].filter(Boolean).join(' ');
 
@@ -44,10 +48,6 @@ export function RunbookShell({ jobRef, onContinue, continueDisabled, children }:
             <BriefcaseBusiness size={20} aria-hidden="true" />
             <span>My Jobs</span>
           </NavLink>
-          <NavLink to={PATHS.SURVEYOR_JOB_RUNBOOK(jobRef)} className={side}>
-            <ListChecks size={20} aria-hidden="true" />
-            <span>Survey Runbook</span>
-          </NavLink>
           <button type="button" className={styles.sideItem} onClick={() => void signOut()} disabled={signingOut}>
             <LogOut size={20} aria-hidden="true" />
             <span>Sign Out</span>
@@ -60,12 +60,14 @@ export function RunbookShell({ jobRef, onContinue, continueDisabled, children }:
           <ArrowLeft size={22} aria-hidden="true" />
         </button>
         <h1 className={styles.title}>Survey Runbook</h1>
-        <div className={styles.pill}>
+        <div className={styles.headerActions}>
           <ConnectionPill />
+          <AccountControl userName={name ?? ''} roleLabel="Surveyor" onSignOut={() => void signOut()} signingOut={signingOut} />
         </div>
       </header>
 
       <main className={styles.content}>
+        {signOutError && <p role="alert">{signOutError}</p>}
         <div className={styles.toolbar}>
           <NetworkToggle />
         </div>
@@ -84,10 +86,6 @@ export function RunbookShell({ jobRef, onContinue, continueDisabled, children }:
         <NavLink to={PATHS.SURVEYOR_ROOT} end className={tab}>
           <BriefcaseBusiness size={20} aria-hidden="true" />
           <span>My Jobs</span>
-        </NavLink>
-        <NavLink to={PATHS.SURVEYOR_JOB_RUNBOOK(jobRef)} className={tab}>
-          <ListChecks size={20} aria-hidden="true" />
-          <span>Survey Runbook</span>
         </NavLink>
         <NavLink to={PATHS.SURVEYOR_ACCOUNT} className={tab}>
           <Settings size={20} aria-hidden="true" />

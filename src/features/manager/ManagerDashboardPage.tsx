@@ -7,10 +7,11 @@ import { selectAllUsers } from '@/features/teamlead/teamSlice';
 import { selectAllJobs } from '@/features/jobs/jobsSlice';
 import { computeJobCounts, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
 import { JobCard } from '@/features/jobs/components/JobCard';
+import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
 import { StatusFilterBar, type StatusFilterKey } from '@/features/jobs/components/StatusFilterBar';
 import { PATHS } from '@/app/paths';
 import { canEditJob } from '@/config/rules/assignment';
-import type { JobStatus } from '@/types/domain';
+import type { Job, JobStatus } from '@/types/domain';
 import styles from './ManagerDashboardPage.module.scss';
 
 const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
@@ -21,25 +22,22 @@ const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
   returned: ['returned'],
 };
 
-const PAGE_SIZE = 15;
-
 export function ManagerDashboardPage() {
   const actor = useAppSelector(selectCurrentActor);
-  const detailsPath = PATHS.MANAGEMENT_JOB_DETAILS;
-  const editPath = PATHS.MANAGEMENT_EDIT_JOB;
+  const detailsPath = PATHS.MANAGEMENT_JOB_DETAILS_ROUTE;
+  const editPath = PATHS.MANAGEMENT_EDIT_JOB_ROUTE;
   const users = useAppSelector(selectAllUsers);
   const allJobs = useAppSelector(selectAllJobs);
+  const jobsFromApi = allJobs.filter((job) => job.jobsApiListed);
 
   const [filter, setFilter] = useState<StatusFilterKey>('total');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  // Dexie (via jobsSlice) is the render source of truth; this query only syncs the API into it.
+  // Keep the dashboard limited to jobs previously returned by the jobs API, including offline.
   const { isFetching } = useGetJobsQuery();
-  console.log(isFetching);
 
-  const scopedJobs = scopeJobsToActor(allJobs, actor);
-  console.log(scopedJobs);
+  const scopedJobs = scopeJobsToActor(jobsFromApi, actor);
   const counts = computeJobCounts(scopedJobs);
   const overdueCount = scopedJobs.filter(isJobOverdue).length;
 
@@ -56,14 +54,27 @@ export function ManagerDashboardPage() {
       const q = search.trim().toLowerCase();
       list = list.filter((j) => j.siteName.toLowerCase().includes(q) || j.address.toLowerCase().includes(q));
     }
-    return list;
+    return list.sort((a, b) => {
+      const aDate = a.createdDate?.slice(0, 10) ?? '';
+      const bDate = b.createdDate?.slice(0, 10) ?? '';
+      const dateOrder = bDate.localeCompare(aDate);
+      if (dateOrder || !aDate) return dateOrder;
+      // The API can return date-only creation values; server job IDs break same-day ties.
+      return b.id.localeCompare(a.id, undefined, { numeric: true });
+    });
   }, [scopedJobs, filter, search]);
 
-  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / JOB_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   if (page !== currentPage) setPage(currentPage);
-  const firstIndex = (currentPage - 1) * PAGE_SIZE;
-  const pageJobs = visibleJobs.slice(firstIndex, firstIndex + PAGE_SIZE);
+  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
+  const pageJobs = visibleJobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
+  const getEditPath = (job: Job) => {
+    if (!actor) return undefined;
+    if (actor.role === 'Manager') return job.status !== 'in_progress' ? editPath : undefined;
+    if (actor.role === 'TeamLead') return canEditJob(actor, job) ? editPath : undefined;
+    return undefined;
+  };
 
 
   return (
@@ -105,11 +116,8 @@ export function ManagerDashboardPage() {
           )}
         </div>
       </div>
-     <div className={styles.listHeading}>
 
-      </div>
-
-      {isFetching && allJobs.length === 0 && <p className={styles.empty}>Loading jobs…</p>}
+      {isFetching && jobsFromApi.length === 0 && <p className={styles.empty}>Loading jobs…</p>}
       {!isFetching && visibleJobs.length === 0 && <p className={styles.empty}>No jobs match this filter.</p>}
 
       <div className={styles.list}>
@@ -117,8 +125,8 @@ export function ManagerDashboardPage() {
           <JobCard
             key={job.id}
             job={job}
-            detailsPath={detailsPath(job.jobRef || job.id)}
-            editPath={actor && canEditJob(actor, job) ? editPath(job.jobRef || job.id) : undefined}
+            detailsPath={detailsPath}
+            editPath={getEditPath(job)}
             assigneeTeamLead={job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
               ? users.find((u) => u.id === job.assignedTo?.userId)?.name : undefined)}
             latestSurveyorName={job.latestSurveyorName}
@@ -126,22 +134,7 @@ export function ManagerDashboardPage() {
           />
         ))}
       </div>
-      {visibleJobs.length > 0 && (
-        <nav className={styles.pagination} aria-label="Job pages">
-          <span className={styles.pageSummary} aria-live="polite">
-            Showing {firstIndex + 1} – {Math.min(firstIndex + PAGE_SIZE, visibleJobs.length)} of {visibleJobs.length}
-          </span>
-          <div className={styles.pageControls}>
-            <button type="button" aria-label="Previous page" className={styles.pageButton} disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>
-              &lt;
-            </button>
-            <span className={styles.pageSummary}>Page {currentPage} of {totalPages}</span>
-            <button type="button" aria-label="Next page" className={styles.pageButton} disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>
-              &gt;
-            </button>
-          </div>
-        </nav>
-      )}
+      <JobPagination total={visibleJobs.length} page={currentPage} onPageChange={setPage} />
     </div>
   );
 }

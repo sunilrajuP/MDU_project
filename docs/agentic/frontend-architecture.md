@@ -58,6 +58,11 @@ Address autocomplete uses RTK Query to search Photon after 300 ms without typing
 through reload and sync. Editing the address text clears the selection's coordinates;
 manual entry remains supported and omits coordinates.
 
+Before creating a job, the client refreshes the caller's job list and rejects
+site names matching an existing name after trimming and case-folding. A failed
+list request blocks creation. Because Team Lead lists are scoped and concurrent
+creations can race, the server must enforce global uniqueness atomically.
+
 ## Offline / PWA
 Service worker precaches the shell and static assets; runtime cache for map tiles (best-effort) and reference config. "Download job for offline" action pre-fetches job + site + plans into Dexie before the surveyor leaves coverage. Map falls back to a static placeholder + GPS coordinates when tiles are unavailable.
 

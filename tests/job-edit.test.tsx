@@ -150,6 +150,31 @@ async function fillNewJob() {
 }
 
 describe('job outcome announcements', () => {
+  it.each(['Manager', 'TeamLead'] as const)(
+    'rejects a matching site name for %s and clears the inline error when corrected',
+    async (role) => {
+      const currentSession = { ...session, role };
+      await authRepo.set(currentSession);
+      store.dispatch(authHydrated(currentSession));
+      store.dispatch(jobsHydrated([]));
+      renderForm('/manager/jobs/new');
+      await fillNewJob();
+      const siteName = screen.getByLabelText(/Site\/Job Name/);
+      fireEvent.change(siteName, { target: { value: '  ORIGINAL site  ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create Job' }));
+
+      const error = await screen.findByText('A job with the same site name already exists.');
+      expect(error.parentElement).toBe(siteName.parentElement);
+      expect(siteName.getAttribute('aria-describedby')).toBe(error.id);
+      expect(siteName.getAttribute('aria-invalid')).toBe('true');
+      expect(requests.some(({ url }) => url.includes('create_job'))).toBe(false);
+      fireEvent.change(siteName, { target: { value: details.siteName } });
+      expect(screen.queryByText('A job with the same site name already exists.')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Create Job' }));
+      await screen.findByText('Dashboard destination');
+    },
+  );
+
   it('announces a confirmed create across navigation and rehydrates the saved job', async () => {
     renderFormWithNotifications('/manager/jobs/new');
     await fillNewJob();
@@ -302,15 +327,17 @@ describe('job editing persistence', () => {
     serverError = 'Scheduled date cannot be in the past.';
     await expect(store.dispatch(createJob({ ...details, assignedSurveyorId: null })).unwrap())
       .rejects.toMatchObject({ message: serverError });
-    expect(await jobsRepo.getAll()).toEqual([original]);
+    expect((await jobsRepo.getAll()).map((job) => job.id)).toEqual([original.id]);
   });
 
   it('does not show a new job until the server confirms creation', async () => {
     let respond: ((response: Response) => void) | undefined;
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { respond = resolve; }));
+    const fetchExisting = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) => url === '/api/job/create_job'
+      ? new Promise((resolve) => { respond = resolve; }) : fetchExisting(url, init));
     const pending = store.dispatch(createJob({ ...details, assignedSurveyorId: null })).unwrap();
     await waitFor(() => expect(respond).toBeDefined());
-    expect(await jobsRepo.getAll()).toEqual([original]);
+    expect((await jobsRepo.getAll()).map((job) => job.id)).toEqual([original.id]);
     expect(await db.syncQueue.count()).toBe(0);
     respond!(Response.json({ ...serverJob, id: 22, siteName: details.siteName }));
     const job = await pending;
@@ -320,11 +347,22 @@ describe('job editing persistence', () => {
   });
 
   it('does not queue or display a job when the create request loses its connection', async () => {
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Network unavailable'));
+    const fetchExisting = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) => url === '/api/job/create_job'
+      ? Promise.reject(new TypeError('Network unavailable')) : fetchExisting(url, init));
     await expect(store.dispatch(createJob({ ...details, assignedSurveyorId: null })).unwrap())
-      .rejects.toMatchObject({ message: 'Unable to reach the server. Check your connection.' });
-    expect(await jobsRepo.getAll()).toEqual([original]);
+      .rejects.toMatchObject({ message: 'Unable to connect to the server. Please try again in a few moments.' });
+    expect((await jobsRepo.getAll()).map((job) => job.id)).toEqual([original.id]);
     expect(await db.syncQueue.count()).toBe(0);
+  });
+
+  it('does not create a job when checking existing names fails', async () => {
+    const fetchExisting = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) => url === '/api/jobs'
+      ? Promise.reject(new TypeError('Network unavailable')) : fetchExisting(url, init));
+    await expect(store.dispatch(createJob({ ...details, assignedSurveyorId: null })).unwrap())
+      .rejects.toMatchObject({ message: 'Unable to connect to the server. Please try again in a few moments.' });
+    expect(requests.some(({ url }) => url.includes('create_job'))).toBe(false);
   });
 
   it('updates the same job, sends the confirmed PUT payload, and rehydrates metadata', async () => {
@@ -525,8 +563,9 @@ describe('job editing persistence', () => {
       ...details, assignedSurveyorId: 8,
     })).unwrap();
     expect(created.id).toBe('22');
-    expect(requests[0].method).toBe('POST');
-    expect(requests[0].body.assignedSurveyorId).toBe(8);
+    const createRequest = requests.find(({ url }) => url.includes('create_job'));
+    expect(createRequest?.method).toBe('POST');
+    expect(createRequest?.body.assignedSurveyorId).toBe(8);
     expect((await jobsRepo.getById('22'))?.siteDetails.notes).toBe(details.notes);
   });
 });
@@ -700,6 +739,42 @@ describe('edit job UI', () => {
       { method: 'GET', url: '/api/job/21' },
       { method: 'GET', url: '/api/21/survey' },
     ]);
+  });
+
+  it('maps assignment dates and clears dates explicitly returned as null', async () => {
+    await jobsRepo.upsert({
+      ...original,
+      teamLeadAssignedAt: '2026-11-29',
+      surveyorAssignedAt: '2026-11-29',
+    });
+    serverJob = {
+      ...serverJob,
+      teamLeadAssignedAt: null,
+      surveyorAssignedAt: '2026-11-30',
+    };
+
+    const job = await store.dispatch(baseApi.endpoints.getJob.initiate('21')).unwrap();
+
+    expect(job.teamLeadAssignedAt).toBeUndefined();
+    expect(job.surveyorAssignedAt).toBe('2026-11-30');
+  });
+
+  it('uses the latest surveyor date and clears it when explicitly null', async () => {
+    await jobsRepo.upsert({ ...original, surveyorAssignedAt: '2026-11-29' });
+    serverJob = { ...serverJob, latestSurveyorAssignedAt: null, surveyorAssignedAt: '2026-11-30' };
+
+    const job = await store.dispatch(baseApi.endpoints.getJob.initiate('21')).unwrap();
+
+    expect(job.surveyorAssignedAt).toBeUndefined();
+  });
+
+  it('preserves the saved surveyor date when both API date fields are omitted', async () => {
+    await jobsRepo.upsert({ ...original, surveyorAssignedAt: '2026-11-25' });
+    serverJob = { ...serverJob, latestSurveyorAssignedAt: undefined, surveyorAssignedAt: undefined };
+
+    const job = await store.dispatch(baseApi.endpoints.getJob.initiate('21')).unwrap();
+
+    expect(job.surveyorAssignedAt).toBe('2026-11-25');
   });
 
   it('does not expose editing for submitted backend jobs or locked direct links', async () => {

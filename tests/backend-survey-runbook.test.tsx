@@ -9,6 +9,7 @@ import { db } from '@/data/db/schema';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
+import { setSimulatedOffline } from '@/dev/devNetwork';
 import authReducer, { authHydrated } from '@/features/auth/authSlice';
 import { SurveyorJobCard } from '@/features/survey/jobs/SurveyorJobCard';
 import { BackendRunbookPage } from '@/features/survey/runbook/BackendRunbookPage';
@@ -89,13 +90,62 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  setSimulatedOffline(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('backend survey runbook', () => {
+  it('keeps answers local while the network switch is off and syncs them when it is on', async () => {
+    const data = survey();
+    const requests: string[] = [];
+    let connected = true;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => connected);
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/survey-start')) return Response.json({ jobId: data.jobId, sessionId: data.sessionId, status: data.status });
+      if (url.endsWith('/questionnaire')) return Response.json({
+        sections: data.sections.map(({ items, ...section }) => ({ ...section, questions: items })),
+      });
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        requests.push(url);
+        acceptCards(data, JSON.parse(String(init.body)));
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    expect(screen.getByText('Online')).toBeTruthy();
+    expect(screen.getByText(/Network sync is paused/)).toBeTruthy();
+    connected = false;
+    fireEvent(window, new Event('offline'));
+    expect(screen.getByText(/Offline: answers are saved/)).toBeTruthy();
+    connected = true;
+    fireEvent(window, new Event('online'));
+    expect(screen.getByText(/Network sync is paused/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value).toBe('true'));
+    expect(requests).toHaveLength(0);
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    await waitFor(async () => expect(Object.keys((await backendSurveyRepo.get('7', 'MDU-000006'))!.pending)).toHaveLength(0), { timeout: 5000 });
+    expect(requests).toHaveLength(1);
+  });
+
   it('starts a session when continuing a survey from its job card', async () => {
-    const fetchMock = vi.fn(async () => Response.json(survey()));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/survey-start')) {
+        return Response.json({ jobId: 6, status: 'InProgress', sessionId: 'session-1', startedAt: job.updatedAt, resumed: true });
+      }
+      if (url.endsWith('/questionnaire')) {
+        return Response.json({
+          sections: survey().sections.map(({ items, ...section }) => ({ ...section, questions: items })),
+        });
+      }
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      return Response.json({});
+    });
     vi.stubGlobal('fetch', fetchMock);
     render(
       <Provider store={makeStore()}>
@@ -105,13 +155,14 @@ describe('backend survey runbook', () => {
               jobRef: job.jobRef!, siteName: job.siteName, address: job.address, status: 'in_progress',
               scheduledDate: '2026-01-01', progress: null, sync: { state: 'synced', lastSyncedAt: job.updatedAt }, returned: null,
             }} />} />
-            <Route path="/survey/jobs/:jobRef/runbook" element={<BackendRunbookPage />} />
+            <Route path="/survey/jobs/runbook" element={<BackendRunbookPage />} />
           </Routes>
         </MemoryRouter>
       </Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Continue Survey for Test Site' }));
     expect(await screen.findByRole('button', { name: /WHS Check/, expanded: false })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Test Site', level: 2 })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith('/api/jobs/6/survey-start', expect.objectContaining({ method: 'POST', body: '6' }));
   });
 
@@ -286,6 +337,50 @@ describe('backend survey runbook', () => {
       url: '/api/jobs/6/survey-sessions/session-1/sections/4/answers',
       body: [{ sectionId: 4, answers: [{ itemId: 41, value: 'Level 1', isFlagged: false, note: '' }] }],
     });
+
+  });
+
+  it('labels floor and unit examples as unsaved while keeping backend floor questions unavailable', async () => {
+    const data = survey();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/survey-start')) return Response.json({ jobId: data.jobId, sessionId: data.sessionId, status: data.status });
+      if (url.endsWith('/questionnaire')) return Response.json({ sections: data.sections.map(({ items, ...section }) => ({ ...section, questions: items })) });
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.getByText(/Example layout only/)).toBeTruthy();
+    expect(screen.getByRole('tabpanel', { name: /B1/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Configure floors/ })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('tab', { name: /^GF/ }));
+    expect(screen.getByRole('tabpanel', { name: /GF/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Unit GF-01' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /^Floor entry/ }).matches(':disabled')).toBe(true);
+    expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending).toEqual({});
+  });
+
+  it('shows backend internal question status and preserves answers when collapsed', async () => {
+    const data = survey();
+    data.sections[1].repeatPerFloor = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/survey-start')) return Response.json({ jobId: data.jobId, sessionId: data.sessionId, status: data.status });
+      if (url.endsWith('/questionnaire')) return Response.json({ sections: data.sections.map(({ items, ...section }) => ({ ...section, questions: items })) });
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    const question = screen.getByRole('region', { name: 'Floor entry' });
+    expect(within(question).getByText('Missing')).toBeTruthy();
+    fireEvent.change(within(question).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Level 1' } });
+    expect(within(question).getByText('Captured')).toBeTruthy();
+    fireEvent.click(within(question).getByRole('button', { name: 'Collapse Floor entry' }));
+    expect(within(question).queryByRole('textbox')).toBeNull();
+    fireEvent.click(within(question).getByRole('button', { name: 'Expand Floor entry' }));
+    expect(within(question).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Level 1');
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['4:41']?.value).toBe('Level 1'));
   });
 
   it('moves to the next card offline and retains its answers for retry', async () => {

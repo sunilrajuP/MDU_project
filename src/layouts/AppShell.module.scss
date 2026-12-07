@@ -150,6 +150,15 @@
   border-radius: $radius-md;
   background: $color-surface;
   box-shadow: $shadow-md;
+
+  &::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: $space-2;
+  }
 }
 
 .accountUserName {
@@ -175,6 +184,7 @@
   padding: 0 $space-2;
   border: 0;
   border-top: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
   background: transparent;
   color: $color-text-primary;
   font: inherit;
@@ -214,7 +224,8 @@
   text-decoration: none;
 }
 
-.tabActive {
+.tabActive,
+.tab:hover {
   color: $color-purple-700;
 }
 
@@ -264,6 +275,7 @@
   .brandText {
     display: flex;
     flex-direction: column;
+    white-space: nowrap;
   }
 
   .brandName {
@@ -301,12 +313,28 @@
     font-weight: 500;
     cursor: pointer;
     text-align: left;
+    white-space: nowrap;
   }
 
-  .navItemActive {
+  .navItem > svg {
+    flex-shrink: 0;
+    width: $sidebar-icon-size;
+    height: $sidebar-icon-size;
+  }
+
+  .navItemActive,
+  .navItem:hover:not(:disabled) {
     background: rgba($color-nav-active, 0.1);
     color: $color-nav-active;
     font-weight: 700;
+  }
+
+  .navItem:hover:not(:disabled) {
+    filter: none;
+  }
+
+  .navItem:hover:not(:disabled):not(:focus-visible) {
+    outline: none;
   }
 
   .userFooter {
@@ -347,7 +375,6 @@
   .content {
     padding: $space-6;
     padding-bottom: $space-6;
-    max-width: $content-max-width-tablet;
   }
 
   .bottomNav {
@@ -381,15 +408,21 @@
 
 @include desktop-up {
   .content {
-    max-width: $content-max-width-desktop;
     width: 100%;
-    margin: 0 auto;
   }
 
   .content:has(> [data-layout='dashboard']) {
     display: flex;
     flex-direction: column;
-    max-width: none;
     background: rgb(29, 29, 36);
+  }
+}
+
+@include tablet-up {
+  .shell:has(.content > [data-layout='dashboard']) {
+    .content {
+      padding: $space-2 $space-5 $space-5;
+      background: $color-surface-muted;
+    }
   }
 }
