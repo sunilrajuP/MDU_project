@@ -11,6 +11,7 @@ import { getDisplayJobStatus } from '@/features/jobs/jobStatus';
 import { transitionJobLocalFirst } from '@/features/review/reviewThunks';
 import { ApproveReturnDialog } from '@/features/review/ApproveReturnDialog';
 import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDate } from '@/utils/date';
 import type { TransitionAction } from '@/types/domain';
@@ -44,6 +45,33 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
   const [transitioning, setTransitioning] = useState(false);
 
   if (!job) return <p className={styles.empty}>Loading job…</p>;
+
+  const site = job.siteInformation;
+  const siteFields: [string, string | number | null][] = site ? [
+    ['Site name', site.siteName],
+    ['Building name', site.buildingName],
+    ['Building type', site.buildingType],
+    ['Ground', site.ground],
+    ['Basement levels', site.basementLevels],
+    ['Floors', site.basementLevels === null || site.floorsAboveGround === null
+      ? null : formatFloors(site.basementLevels, site.floorsAboveGround)],
+    ['EUP', site.eupCount],
+    ['Latitude', site.latitude],
+    ['Longitude', site.longitude],
+    ['Parking available', site.parkingAvailable === null ? null : site.parkingAvailable ? 'Yes' : 'No'],
+    ['Access window', site.accessWindow],
+    ['Entry access instructions', site.entryAccessInstructions],
+    ['Access requirements', site.accessRequirements],
+    ['Contact name', site.contactName],
+    ['Contact email', site.contactEmail],
+    ['Contact phone', site.contactPhone],
+    ['Contact role', site.contactRole],
+  ] : [
+    ['Building name', job.buildingName ?? null],
+    ['Basement levels', job.basementLevels ?? null],
+    ['Floors', formatFloors(job.basementLevels, job.floorsAboveGround)],
+    ['EUP', job.eupCount ?? null],
+  ];
 
   const leadName =
     job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
@@ -134,11 +162,17 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
       </Card>
 
       {/* Site information */}
-      {/* Site information */}
       <Card className={styles.card}>
         <h3 className={styles.cardTitle}>Site information</h3>
 
-        <p className={styles.address}>{job.address}</p>
+        {loadingSiteInformation && <p role="status">Loading site information...</p>}
+        {siteInformationFailed && (
+          <div role="alert">
+            <p>Could not load site information.{site ? ' Showing previously saved information.' : ''}</p>
+            <Button type="button" variant="secondary" onClick={() => { void refetchSiteInformation(); }}>Retry</Button>
+          </div>
+        )}
+        <p className={styles.address}>{site?.siteAddress ?? job.address}</p>
 
         <hr className={styles.divider} />
 

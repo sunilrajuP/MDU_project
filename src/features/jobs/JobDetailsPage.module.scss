@@ -42,6 +42,7 @@
 .address {
   margin: $space-1 0 0;
   font-size: $font-size-sm;
+  overflow-wrap: anywhere;
 }
 
 .metrics {
