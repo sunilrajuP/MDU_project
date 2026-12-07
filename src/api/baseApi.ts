@@ -508,10 +508,11 @@ export const baseApi = createApi({
         const res = await apiRequest<GetJobsApiResponse>(`/api/jobs${query ? `?${query}` : ""}`, dispatch);
         if ("error" in res) return res;
         const session = await authRepo.get();
+        const apiJobs = res.data.map((row) => mapApiJob(row, undefined, session?.role));
         const jobs = await jobsRepo.mergeServerJobs(res.data, (row, existing) =>
           mapApiJob(row, existing, session?.role), requestedAt);
         dispatch(jobsReplaced(jobs));
-        return { data: { jobs } };
+        return { data: { jobs: apiJobs } };
       },
       providesTags: ["Job"],
     }),

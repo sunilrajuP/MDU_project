@@ -49,6 +49,10 @@
 
 ## Editing existing jobs
 
+- Job-specific screens use identifier-free browser paths. The selected job is
+  stored in the browser history entry, so reload and back navigation retain it.
+  Opening a clean URL in a new tab without a selection returns to the job list;
+  older identifier-bearing links redirect to the corresponding clean URL.
 - The Manager and Team Lead dashboard shows 15 jobs per page, with three cards
   per row on desktop (1024px+), two on tablet (768px+), and one on mobile.
   The desktop dashboard fills the available content width and height: cards

@@ -12,7 +12,14 @@ import type { Job } from '@/types/domain';
 
 vi.mock('@/api/baseApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/baseApi')>();
-  return { ...actual, useGetJobsQuery: () => ({ isFetching: false }) };
+  const { useSelector } = await import('react-redux');
+  return {
+    ...actual,
+    useGetJobsQuery: () => {
+      const state = useSelector((root: { jobs: { entities: Record<string, import('@/types/domain').Job> } }) => root.jobs);
+      return { data: { jobs: Object.values(state.entities) }, isFetching: false, isError: false };
+    },
+  };
 });
 
 function makeJobs(count: number): Job[] {
@@ -28,7 +35,6 @@ function makeJobs(count: number): Job[] {
     updatedAt: '2026-11-01T00:00:00Z',
     dirty: false,
     syncStatus: 'synced',
-    jobsApiListed: true,
   }));
 }
 
