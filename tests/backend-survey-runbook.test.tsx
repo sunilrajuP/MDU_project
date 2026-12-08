@@ -120,6 +120,28 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
+  it('shows Required for the BFD business P2P field without labeling other optional fields', async () => {
+    const data = survey();
+    data.sections.push({
+      id: 2, code: 'BFD_WIZARD', title: 'BFD Selection Wizard', sortOrder: 2,
+      repeatPerFloor: false, isCompleted: false,
+      items: [
+        { id: 19, sectionId: 2, code: 'P2P', prompt: 'Potential business (P2P) locations?', answerType: 'TEXT',
+          isRequired: false, minPhotos: 0, flagOn: null, sortOrder: 4, responseValue: null,
+          isAnswered: false, isFlagged: false, note: null },
+        { id: 20, sectionId: 2, code: 'OTHER', prompt: 'Optional field', answerType: 'TEXT',
+          isRequired: false, minPhotos: 0, flagOn: null, sortOrder: 5, responseValue: null,
+          isAnswered: false, isFlagged: false, note: null },
+      ],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: false }));
+
+    expect(screen.getByRole('textbox', { name: /Potential business \(P2P\) locations\?.*Required/ })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Optional field' })).toBeTruthy();
+  });
+
   it('renders shared unit questions per unit before Add Unit and per-floor questions', async () => {
     const data = survey();
     data.sections[1].items = [];
