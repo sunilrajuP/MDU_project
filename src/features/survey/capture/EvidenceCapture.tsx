@@ -8,6 +8,8 @@ import { useMediaBlob, useObjectUrl } from './hooks';
 import { formatCaptureStamp } from './captureFormat';
 import styles from './EvidenceCapture.module.scss';
 
+const MAX_PLAN_IMAGES = 5;
+
 interface EvidenceCaptureProps {
   jobRef: string;
   context: MediaContext;
@@ -17,6 +19,8 @@ interface EvidenceCaptureProps {
   onChange: (next: MediaAttachment[]) => void;
   allowVideo?: boolean;
   disabled?: boolean;
+  /** Hide new capture actions while keeping any existing evidence visible. */
+  hideCapture?: boolean;
   /** Validation message, e.g. "Photo evidence required". */
   error?: string;
   /** `plan` = floor-plan upload layout (big dashed drop area + "Add plan / photo"). */
@@ -25,6 +29,8 @@ interface EvidenceCaptureProps {
   planLabel?: string;
   /** Upload target for the survey-session media API (backend runbook only). */
   backendUpload?: BackendUploadTarget;
+  /** Keep evidence on this device when the backend cannot associate it with the record. */
+  localOnly?: boolean;
 }
 
 interface ActiveFlow {
@@ -86,14 +92,17 @@ export function EvidenceCapture({
   onChange,
   allowVideo = true,
   disabled,
+  hideCapture = false,
   error,
   variant = 'default',
   planLabel,
   backendUpload,
+  localOnly,
 }: Readonly<EvidenceCaptureProps>) {
   const [flow, setFlow] = useState<ActiveFlow | null>(null);
   const photoCount = value.filter((entry) => entry.kind === 'photo').length;
   const videoCount = value.length - photoCount;
+  const planLimitReached = variant === 'plan' && photoCount >= MAX_PLAN_IMAGES;
 
   function handleComplete(attachment: MediaAttachment) {
     const exists = value.some((entry) => entry.id === attachment.id);
@@ -145,11 +154,12 @@ export function EvidenceCapture({
               <span className={styles.planHint}>Add a clear plan image or PDF{planLabel ? ` · ${planLabel}` : ''}</span>
             </button>
           )}
-          <button type="button" className={styles.planAdd} disabled={disabled} onClick={() => setFlow({ kind: 'photo' })}>
+          <button type="button" className={styles.planAdd} disabled={disabled || planLimitReached} onClick={() => setFlow({ kind: 'photo' })}>
             + Add plan / photo
           </button>
+          {planLimitReached && <p className={[styles.status, styles.pending].join(' ')}>Maximum of 5 floor-plan images reached.</p>}
         </div>
-      ) : (
+      ) : !hideCapture ? (
       <div className={styles.actions}>
         <button type="button" className={styles.capture} disabled={disabled} onClick={() => setFlow({ kind: 'photo' })} aria-label={`Add photo for ${itemLabel}`}>
           <Camera size={18} aria-hidden="true" />
@@ -162,9 +172,9 @@ export function EvidenceCapture({
           </button>
         )}
       </div>
-      )}
+      ) : null}
 
-      {variant === 'plan' ? null : value.length === 0 ? (
+      {variant === 'plan' || (hideCapture && value.length === 0) ? null : value.length === 0 ? (
         <p className={[styles.status, styles.pending].join(' ')}>No evidence attached • Pending capture</p>
       ) : (
         <p className={[styles.status, styles.done].join(' ')}>{summary} attached · Saved locally</p>
@@ -183,6 +193,7 @@ export function EvidenceCapture({
           kind={flow.kind}
           editMediaId={flow.editMediaId}
           backendUpload={backendUpload}
+          localOnly={localOnly}
           onComplete={handleComplete}
           onClose={() => setFlow(null)}
         />

@@ -23,10 +23,32 @@ with a JSON array containing only the section identified in the path, for exampl
 ```
 
 The array includes every supported text or Yes/No/N/A question in that section, including unanswered
-questions sent with an empty `value`. Photo and repeat-per-floor answers are not yet supported by
-this runbook. The same format is used for autosave and retry. The backend must accept the array,
+questions sent with an empty `value`. Photo items are sent with a null value and their optional
+note; photo files use the media API. Repeat-per-floor answers are not yet supported by this
+runbook. The same format is used for autosave and retry. The backend must accept the array,
 save the included answers, and return the full survey with the sent values confirmed (an empty
 value may be returned as `null`). Failed or unconfirmed answers remain on the device for retry.
+
+The Internal Network questionnaire section separates `questions`, `unitQuestions`, and `floorQuestions`.
+`unitQuestions` is the same question set for every floor, but answers are independent for each unit;
+`floorQuestions` is answered once per configured floor. In the runbook, unit questions appear before
+`+ Add Unit`, followed by the selected floor's questions. Floor tabs show answered floor questions
+over the total, including floor photo questions with a saved photo; unit questions are not included.
+Floor configuration, unit answers, and floor
+answers are currently saved only on the device. Photos attached to local units or floor questions are
+also device-local and are not uploaded against an unrelated server item. Removed floors retain their
+units and evidence for restoration by floor code.
+New surveys have no configured floors until the surveyor adds them. Drafts from previous sessions
+remain archived on the device when floors are configured in a new session.
+The floor dialog uses counters for one optional ground floor (`GF`), basements (`B1`, `B2`, ...)
+and levels (`L1`, `L2`, ...). A new configuration starts with one ground floor; floors are
+displayed in ground, basement, level order. Existing floors with other codes are retained.
+Floor configuration remains editable on the device even when the survey is submitted or approved;
+those local changes do not modify the submitted survey.
+These drafts are not included in the answer request or submission, and submission is disabled while
+they exist. Server support must create and list stable floor and unit IDs and labels and save and return
+answers keyed by unit and question, including idempotent offline replay, before these drafts can
+be synced or submitted. The unit endpoints later in this document are proposals, not an active contract.
 
 If the server returns a different survey session, the current survey is loaded and unsynced
 answers from the previous session are discarded. Answers from the same session remain pending.

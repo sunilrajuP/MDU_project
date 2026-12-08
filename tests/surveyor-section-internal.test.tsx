@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BASEMENT_ITEMS,
   BUILDING_ITEMS,
@@ -8,6 +8,9 @@ import {
   UNIT_ITEMS,
 } from '@/features/survey/runbook/config/internalConfig';
 import { EXTERNAL_QUESTIONS } from '@/features/survey/runbook/config/externalConfig';
+import { emptyFloor } from '@/features/survey/runbook/model/defaults';
+import { ConfigureFloorsDialog } from '@/features/survey/runbook/sections/internal/ConfigureFloorsDialog';
+import { FloorTabs } from '@/features/survey/runbook/sections/internal/FloorTabs';
 import { seedSections } from '@/mocks/surveyor/seedRunbook';
 import { openSection, renderRunbook, resetRunbookState } from './runbook-helpers';
 
@@ -113,7 +116,7 @@ describe('Internal Network as drawn (seeded B1)', () => {
     await openSection('internal');
 
     const tabs = screen.getAllByRole('tab').map((el) => el.textContent);
-    expect(tabs).toEqual(['B10/23', 'GF0/18', 'L10/18', 'L20/18', 'L30/18', 'L40/18']);
+    expect(tabs).toEqual(['GF0/18', 'B10/23', 'L10/18', 'L20/18', 'L30/18', 'L40/18']);
     expect(tab('B1').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: /Configure floors/ })).toBeTruthy();
     expect(screen.getByText('B1 · 2 units')).toBeTruthy();
@@ -272,11 +275,42 @@ describe('Configure floors', () => {
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
   }
 
+  it('starts a new configuration with one ground floor', () => {
+    const onSave = vi.fn();
+    render(<ConfigureFloorsDialog allowEmpty onClose={vi.fn()} onSave={onSave} data={{
+      floors: [], building: {}, buildingConfirmed: false, siteNotes: '', byFloor: {},
+    }} />);
+    expect(within(dialog()).getByLabelText('Ground floor count').textContent).toBe('1');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
+    expect(onSave).toHaveBeenCalledWith([{ code: 'GF', name: 'Ground floor', kind: 'above' }]);
+  });
+
+  it('orders existing floor tabs without changing the saved list', () => {
+    const floors = [DEFAULT_FLOORS[2], DEFAULT_FLOORS[0], DEFAULT_FLOORS[1]];
+    render(<FloorTabs data={{ floors, building: {}, buildingConfirmed: false, siteNotes: '', byFloor: {} }}
+      selected="B1" onSelect={vi.fn()} onConfigure={vi.fn()} />);
+    expect(screen.getAllByRole('tab').map((entry) => entry.id)).toEqual(['floor-tab-GF', 'floor-tab-B1', 'floor-tab-L1']);
+    expect(floors.map((floor) => floor.code)).toEqual(['L1', 'B1', 'GF']);
+  });
+
+  it('confirms removal of a floor with unconfirmed checklist data', () => {
+    const onSave = vi.fn();
+    render(<ConfigureFloorsDialog allowEmpty onClose={vi.fn()} onSave={onSave} data={{
+      floors: [{ code: 'L1', name: 'Level 1', kind: 'above' }],
+      building: {}, buildingConfirmed: false, siteNotes: '',
+      byFloor: { L1: { ...emptyFloor(), checklist: { item: { values: { answer: 'draft' }, media: [], confirmed: false } } } },
+    }} />);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Levels' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
+    expect(onSave).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('dialog', { name: 'Remove floors with data?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Remove floors' }));
+    expect(onSave).toHaveBeenCalledWith([]);
+  });
+
   it('adds a floor (data-driven tabs and counts update)', async () => {
     await openDialog();
-    fireEvent.change(within(dialog()).getByLabelText('Floor code'), { target: { value: 'l5' } });
-    fireEvent.change(within(dialog()).getByLabelText('Floor name'), { target: { value: 'Level 5' } });
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add floor' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Increase Levels' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -286,9 +320,7 @@ describe('Configure floors', () => {
 
   it('identifies basement floors by type: a new basement floor gets the 5 basement checks', async () => {
     await openDialog();
-    fireEvent.change(within(dialog()).getByLabelText('Floor code'), { target: { value: 'B2' } });
-    fireEvent.change(within(dialog()).getByLabelText('Floor type'), { target: { value: 'basement' } });
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add floor' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Increase Basements' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -297,27 +329,23 @@ describe('Configure floors', () => {
     expect(screen.getByRole('region', { name: 'B2-only · Basement checks' })).toBeTruthy();
   });
 
-  it('rejects duplicate and malformed codes', async () => {
+  it('limits ground floors to one and prevents negative counts', async () => {
     await openDialog();
-    fireEvent.change(within(dialog()).getByLabelText('Floor code'), { target: { value: 'GF' } });
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add floor' }));
-    expect(await within(dialog()).findByText('A floor with code GF already exists.')).toBeTruthy();
-
-    fireEvent.change(within(dialog()).getByLabelText('Floor code'), { target: { value: 'not valid!' } });
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add floor' }));
-    expect(await within(dialog()).findByText(/Enter a short floor code/)).toBeTruthy();
+    expect(within(dialog()).getByRole('button', { name: 'Increase Ground floor' })).toHaveProperty('disabled', true);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Ground floor' }));
+    expect(within(dialog()).getByRole('button', { name: 'Decrease Ground floor' })).toHaveProperty('disabled', true);
   });
 
   it('removes an empty floor directly, but confirms removal of a floor with data and archives it', async () => {
     await openDialog();
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Remove floor L4' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Levels' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('tab', { name: /^L4/ })).toBeNull();
 
     // B1 holds data: confirm first.
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Remove floor B1' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Basements' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
     const confirm = await screen.findByRole('dialog', { name: 'Remove floors with data?' });
     expect(within(confirm).getByText(/B1 has entered data\. It is archived, not deleted/)).toBeTruthy();
@@ -326,9 +354,7 @@ describe('Configure floors', () => {
 
     // Adding B1 back restores its archived units and answers.
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
-    fireEvent.change(within(dialog()).getByLabelText('Floor code'), { target: { value: 'B1' } });
-    fireEvent.change(within(dialog()).getByLabelText('Floor type'), { target: { value: 'basement' } });
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Add floor' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Increase Basements' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Save floors' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     fireEvent.click(tab('B1'));
@@ -337,9 +363,9 @@ describe('Configure floors', () => {
 
   it('cannot remove the last floor', async () => {
     await openDialog();
-    for (const code of ['B1', 'GF', 'L1', 'L2', 'L3']) {
-      fireEvent.click(within(dialog()).getByRole('button', { name: `Remove floor ${code}` }));
-    }
-    expect(within(dialog()).getByRole('button', { name: 'Remove floor L4' })).toHaveProperty('disabled', true);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Basements' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Ground floor' }));
+    for (let i = 0; i < 3; i += 1) fireEvent.click(within(dialog()).getByRole('button', { name: 'Decrease Levels' }));
+    expect(within(dialog()).getByRole('button', { name: 'Decrease Levels' })).toHaveProperty('disabled', true);
   });
 });

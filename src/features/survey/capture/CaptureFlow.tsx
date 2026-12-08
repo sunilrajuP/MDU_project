@@ -22,6 +22,7 @@ export interface CaptureFlowProps {
   editMediaId?: string;
   /** When set, photos upload to the survey-session media API instead of the legacy runbook endpoint. */
   backendUpload?: BackendUploadTarget;
+  localOnly?: boolean;
   onComplete: (attachment: MediaAttachment) => void;
   onClose: () => void;
 }
@@ -54,7 +55,7 @@ const SAVE_ERROR = 'This could not be saved on the device. Free up storage and t
  * capture -> preview (Retake / Use) -> markup editor -> attach thumbnail to the question.
  * The original is persisted first and never modified; markup is stored as a separate copy.
  */
-export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, backendUpload, onComplete, onClose }: Readonly<CaptureFlowProps>) {
+export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, backendUpload, localOnly, onComplete, onClose }: Readonly<CaptureFlowProps>) {
   const surveyorName = useAppSelector(selectAuth).name;
   const [uploadMedia] = useUploadMediaMutation();
   const [uploadSurveyMedia] = useUploadSurveyMediaMutation();
@@ -129,7 +130,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
           originalBlob: captured.blob,
         });
         setMediaId(id);
-        if (backendUpload) {
+        if (!localOnly && backendUpload) {
           void loadImage(captured.blob)
             .then((loaded) => {
               const { width, height } = loaded;
@@ -141,7 +142,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
               uploadSurveyMedia({ ...backendUpload, file: captured.blob, metadata: { capturedAt, width, height } }).unwrap())
             .then(() => mediaRepo.markSynced(id))
             .catch(() => mediaRepo.markFailed(id));
-        } else void uploadMedia({
+        } else if (!localOnly) void uploadMedia({
           jobRef,
           file: captured.blob,
           meta: {
@@ -185,13 +186,13 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
       const markedBlob = await renderMarkedBlob(image, objects, palette, { stamp, tag: context.tag });
       const markup = { objects, note, updatedAt: new Date().toISOString() };
       await mediaRepo.saveMarkup(mediaId, markedBlob, markup);
-      if (backendUpload) {
+      if (!localOnly && backendUpload) {
         // The media API has no markup endpoint: the marked-up copy is uploaded as its own photo, the original stays.
         void uploadSurveyMedia({ ...backendUpload, file: markedBlob, metadata: { capturedAt: markup.updatedAt, width: image.width, height: image.height } })
           .unwrap()
           .then(() => mediaRepo.markSynced(mediaId))
           .catch(() => mediaRepo.markFailed(mediaId));
-      } else {
+      } else if (!localOnly) {
         void saveMediaMarkup({ jobRef, mediaId, clientRequestId: crypto.randomUUID(), markup, markedFile: markedBlob })
           .unwrap()
           .then(() => mediaRepo.markSynced(mediaId))

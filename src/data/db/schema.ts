@@ -4,7 +4,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { Job, Team, User } from '@/types/domain';
 import type { JobSyncEntry } from '@/types/jobSync';
 import type { MarkupData, MediaContext, MediaKind, SectionKey } from '@/types/surveyor';
-import type { BackendSurvey, SurveyAnswer } from '@/types/backendSurvey';
+import type { BackendSurvey, LocalUnitDraft, SurveyAnswer } from '@/types/backendSurvey';
 
 export interface AuthSessionRecord {
   id: 'current';
@@ -68,6 +68,8 @@ export interface BackendSurveyRecord {
   id: string;
   survey: BackendSurvey;
   pending: Record<string, SurveyAnswer>;
+  localUnitDraft?: LocalUnitDraft;
+  archivedUnitDrafts?: LocalUnitDraft[];
 }
 
 export class MduDatabase extends Dexie {

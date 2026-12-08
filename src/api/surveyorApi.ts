@@ -93,17 +93,24 @@ interface QuestionnaireDto {
     title: string;
     sortOrder: number;
     repeatPerFloor: boolean;
-    questions: {
-      id: number;
-      code: string;
-      prompt: string;
-      answerType: string;
-      isRequired: boolean;
-      minPhotos?: number | null;
-      flagOn?: string | null;
-      sortOrder: number;
-    }[];
+    questions: QuestionnaireQuestionDto[];
+    floorQuestions?: QuestionnaireQuestionDto[];
+    unitQuestions?: QuestionnaireQuestionDto[];
   }[];
+}
+
+interface QuestionnaireQuestionDto {
+  id: number;
+  sectionId?: number;
+  repeatScope?: 'SECTION' | 'FLOOR' | 'UNIT';
+  code: string;
+  prompt: string;
+  answerType: string;
+  options?: unknown;
+  isRequired: boolean;
+  minPhotos?: number | null;
+  flagOn?: string | null;
+  sortOrder: number;
 }
 
 // Builds the survey the runbook renders from questionnaire + session + saved responses.
@@ -118,8 +125,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
     sessionId: String(started.sessionId),
     status: dto.submittedAt ? 'Submitted' : dto.jobStatus ?? started.status,
     sections: questionnaire.sections.map((section) => {
-      const items = section.questions.map((question) => {
-        const response = saved.get(`${section.id}:${question.id}`);
+      const buildItem = (question: QuestionnaireQuestionDto, response?: NonNullable<SessionResponsesDto['responses']>[number]) => {
         const value = typeof response?.value === 'string' ? response.value : null;
         return {
           id: question.id,
@@ -136,7 +142,12 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
           isFlagged: response?.isFlagged ?? false,
           note: response?.note ?? null,
         };
-      });
+      };
+      const items = section.questions.map((question) => buildItem(
+        question, saved.get(`${section.id}:${question.id}`),
+      ));
+      const unitItems = section.unitQuestions?.map((question) => buildItem(question));
+      const floorItems = section.floorQuestions?.map((question) => buildItem(question));
       // A section is complete once every required question the app can answer has an answer.
       const required = items.filter((item) => item.isRequired && (item.answerType === 'TEXT' || item.answerType === 'YES_NO_NA'));
       return {
@@ -147,6 +158,8 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
         repeatPerFloor: section.repeatPerFloor,
         isCompleted: !section.repeatPerFloor && required.length > 0 && required.every((item) => item.isAnswered),
         items,
+        ...(unitItems ? { unitItems } : {}),
+        ...(floorItems ? { floorItems } : {}),
       };
     }),
   };
@@ -298,9 +311,30 @@ export const surveyorApi = createApi({
   endpoints: (builder) => ({
     getBackendSurvey: builder.query<BackendSurvey, { jobRef: string; userId: string }>({
       async queryFn({ jobRef, userId }, { dispatch }) {
-        const result = await apiRequest<unknown>(`/api/jobs/${encodeURIComponent(jobRef)}/questionnaire`, dispatch, undefined, userId);
+        // The backend routes take the numeric job id, not the jobRef (a jobRef in the URL gives 404).
+        const jobId = await resolveJobId(jobRef);
+        const numericId = Number(jobId);
+        if (!/^\d+$/.test(jobId) || !Number.isSafeInteger(numericId) || numericId <= 0) {
+          return { error: { status: 422, message: 'A valid numeric job ID is required to load the survey.' } };
+        }
+        const result = await apiRequest<unknown>(`/api/jobs/${jobId}/questionnaire`, dispatch, undefined, userId);
         if ('error' in result) return result;
-        const survey = parseBackendSurvey(result.data);
+        let payload = result.data;
+        // GET /questionnaire returns the bare template (no session/answers): open the session and merge saved answers.
+        if (payload && typeof payload === 'object' && !('sessionId' in payload)) {
+          const started = await apiRequest<StartSurveyDto>(`/api/jobs/${jobId}/survey-start`, dispatch, {
+            method: 'POST',
+            body: numericId,
+          }, userId);
+          if ('error' in started) return started;
+          const saved = await apiRequest<SessionResponsesDto>(
+            `/api/jobs/${jobId}/survey-sessions/${encodeURIComponent(String(started.data.sessionId))}/responses`,
+            dispatch, undefined, userId,
+          );
+          payload = buildSurvey(jobRef, started.data, payload as QuestionnaireDto,
+            'error' in saved ? {} : saved.data ?? {});
+        }
+        const survey = parseBackendSurvey(payload);
         if (!survey || survey.jobRef !== jobRef) {
           return { error: { status: 422, message: 'The server returned an invalid survey or a different job.' } };
         }
@@ -353,8 +387,9 @@ export const surveyorApi = createApi({
         }
         const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
           const section = current.sections.find((entry) => entry.id === card.sectionId);
-          return !section || card.answers.filter((answer) => !answer.photo).some((answer) => {
+          return !section || card.answers.some((answer) => {
             const item = section.items.find((entry) => entry.id === answer.itemId);
+            if (answer.photo) return !item || (item.note ?? '') !== answer.note;
             // "YES" and 'true' are the same Yes/No answer, so compare those in their normalised form.
             const same = item?.answerType === 'YES_NO_NA'
               ? normalizeChoice(item.responseValue ?? '') === normalizeChoice(answer.value)

@@ -16,6 +16,26 @@ export const floorStateOf = (data: InternalData, code: string): FloorState => da
 
 export const isBasement = (floor: FloorDef) => floor.kind === 'basement';
 
+export function floorGroup(code: string): 'ground' | 'basement' | 'level' | undefined {
+  if (code === 'GF') return 'ground';
+  if (/^B[1-9]\d*$/.test(code)) return 'basement';
+  if (/^L[1-9]\d*$/.test(code)) return 'level';
+  return undefined;
+}
+
+export function orderFloors(floors: FloorDef[]): FloorDef[] {
+  const rank = (floor: FloorDef) => {
+    const group = floorGroup(floor.code);
+    return group === 'ground' ? 0 : group === 'basement' ? 1 : group === 'level' ? 2 : 3;
+  };
+  return [...floors].sort((a, b) => {
+    const difference = rank(a) - rank(b);
+    if (difference) return difference;
+    const group = floorGroup(a.code);
+    return group === 'basement' || group === 'level' ? Number(a.code.slice(1)) - Number(b.code.slice(1)) : 0;
+  });
+}
+
 /** Checks that count toward a floor tab: 18 floor checks (+5 basement checks on basement floors). */
 export const floorTotal = (floor: FloorDef) => FLOOR_CHECK_TOTAL + (isBasement(floor) ? BASEMENT_CHECK_TOTAL : 0);
 

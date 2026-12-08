@@ -19,7 +19,7 @@ describe('Floor Plans (6 floors from the configured building)', () => {
       screen.getByText('0/6 floors plan-ready · No plans uploaded. Every sheet must be captured, calibrated and reviewed for its floor to be complete.'),
     ).toBeTruthy();
     expect(
-      screen.getByText('Floor list follows the configured building: B1, GF, L1, L2, L3, L4. A floor can hold several sheets (wings, towers, carpark).'),
+      screen.getByText('Floor list follows the configured building: GF, B1, L1, L2, L3, L4. A floor can hold several sheets (wings, towers, carpark).'),
     ).toBeTruthy();
 
     for (const name of ['Basement 1', 'Ground Floor', 'Level 1', 'Level 2', 'Level 3', 'Level 4']) {
@@ -38,6 +38,7 @@ describe('Floor Plans (6 floors from the configured building)', () => {
 
     expect(within(b1).getByText('Add a clear plan image or PDF · B1')).toBeTruthy();
     expect(within(b1).getByRole('button', { name: '+ Add plan / photo' })).toBeTruthy();
+    expect(within(b1).queryByRole('button', { name: /^Add photo for/ })).toBeNull();
     expect(within(b1).getByText('Pending plan capture · No derived measurements available')).toBeTruthy();
     expect(within(b1).getByRole('button', { name: 'Select point A' })).toHaveProperty('disabled', true);
     expect(within(b1).getByRole('button', { name: 'Select point B' })).toHaveProperty('disabled', true);
@@ -67,14 +68,13 @@ describe('Floor Plans (6 floors from the configured building)', () => {
     await openSection('internal');
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
-    fireEvent.change(within(dialog).getByLabelText('Floor code'), { target: { value: 'L5' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add floor' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     fireEvent.click(row('floorPlans'));
     expect(screen.getByText(/0\/7 floors plan-ready/)).toBeTruthy();
-    expect(screen.getByText(/B1, GF, L1, L2, L3, L4, L5/)).toBeTruthy();
+    expect(screen.getByText(/GF, B1, L1, L2, L3, L4, L5/)).toBeTruthy();
     expect(screen.getByText(/for all 7 floors before confirming/)).toBeTruthy();
   });
 

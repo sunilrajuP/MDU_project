@@ -22,7 +22,7 @@ export function CameraStep({ kind, onCaptured }: Readonly<CameraStepProps>) {
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const [status, setStatus] = useState<'starting' | 'ready' | 'unavailable'>(() =>
+  const [status, setStatus] = useState<'starting' | 'loading' | 'ready' | 'unavailable'>(() =>
     canUseCamera() ? 'starting' : 'unavailable',
   );
   const [recording, setRecording] = useState(false);
@@ -40,8 +40,7 @@ export function CameraStep({ kind, onCaptured }: Readonly<CameraStepProps>) {
           return;
         }
         streamRef.current = stream;
-        if (videoRef.current) videoRef.current.srcObject = stream;
-        setStatus('ready');
+        setStatus('loading');
       })
       .catch(() => {
         if (!cancelled) setStatus('unavailable');
@@ -52,6 +51,22 @@ export function CameraStep({ kind, onCaptured }: Readonly<CameraStepProps>) {
       streamRef.current = null;
     };
   }, [isVideo]);
+
+  useEffect(() => {
+    if (status !== 'loading') return undefined;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return undefined;
+    video.srcObject = stream;
+    void video.play().catch(() => {
+      if (streamRef.current === stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        setStatus('unavailable');
+      }
+    });
+    return undefined;
+  }, [status]);
 
   const stopRecording = () => {
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
@@ -111,8 +126,9 @@ export function CameraStep({ kind, onCaptured }: Readonly<CameraStepProps>) {
   return (
     <div className={styles.step}>
       <div className={styles.stage}>
-        {status === 'ready' ? (
-          <video ref={videoRef} className={styles.viewfinder} autoPlay playsInline muted aria-label="Camera preview" />
+        {status === 'loading' || status === 'ready' ? (
+          <video ref={videoRef} className={styles.viewfinder} autoPlay playsInline muted aria-label="Camera preview"
+            onLoadedData={() => setStatus('ready')} />
         ) : (
           <div className={styles.placeholder}>
             <Camera size={40} aria-hidden="true" />
@@ -126,6 +142,7 @@ export function CameraStep({ kind, onCaptured }: Readonly<CameraStepProps>) {
         )}
       </div>
 
+      {status === 'loading' && <p role="status">Starting camera…</p>}
       {status === 'unavailable' && (
         <Callout tone="warning">
           Camera access is unavailable. Choose a {isVideo ? 'video' : 'photo'} from this device instead.
