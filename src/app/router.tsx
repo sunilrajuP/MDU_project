@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ManagerLayout } from '@/features/manager/ManagerLayout';
 import { ManagerDashboardPage } from '@/features/manager/ManagerDashboardPage';
+import { ManagerJobListPage } from '@/features/manager/ManagerJobListPage';
 import { CreateJobPage } from '@/features/createJob/CreateJobPage';
 import { JobDetailsPage } from '@/features/jobs/JobDetailsPage';
 import { SurveyorLayout } from '@/features/survey/layout/SurveyorLayout';
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to={PATHS.MANAGEMENT_DASHBOARD} replace /> },
       { path: PATHS.MANAGEMENT_DASHBOARD.slice(1), element: <ManagerDashboardPage /> },
+      { path: `${PATHS.MANAGEMENT_JOBS_ROUTE.slice(1)}/:filter`, element: <ManagerJobListPage /> },
       {
         path: PATHS.MANAGEMENT_CREATE_JOB.slice(1),
         element: <CreateJobPage backPath={PATHS.MANAGEMENT_DASHBOARD} />,

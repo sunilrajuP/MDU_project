@@ -21,6 +21,8 @@
 
   @include tablet-up {
     flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
 
   @include desktop-up {
@@ -31,6 +33,12 @@
 .searchBox {
   @include touch-target;
   flex: 1;
+
+  // Same width as one job card (3-column grid with 1.875rem gaps).
+  @include tablet-up {
+    flex: 0 0 calc((100% - 2 * 1.875rem) / 3);
+  }
+
   display: flex;
   align-items: center;
   gap: $space-2;
@@ -96,4 +104,153 @@
 .empty {
   color: $color-text-secondary;
   font-size: $font-size-md;
+}
+
+.insights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: $space-5;
+
+  @include desktop-up {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.panel {
+  padding: 20px;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface;
+  box-shadow: $shadow-sm;
+}
+
+.panelTitle {
+  margin: 0 0 $space-4;
+  font-size: $font-size-base;
+  font-weight: 600;
+  color: $color-text-primary;
+}
+
+.donutRow {
+  --c-new: #{$color-pill-neutral-text};
+  --c-assigned: #{$color-pill-not-started-text};
+  --c-inProgress: #{$color-pill-progress-text};
+  --c-overdue: #{$color-pill-overdue-text};
+  --c-submitted: #{$color-pill-qc-text};
+  --c-returned: #{$color-pill-returned-text};
+  --c-empty: #{$color-border};
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-5;
+}
+
+.donut {
+  display: grid;
+  place-items: center;
+  width: $space-8 * 7;
+  height: $space-8 * 7;
+  border-radius: 50%;
+  position: relative;
+  margin-left: 37px;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, calc(-100% - 8px));
+  padding: $space-1 $space-2;
+  border: 1px solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface-muted;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.donutHole {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 62%;
+  height: 62%;
+  border-radius: 50%;
+  background: $color-surface;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+
+  strong {
+    font-size: $font-size-lg;
+    color: $color-text-primary;
+  }
+}
+
+.legend {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 15px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+  }
+
+  b {
+    margin-left: auto;
+    color: $color-text-primary;
+  }
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.new { background: $color-pill-neutral-text; }
+.assigned { background: $color-pill-not-started-text; }
+.inProgress { background: $color-pill-progress-text; }
+.overdue { background: $color-pill-overdue-text; }
+.submitted { background: $color-pill-qc-text; }
+.returned { background: $color-pill-returned-text; }
+
+.bars {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.barHead {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 15px;
+  font-size: $font-size-sm;
+  color: $color-text-secondary;
+}
+
+
+.topRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: $space-1;
+  color: #a78bfa;
+  font-weight: 600;
 }

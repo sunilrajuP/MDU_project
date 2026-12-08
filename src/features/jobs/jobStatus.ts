@@ -46,3 +46,19 @@ export function computeJobCounts(jobs: Job[]): JobCounts {
     approved: jobs.filter((j) => j.status === 'approved').length,
   };
 }
+
+/** The dashboard tile whose list currently contains this job. */
+export function getJobTileKey(job: Job): 'new' | 'assigned' | 'inProgress' | 'overdue' | 'submitted' | 'returned' | undefined {
+  if (job.status === 'approved') return undefined;
+  if (isJobOverdue(job)) return 'overdue';
+  switch (job.status) {
+    case 'new': return 'new';
+    case 'assigned_teamlead':
+    case 'assigned_surveyor': return 'assigned';
+    case 'in_progress': return 'inProgress';
+    case 'submitted':
+    case 'pending_qc': return 'submitted';
+    case 'returned': return 'returned';
+    default: return undefined;
+  }
+}
