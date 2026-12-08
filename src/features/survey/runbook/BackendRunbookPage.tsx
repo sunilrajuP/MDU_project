@@ -232,8 +232,8 @@ function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean }>) {
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean }>) {
   if (item.answerType === 'PHOTO') {
     if (photoTarget) {
       return (
@@ -256,7 +256,7 @@ function Question({
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
-          tag={item.isRequired ? 'Required' : undefined}
+          tag={item.isRequired || showRequiredTag ? 'Required' : undefined}
           value={answer.value}
           disabled={disabled}
           onChange={(event) => onChange({ ...answer, value: event.target.value })}
@@ -933,6 +933,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                         <Question
                           key={item.id}
                           item={item}
+                          showRequiredTag={key === 'bfd' && item.prompt === 'Potential business (P2P) locations?'}
                           showNote={NOTE_SECTIONS.has(key)}
                           photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
                           disabled={readOnly}

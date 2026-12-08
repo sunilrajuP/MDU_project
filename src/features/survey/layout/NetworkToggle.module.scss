@@ -13,6 +13,17 @@
   color: $color-text-primary;
 }
 
+.stateText {
+  position: absolute;
+  top: 50%;
+  width: 21px;
+  transform: translateY(-50%);
+  font-size: 9px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
 // 44 x 26 switch track with a 20px thumb, as drawn in the Figma "Network switch".
 .track {
   @include focus-visible-ring;
@@ -39,6 +50,14 @@
 .off {
   background: $color-text-faint;
   justify-content: flex-end;
+}
+
+.on .stateText {
+  left: 0;
+}
+
+.off .stateText {
+  right: 0;
 }
 
 .thumb {
