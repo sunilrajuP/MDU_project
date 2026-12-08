@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { store } from '@/store';
 import { getDb } from '@/data/db/getDb';
 import { mediaRepo } from '@/data/repos/mediaRepo';
+import { EvidenceCapture } from '@/features/survey/capture/EvidenceCapture';
 import { CaptureFlow } from '@/features/survey/capture/CaptureFlow';
+import { CameraStep } from '@/features/survey/capture/CameraStep';
 import {
   commitHistory,
   dragLength,
@@ -90,8 +92,64 @@ describe('CaptureFlow', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   });
 
+  describe('CameraStep', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it('connects the live stream to the preview and stops it when leaving', async () => {
+      const stop = vi.fn();
+      const stream = { getTracks: () => [{ stop }] };
+      const getUserMedia = vi.fn().mockResolvedValue(stream);
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const { unmount } = render(<CameraStep kind="photo" onCaptured={vi.fn()} />);
+      const video = await screen.findByLabelText('Camera preview') as HTMLVideoElement;
+      await waitFor(() => expect(video.srcObject).toBe(stream));
+      expect(screen.queryByRole('button', { name: 'Take photo' })).toBeNull();
+      fireEvent.loadedData(video);
+      expect(screen.getByRole('button', { name: 'Take photo' })).toBeTruthy();
+
+      unmount();
+      expect(stop).toHaveBeenCalledOnce();
+    });
+
+    it('offers the device picker when camera access is denied', async () => {
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockRejectedValue(new Error('Permission denied')) } });
+      render(<CameraStep kind="photo" onCaptured={vi.fn()} />);
+      expect(await screen.findByText(/Camera access is unavailable/)).toBeTruthy();
+      expect(screen.getByLabelText('Choose photo file')).toBeTruthy();
+    });
+
+    it('releases the stream and offers the device picker if playback fails', async () => {
+      const stop = vi.fn();
+      vi.stubGlobal('navigator', {
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+      });
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(new Error('Playback failed'));
+      render(<CameraStep kind="photo" onCaptured={vi.fn()} />);
+      expect(await screen.findByText(/Camera access is unavailable/)).toBeTruthy();
+      expect(screen.getByLabelText('Choose photo file')).toBeTruthy();
+      expect(stop).toHaveBeenCalledOnce();
+    });
+
+    it('stops a stream granted after the camera is closed', async () => {
+      const stop = vi.fn();
+      let grantCamera: (stream: { getTracks: () => { stop: typeof stop }[] }) => void = () => {};
+      const request = new Promise<{ getTracks: () => { stop: typeof stop }[] }>((resolve) => { grantCamera = resolve; });
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn().mockReturnValue(request) } });
+      const { unmount } = render(<CameraStep kind="photo" onCaptured={vi.fn()} />);
+      unmount();
+      grantCamera({ getTracks: () => [{ stop }] });
+      await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    });
+  });
+
   afterEach(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     await getDb().media.clear();
   });
 
@@ -109,6 +167,32 @@ describe('CaptureFlow', () => {
       </Provider>,
     );
   }
+
+  it('limits floor-plan uploads to five images', () => {
+    const attachments: MediaAttachment[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `plan-${index}`,
+      kind: 'photo',
+      capturedAt: '2026-01-01T00:00:00Z',
+      hasMarkup: false,
+    }));
+    const renderPlan = (value: MediaAttachment[]) => (
+      <EvidenceCapture
+        jobRef="MDU-000001"
+        context={{ sectionKey: 'floorPlans', itemCode: 'floorPlan', floorCode: 'B1' }}
+        itemLabel="Basement 1 floor plan"
+        value={value}
+        onChange={vi.fn()}
+        allowVideo={false}
+        variant="plan"
+      />
+    );
+    const { rerender } = render(renderPlan(attachments.slice(0, 4)));
+    expect(screen.getByRole('button', { name: '+ Add plan / photo' }).matches(':disabled')).toBe(false);
+
+    rerender(renderPlan(attachments));
+    expect(screen.getByRole('button', { name: '+ Add plan / photo' }).matches(':disabled')).toBe(true);
+    expect(screen.getByText('Maximum of 5 floor-plan images reached.')).toBeTruthy();
+  });
 
   async function chooseFile() {
     const file = new File(['raw-pixels'], 'photo.jpg', { type: 'image/jpeg' });
@@ -158,6 +242,25 @@ describe('CaptureFlow', () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
     expect(onComplete.mock.calls[0][0]).toMatchObject({ hasMarkup: false });
     expect(await getDb().media.count()).toBe(1);
+  });
+
+  it('keeps a local-only unit photo on the device without uploading it', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const onComplete = vi.fn();
+    render(
+      <Provider store={store}>
+        <CaptureFlow jobRef="MDU-000001" context={{ ...context, floorCode: 'L5', unitId: 'unit-1' }}
+          itemLabel="Unit question" kind="photo" localOnly onComplete={onComplete} onClose={vi.fn()} />
+      </Provider>,
+    );
+    await chooseFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Use Photo' }));
+    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(await getDb().media.count()).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('retake returns to capture without persisting anything', async () => {

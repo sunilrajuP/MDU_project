@@ -19,6 +19,7 @@ interface SectionAccordionProps {
   /** After a successful submit every section is read-only (controls inside the body are disabled). */
   readOnly?: boolean;
   onToggle: () => void;
+  action?: ReactNode;
   footer?: ReactNode;
 }
 
@@ -33,6 +34,7 @@ export function SectionAccordion({
   expanded,
   readOnly = false,
   onToggle,
+  action,
   footer,
   children,
 }: Readonly<PropsWithChildren<SectionAccordionProps>>) {
@@ -78,6 +80,7 @@ export function SectionAccordion({
       </h2>
       {expanded && (
         <div id={bodyId} role="region" aria-labelledby={headerId} className={styles.body}>
+          {action}
           <fieldset className={styles.fieldset} disabled={readOnly}>
             {children}
           </fieldset>

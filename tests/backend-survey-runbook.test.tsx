@@ -9,14 +9,20 @@ import { db } from '@/data/db/schema';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
+import { mediaRepo } from '@/data/repos/mediaRepo';
 import { setSimulatedOffline } from '@/dev/devNetwork';
 import authReducer, { authHydrated } from '@/features/auth/authSlice';
+import * as imageUtils from '@/features/survey/capture/imageUtils';
 import { SurveyorJobCard } from '@/features/survey/jobs/SurveyorJobCard';
 import { BackendRunbookPage } from '@/features/survey/runbook/BackendRunbookPage';
 import type { BackendSurvey, SurveyCardAnswers } from '@/types/backendSurvey';
 import type { Job } from '@/types/domain';
 
 const session = { userId: '7', name: 'Surveyor', role: 'Surveyor' as const, accessToken: 'test-token' };
+const createObjectURL = URL.createObjectURL;
+const revokeObjectURL = URL.revokeObjectURL;
+const windowCreateObjectURL = window.URL.createObjectURL;
+const windowRevokeObjectURL = window.URL.revokeObjectURL;
 const job: Job = {
   id: '6', jobRef: 'MDU-000006', siteName: 'Test Site', address: 'Test address',
   status: 'in_progress', createdBy: { userId: '7', role: 'Surveyor' },
@@ -83,6 +89,20 @@ function renderPage(store: ReturnType<typeof makeStore>, startSurvey = false, st
   );
 }
 
+function configureFloor(code: string) {
+  const firstConfiguration = screen.queryAllByRole('tab').length === 0;
+  fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+  const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+  if (firstConfiguration && code !== 'GF') fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Ground floor' }));
+  const label = code === 'GF' ? 'Ground floor' : code.startsWith('B') ? 'Basements' : 'Levels';
+  const count = code === 'GF' ? 1 : Number(code.slice(1));
+  while (Number(within(dialog).getByLabelText(`${label} count`).textContent) < count) {
+    fireEvent.click(within(dialog).getByRole('button', { name: `Increase ${label}` }));
+  }
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(code) }));
+}
+
 beforeEach(async () => {
   await Promise.all(db.tables.map((table) => table.clear()));
   await authRepo.set(session);
@@ -93,9 +113,385 @@ afterEach(() => {
   setSimulatedOffline(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  URL.createObjectURL = createObjectURL;
+  URL.revokeObjectURL = revokeObjectURL;
+  window.URL.createObjectURL = windowCreateObjectURL;
+  window.URL.revokeObjectURL = windowRevokeObjectURL;
 });
 
 describe('backend survey runbook', () => {
+  it('renders shared unit questions per unit before Add Unit and per-floor questions', async () => {
+    const data = survey();
+    data.sections[1].items = [];
+    const question = (id: number, repeatScope: 'UNIT' | 'FLOOR', code: string, prompt: string, sortOrder: number) => ({
+      id, sectionId: 4, repeatScope, code, prompt, answerType: 'TEXT', options: null,
+      isRequired: true, minPhotos: 0, flagOn: null, sortOrder,
+    });
+    const questionnaire = {
+      sections: data.sections.map(({ items, ...section }) => section.id === 4
+        ? {
+          ...section,
+          questions: [],
+          floorQuestions: [question(42, 'FLOOR', 'FLOOR_QUESTION', 'Floor question', 12)],
+          unitQuestions: [question(32, 'UNIT', 'UNIT_QUESTION', 'Unit question', 2)],
+        }
+        : { ...section, questions: items }),
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/survey-start')) return Response.json({
+        jobId: data.jobId, sessionId: data.sessionId, status: data.status,
+      });
+      if (url.endsWith('/questionnaire')) return Response.json(questionnaire);
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    configureFloor('B1');
+
+    const firstUnit = screen.getByRole('region', { name: 'Unit B1-01' });
+    expect(within(firstUnit).getByRole('heading', { name: 'Unit B1-01' })).toBeTruthy();
+    const unitQuestion = within(firstUnit).getByRole('textbox', { name: /^Unit question/ });
+    const addUnit = screen.getByRole('button', { name: '+ Add Unit' });
+    const floorQuestion = screen.getByRole('textbox', { name: /^Floor question/ });
+    expect(unitQuestion.compareDocumentPosition(addUnit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(addUnit.compareDocumentPosition(floorQuestion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.change(unitQuestion, { target: { value: 'B1 unit answer' } });
+    fireEvent.change(floorQuestion, { target: { value: 'B1 floor answer' } });
+    fireEvent.click(addUnit);
+    expect(within(screen.getByRole('region', { name: 'Unit B1-02' }))
+      .getByRole('textbox', { name: /^Unit question/ })).toHaveProperty('value', '');
+    expect(within(screen.getByRole('region', { name: 'Unit B1-02' }))
+      .getByRole('heading', { name: 'Unit B1-02' })).toBeTruthy();
+
+    configureFloor('GF');
+    expect(within(screen.getByRole('region', { name: 'Unit GF-01' }))
+      .getByRole('textbox', { name: /^Unit question/ })).toHaveProperty('value', '');
+    expect(screen.getByRole('textbox', { name: /^Floor question/ })).toHaveProperty('value', '');
+
+    fireEvent.click(screen.getByRole('tab', { name: /B1/ }));
+    expect(within(screen.getByRole('region', { name: 'Unit B1-01' }))
+      .getByRole('textbox', { name: /^Unit question/ })).toHaveProperty('value', 'B1 unit answer');
+    expect(screen.getByRole('textbox', { name: /^Floor question/ })).toHaveProperty('value', 'B1 floor answer');
+  });
+
+  it('shows each floor’s answered floor questions, including saved and removed photos', async () => {
+    const data = survey();
+    const section = data.sections[1];
+    section.unitItems = section.items;
+    section.items = [];
+    section.floorItems = [
+      { ...section.unitItems[0], id: 42, prompt: 'Floor condition' },
+      { ...section.unitItems[0], id: 43, prompt: 'Floor photo', answerType: 'PHOTO', minPhotos: 1 },
+    ];
+    await backendSurveyRepo.receive('7', 'MDU-000006', data);
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', {
+      sessionId: data.sessionId, sectionId: section.id,
+      floors: [
+        { code: 'GF', name: 'Ground floor', kind: 'above' },
+        { code: 'B1', name: 'Basement 1', kind: 'basement' },
+      ],
+      units: [
+        { id: 'gf-unit', label: 'GF-01', floorCode: 'GF', answers: {} },
+        { id: 'b1-unit', label: 'B1-01', floorCode: 'B1', answers: {} },
+      ],
+      floorAnswers: { B1: { 42: { itemId: 42, value: 'Recorded', note: '', isFlagged: false } } },
+    });
+
+    await mediaRepo.addOriginal({
+      id: 'floor-photo', jobRef: job.jobRef!, kind: 'photo', mimeType: 'image/jpeg',
+      context: { sectionKey: 'internal', itemCode: 'session-session-1-item-43', floorCode: 'B1' },
+      capturedAt: '2026-01-01T00:00:00Z', capturedBy: 'Surveyor', durationSec: null,
+      originalBlob: new Blob(['photo'], { type: 'image/jpeg' }),
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(imageUtils, 'loadImage').mockResolvedValue({
+      element: document.createElement('img'), width: 1200, height: 800, dispose: vi.fn(),
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    const gf = screen.getByRole('tab', { name: /^GF/ });
+    const b1 = screen.getByRole('tab', { name: /^B1/ });
+    await waitFor(() => {
+      expect(gf.textContent).toBe('GF0/2');
+      expect(b1.textContent).toBe('B12/2');
+    });
+
+    fireEvent.change(screen.getByRole('textbox', { name: /^Floor condition/ }), { target: { value: 'Good' } });
+    expect(gf.textContent).toBe('GF1/2');
+    fireEvent.change(within(screen.getByRole('region', { name: 'Unit GF-01' }))
+      .getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    expect(gf.textContent).toBe('GF1/2');
+    expect(screen.getByRole('tab', { name: /^GF/, description: '1 of 2 floor questions answered' })).toBe(gf);
+    fireEvent.click(screen.getByRole('button', { name: 'Add photo for Floor photo' }));
+    fireEvent.change(screen.getByLabelText('Choose photo file'), {
+      target: { files: [new File(['photo'], 'floor.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
+    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
+    await waitFor(() => expect(gf.textContent).toBe('GF2/2'));
+
+    fireEvent.click(b1);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove photo for Floor photo' }));
+    await waitFor(() => expect(b1.textContent).toBe('B11/2'));
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', job.jobRef!))
+      ?.localUnitDraft?.floorAnswers?.GF?.[42]?.value).toBe('Good'));
+
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /^GF/ }).textContent).toBe('GF2/2');
+      expect(screen.getByRole('tab', { name: /^B1/ }).textContent).toBe('B11/2');
+    });
+  });
+
+  it('uploads a floor plan from the Floor Plans card without per-question photo actions', async () => {
+    const data = survey();
+    const section = data.sections[1];
+    section.code = 'FLOOR_PLANS';
+    section.title = 'Floor Plans, Equipment Blocks & Calibration';
+    section.items = [
+      { ...section.items[0], id: 42, prompt: 'Floor condition' },
+      { ...section.items[0], id: 43, prompt: 'Floor photo', answerType: 'PHOTO', minPhotos: 1 },
+    ];
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    window.URL.createObjectURL = URL.createObjectURL;
+    window.URL.revokeObjectURL = URL.revokeObjectURL;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(imageUtils, 'loadImage').mockResolvedValue({
+      element: document.createElement('img'), width: 1200, height: 800, dispose: vi.fn(),
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Floor Plans, Equipment Blocks & Calibration/, expanded: false }));
+    configureFloor('B1');
+
+    expect(screen.getByRole('button', { name: /Upload or capture floor plan/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Add plan / photo' })).toBeTruthy();
+    const questions = screen.getByRole('region', { name: 'Floor B1 questions' });
+    expect(within(questions).getByRole('textbox', { name: /^Floor condition/ })).toBeTruthy();
+    expect(within(questions).getByRole('heading', { name: /^Floor photo/ })).toBeTruthy();
+    expect(within(questions).queryByRole('button', { name: /^Add photo for/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add plan / photo' }));
+    fireEvent.change(screen.getByLabelText('Choose photo file'), {
+      target: { files: [new File(['plan'], 'floor-plan.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
+    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
+    await screen.findByText('Original photo · RAW');
+
+    await waitFor(async () => {
+      const plans = await mediaRepo.forItem(job.jobRef!, {
+        sectionKey: 'floorPlans',
+        itemCode: 'floorPlan',
+        floorCode: 'B1',
+      });
+      expect(plans).toHaveLength(1);
+      expect(plans[0].kind).toBe('photo');
+    });
+  });
+
+  it.each(['Submitted', 'Approved'])('keeps floor configuration available when the survey is %s', async (status) => {
+    const data = { ...survey(), status };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    const button = screen.getByRole('button', { name: /Configure floors/ });
+    expect(button.matches(':disabled')).toBe(false);
+    configureFloor('L1');
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors?.map((floor) => floor.code)).toEqual(['L1']));
+    configureFloor('GF');
+    fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
+    expect(screen.getByRole('tab', { name: /L1/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Floor configuration can still be edited on this device/)).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Unit L1-01' })).getByRole('textbox', { name: /^Floor entry/ }).matches(':disabled')).toBe(true);
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.getByRole('tab', { name: /L1/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Configure floors/ }).matches(':disabled')).toBe(false);
+  });
+
+  it('creates floors with counters and switches floor cards without mixing answers', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    expect(within(dialog).getByRole('button', { name: 'Decrease Basements' }).matches(':disabled')).toBe(true);
+    expect(within(dialog).getByLabelText('Ground floor count').textContent).toBe('1');
+    expect(within(dialog).getByRole('button', { name: 'Increase Ground floor' }).matches(':disabled')).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Basements' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Basements' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Levels' }));
+    expect(within(dialog).getByLabelText('Levels count').textContent).toBe('2');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab').map((tab) => tab.id)).toEqual([
+      'backend-floor-tab-GF', 'backend-floor-tab-B1', 'backend-floor-tab-B2', 'backend-floor-tab-L1', 'backend-floor-tab-L2',
+    ]);
+    for (const code of ['GF', 'B1', 'B2', 'L1', 'L2']) {
+      fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${code}`) }));
+      expect(screen.getByRole('tab', { name: new RegExp(`^${code}`) }).getAttribute('aria-selected')).toBe('true');
+      const unit = screen.getByRole('region', { name: `Unit ${code}-01` });
+      fireEvent.change(within(unit).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: `${code} answer` } });
+    }
+    fireEvent.click(screen.getByRole('tab', { name: /^B1/ }));
+    expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'B1 answer');
+    fireEvent.keyDown(screen.getByRole('tab', { name: /^B1/ }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: /^B2/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(screen.getByRole('region', { name: 'Unit B2-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'B2 answer');
+  });
+
+  it('retains existing floor names and nonstandard floors when counters change', async () => {
+    const data = survey();
+    await backendSurveyRepo.receive('7', 'MDU-000006', data);
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', {
+      sessionId: data.sessionId, sectionId: 4,
+      floors: [{ code: 'L3', name: 'Third floor', kind: 'above' }, { code: 'P1', name: 'Plant room', kind: 'above' }],
+      units: [{ id: 'existing', label: 'L3-01', floorCode: 'L3', answers: {
+        41: { itemId: 41, value: 'Existing answer', isFlagged: false, note: '' },
+      } }],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    expect(within(dialog).getByLabelText('Ground floor count').textContent).toBe('0');
+    expect(within(dialog).getByText(/other codes are retained/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    expect(screen.getByRole('tab', { name: /L3.*Third floor/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /P1.*Plant room/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /L3/ }));
+    expect(within(screen.getByRole('region', { name: 'Unit L3-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Existing answer');
+  });
+
+  it('retains floor changes made while retrying a failed local save', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    configureFloor('B1');
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors).toHaveLength(1));
+    const save = backendSurveyRepo.saveLocalUnits.bind(backendSurveyRepo);
+    let release!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(backendSurveyRepo, 'saveLocalUnits')
+      .mockRejectedValueOnce(new Error('Storage unavailable'))
+      .mockImplementationOnce(async (...args) => { await wait; return save(...args); });
+    fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ }), {
+      target: { value: 'Answer to retain' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry local save' }));
+    expect(screen.getByRole('button', { name: /Configure floors/ }).matches(':disabled')).toBe(false);
+    configureFloor('L2');
+    release();
+    await waitFor(async () => {
+      const draft = (await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft;
+      expect(draft?.floors?.map((floor) => floor.code)).toEqual(['B1', 'L1', 'L2']);
+      expect(draft?.units[0].answers[41]?.value).toBe('Answer to retain');
+    });
+  });
+
+  it('starts without floors and configures only floors added by the surveyor', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.getByText(/No floors configured/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    let dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    expect(within(dialog).getByLabelText('Ground floor count').textContent).toBe('1');
+    expect(within(dialog).getByLabelText('Levels count').textContent).toBe('0');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.getByRole('tab', { name: /L1/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
+    expect(screen.getByRole('region', { name: 'Unit L1-01' })).toBeTruthy();
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors?.map((floor) => floor.code)).toEqual(['GF', 'L1']));
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.getByRole('tab', { name: /L1/ })).toBeTruthy();
+  });
+
+  it('displays previously saved floors in ground, basement, level order', async () => {
+    const data = survey();
+    await backendSurveyRepo.receive('7', 'MDU-000006', data);
+    const floors = [
+      { code: 'L2', name: 'Level 2', kind: 'above' as const },
+      { code: 'B2', name: 'Basement 2', kind: 'basement' as const },
+      { code: 'GF', name: 'Ground floor', kind: 'above' as const },
+      { code: 'L1', name: 'Level 1', kind: 'above' as const },
+      { code: 'B1', name: 'Basement 1', kind: 'basement' as const },
+    ];
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', { sessionId: data.sessionId, sectionId: 4, floors, units: [] });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.getAllByRole('tab').map((tab) => tab.id)).toEqual([
+      'backend-floor-tab-GF', 'backend-floor-tab-B1', 'backend-floor-tab-B2', 'backend-floor-tab-L1', 'backend-floor-tab-L2',
+    ]);
+    expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors).toEqual(floors);
+  });
+
+  it('allows configuring a new session while retaining an earlier session draft', async () => {
+    const old = survey();
+    await backendSurveyRepo.receive('7', 'MDU-000006', old);
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', {
+      sessionId: old.sessionId, sectionId: 4,
+      units: [{ id: 'old', label: 'B1-01', answers: { 41: { itemId: 41, value: 'Old answer', isFlagged: false, note: '' } } }],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...old, sessionId: 'session-2' })));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Ground floor' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    await waitFor(async () => {
+      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(saved?.localUnitDraft?.sessionId).toBe('session-2');
+      expect(saved?.archivedUnitDrafts?.[0].units[0].answers[41].value).toBe('Old answer');
+    });
+    const restored = await backendSurveyRepo.receive('7', 'MDU-000006', old);
+    expect(restored.record.localUnitDraft?.units[0].answers[41].value).toBe('Old answer');
+    expect(restored.record.archivedUnitDrafts?.some((draft) => draft.sessionId === 'session-2')).toBe(true);
+  });
+
   it('keeps answers local while the network switch is off and syncs them when it is on', async () => {
     const data = survey();
     const requests: string[] = [];
@@ -340,24 +736,170 @@ describe('backend survey runbook', () => {
 
   });
 
-  it('labels floor and unit examples as unsaved while keeping backend floor questions unavailable', async () => {
+  it('keeps independently answered units on this device across an offline reload', async () => {
     const data = survey();
+    data.sections[1].items.push({
+      id: 42, sectionId: 4, code: 'ACCESS', prompt: 'Access available?', answerType: 'YES_NO_NA',
+      isRequired: true, minPhotos: 0, flagOn: null, sortOrder: 2, responseValue: null,
+      isAnswered: false, isFlagged: false, note: null,
+    });
+    const saves: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/survey-start')) return Response.json({ jobId: data.jobId, sessionId: data.sessionId, status: data.status });
       if (url.endsWith('/questionnaire')) return Response.json({ sections: data.sections.map(({ items, ...section }) => ({ ...section, questions: items })) });
       if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      if (url.endsWith('/answers') || url.endsWith('/submit')) saves.push(url);
+      return Response.json(data);
+    }));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    configureFloor('B1');
+    const first = screen.getByRole('region', { name: 'Unit B1-01' });
+    fireEvent.change(within(first).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'First answer' } });
+    fireEvent.change(within(first).getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'First note' } });
+    fireEvent.click(within(within(first).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add Unit/ }));
+    const second = screen.getByRole('region', { name: 'Unit B1-02' });
+    expect(within(second).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
+    expect(within(second).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', '');
+    expect(within(within(second).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
+    fireEvent.change(within(second).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Second answer' } });
+    fireEvent.click(screen.getByRole('button', { name: /Add Unit/ }));
+    expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
+    expect(within(first).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'First answer');
+    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units).toHaveLength(3));
+    expect(saves).toHaveLength(0);
+
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'First answer');
+    expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', 'First note');
+    expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
+    expect(within(screen.getByRole('region', { name: 'Unit B1-02' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Second answer');
+    expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
+    expect(screen.getByText(/Unit drafts are saved on this device only/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+  });
+
+  it('configures floors and restores archived unit answers and notes after reload', async () => {
+    const data = survey();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    let dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Ground floor' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
+    const unit = screen.getByRole('region', { name: 'Unit L1-01' });
+    fireEvent.change(within(unit).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Fifth floor' } });
+    fireEvent.change(within(unit).getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'Optional note' } });
+    expect(within(unit).getByRole('button', { name: 'Add photo for Floor entry' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Remove floors with data?' })).getByRole('button', { name: 'Remove floors' }));
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.getByText(/No floors configured/)).toBeTruthy();
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors?.some((floor) => floor.code === 'L1')).toBe(false));
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
+    dialog = screen.getByRole('dialog', { name: 'Configure floors' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Ground floor' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Levels' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
+    fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
+    const restored = screen.getByRole('region', { name: 'Unit L1-01' });
+    expect(within(restored).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Fifth floor');
+    expect(within(restored).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', 'Optional note');
+    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+  });
+
+  it('rehydrates photos only for the local unit and question they belong to', async () => {
+    const data = survey();
+    await backendSurveyRepo.receive('7', 'MDU-000006', data);
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', {
+      sessionId: data.sessionId, sectionId: 4,
+      units: [
+        { id: 'one', label: 'B1-01', floorCode: 'B1', answers: {} },
+        { id: 'two', label: 'B1-02', floorCode: 'B1', answers: {} },
+      ],
+    });
+    await mediaRepo.addOriginal({
+      id: 'photo-one', jobRef: job.jobRef!, kind: 'photo', mimeType: 'image/jpeg',
+      context: { sectionKey: 'internal', itemCode: 'session-session-1-item-41', floorCode: 'B1', unitId: 'one' },
+      capturedAt: '2026-01-01T00:00:00Z', capturedBy: 'Surveyor', durationSec: null,
+      originalBlob: new Blob(['photo'], { type: 'image/jpeg' }),
+    });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Network unavailable'); }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    const first = screen.getByRole('region', { name: 'Unit B1-01' });
+    const second = screen.getByRole('region', { name: 'Unit B1-02' });
+    expect(await within(first).findByText(/1 photo attached/)).toBeTruthy();
+    expect(within(second).queryByText(/1 photo attached/)).toBeNull();
+    expect(within(second).getByRole('button', { name: 'Add photo for Floor entry' })).toBeTruthy();
+  });
+
+  it('saves an optional note on a server-backed internal photo question', async () => {
+    const data = survey();
+    data.sections[1].repeatPerFloor = false;
+    data.sections[1].items[0].answerType = 'PHOTO';
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') acceptCards(data, JSON.parse(String(init.body)));
       return Response.json(data);
     }));
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
-    expect(screen.getByText(/Example layout only/)).toBeTruthy();
-    expect(screen.getByRole('tabpanel', { name: /B1/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Configure floors/ })).toHaveProperty('disabled', true);
-    fireEvent.click(screen.getByRole('tab', { name: /^GF/ }));
-    expect(screen.getByRole('tabpanel', { name: /GF/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Unit GF-01' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: /^Floor entry/ }).matches(':disabled')).toBe(true);
-    expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending).toEqual({});
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'Photo note' } });
+    await waitFor(async () => {
+      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(saved?.survey.sections[1].items[0].note).toBe('Photo note');
+      expect(saved?.pending['4:41']).toBeUndefined();
+    }, { timeout: 5000 });
+  });
+
+  it('does not copy server answers into new local units', async () => {
+    const data = survey();
+    data.sections[1].repeatPerFloor = false;
+    Object.assign(data.sections[1].items[0], { responseValue: 'Existing answer', isAnswered: true });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    configureFloor('B1');
+    const first = screen.getByRole('region', { name: 'Internal Network questions' });
+    const second = screen.getByRole('region', { name: 'Unit B1-01' });
+    expect(within(first).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Existing answer');
+    expect(within(second).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
+    fireEvent.change(within(second).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'New answer' } });
+    expect(within(first).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Existing answer');
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('New answer'));
+  });
+
+  it('retains local unit drafts when a different survey session is received', async () => {
+    const data = survey();
+    await backendSurveyRepo.receive('7', 'MDU-000006', data);
+    await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', {
+      sessionId: data.sessionId, sectionId: 4,
+      units: [{ id: 'unit-1', label: 'B1-01', answers: { 41: { itemId: 41, value: 'Draft', note: '', isFlagged: false } } }],
+    });
+    const next = await backendSurveyRepo.receive('7', 'MDU-000006', { ...data, sessionId: 'session-2' });
+    expect(next.record.localUnitDraft?.sessionId).toBe('session-1');
+    expect(next.record.localUnitDraft?.units[0].answers[41].value).toBe('Draft');
   });
 
   it('shows backend internal question status and preserves answers when collapsed', async () => {
@@ -448,6 +990,65 @@ describe('backend survey runbook', () => {
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('false');
   });
 
+  it('keeps fields editable during a slow sync and preserves edits made before it finishes', async () => {
+    const data = survey();
+    let releaseSave!: () => void;
+    const delayedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+    let saveCount = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        saveCount += 1;
+        if (saveCount === 1) await delayedSave;
+        acceptCards(data, JSON.parse(String(init.body)));
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    const choices = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
+    fireEvent.click(within(choices).getByRole('radio', { name: 'Yes' }));
+    await screen.findByText('Syncing answers', {}, { timeout: 5000 });
+    const no = within(choices).getByRole('radio', { name: 'No' });
+    expect(no.matches(':disabled')).toBe(false);
+    fireEvent.click(no);
+    fireEvent.click(screen.getByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    const unit = screen.getByRole('region', { name: 'Unit B1-01' });
+    const input = within(unit).getByRole('textbox', { name: /^Floor entry/ });
+    expect(input.matches(':disabled')).toBe(false);
+    fireEvent.change(input, { target: { value: 'Local unit answer' } });
+    releaseSave();
+    await waitFor(async () => {
+      const record = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(record?.localUnitDraft?.units[0].answers[41]?.value).toBe('Local unit answer');
+      expect(record?.survey.sections[0].items[0].responseValue).toBe('false');
+      expect(record?.pending['1:11']).toBeUndefined();
+    }, { timeout: 6000 });
+    expect(input).toHaveProperty('value', 'Local unit answer');
+    expect(screen.queryByText(/Some local answers no longer match/)).toBeNull();
+  });
+
+  it('does not send an empty section save for device-local unit drafts', async () => {
+    const data = survey();
+    data.sections.push({ id: 9, code: 'SIGN_OFF', title: 'Sign off', sortOrder: 3, repeatPerFloor: false, isCompleted: false, items: [] });
+    const requests: string[] = [];
+    const fetchMock = vi.fn(async (url: string) => {
+      requests.push(url);
+      return Response.json(data);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ }), {
+      target: { value: 'Local answer' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('Local answer'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sign off/, expanded: true })).toBeTruthy());
+    expect(requests.some((url) => url.endsWith('/answers'))).toBe(false);
+  });
+
   it('does not sync local answers after the server marks the survey submitted', async () => {
     const data = survey();
     await backendSurveyRepo.receive('7', 'MDU-000006', data);
@@ -456,6 +1057,8 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', fetchMock);
     renderPage(makeStore());
     expect(await screen.findByText(/Pending local answers remain on this device/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /WHS Check/, expanded: false }));
+    expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }).matches(':disabled')).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('true');
   });

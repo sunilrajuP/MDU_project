@@ -13,6 +13,21 @@ export interface SurveyCardAnswers {
   answers: SurveyAnswer[];
 }
 
+export interface LocalSurveyUnit {
+  id: string;
+  label: string;
+  floorCode?: string;
+  answers: Record<number, SurveyAnswer>;
+}
+
+export interface LocalUnitDraft {
+  sessionId: string;
+  sectionId: number;
+  units: LocalSurveyUnit[];
+  floors?: FloorDef[];
+  floorAnswers?: Record<string, Record<number, SurveyAnswer>>;
+}
+
 export interface SurveyItem {
   id: number;
   sectionId: number;
@@ -37,6 +52,8 @@ export interface SurveySection {
   repeatPerFloor: boolean;
   isCompleted: boolean;
   items: SurveyItem[];
+  unitItems?: SurveyItem[];
+  floorItems?: SurveyItem[];
 }
 
 export interface BackendSurvey {
@@ -77,7 +94,7 @@ export function isBackendSurvey(value: unknown): value is BackendSurvey {
     if (!Number.isInteger(s.id) || typeof s.code !== 'string' || typeof s.title !== 'string' ||
         typeof s.sortOrder !== 'number' || typeof s.repeatPerFloor !== 'boolean' ||
         typeof s.isCompleted !== 'boolean' || !Array.isArray(s.items)) return false;
-    return s.items.every((item: unknown) => {
+    const isItem = (item: unknown) => {
       if (!item || typeof item !== 'object') return false;
       const i = item as Record<string, unknown>;
       return Number.isInteger(i.id) && i.sectionId === s.id && typeof i.code === 'string' &&
@@ -87,6 +104,10 @@ export function isBackendSurvey(value: unknown): value is BackendSurvey {
         (i.responseValue === null || typeof i.responseValue === 'string') &&
         typeof i.isAnswered === 'boolean' && typeof i.isFlagged === 'boolean' &&
         (i.note === null || typeof i.note === 'string');
-    });
+    };
+    return s.items.every(isItem) &&
+      (s.unitItems === undefined || (Array.isArray(s.unitItems) && s.unitItems.every(isItem))) &&
+      (s.floorItems === undefined || (Array.isArray(s.floorItems) && s.floorItems.every(isItem)));
   });
 }
+import type { FloorDef } from '@/features/survey/runbook/model/types';

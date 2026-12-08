@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { useJobRef } from '@/app/useJobRef';
 import { useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSaveSurveyProgressMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
@@ -9,7 +9,7 @@ import { Callout } from '@/components/ui/Callout';
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
 import { Input } from '@/components/ui/Input';
 import { StatusChip } from '@/components/ui/StatusChip';
-import { backendSurveyRepo, pendingAnswer } from '@/data/repos/backendSurveyRepo';
+import { backendSurveyRepo, pendingAnswer, withLocalUnitDraft } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import { runbookRepo } from '@/data/repos/runbookRepo';
 import { mediaRepo } from '@/data/repos/mediaRepo';
@@ -17,14 +17,20 @@ import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BackendSurveyRecord } from '@/data/db/schema';
 import { selectAuth } from '@/features/auth/authSlice';
 import { useAppSelector } from '@/store/hooks';
-import { normalizeChoice, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
-import type { MediaAttachment, SectionKey } from '@/types/surveyor';
+import { normalizeChoice, type LocalSurveyUnit, type LocalUnitDraft, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
+import type { MediaAttachment, MediaContext, SectionKey } from '@/types/surveyor';
 import { EvidenceCapture } from '../capture/EvidenceCapture';
 import { useBrowserOnlineStatus, useOnlineStatus } from '../useOnlineStatus';
 import { RunbookShell } from './shell/RunbookShell';
 import { SectionAccordion } from './shell/SectionAccordion';
 import { SurveyGuideCard } from './shell/SurveyGuideCard';
-import { InternalPreview } from './sections/internal/InternalPreview';
+import { DEFAULT_FLOORS } from './config/internalConfig';
+import { orderFloors, unitLabel } from './logic/internal';
+import { emptyFloor } from './model/defaults';
+import type { FloorDef, InternalData } from './model/types';
+import { ConfigureFloorsDialog } from './sections/internal/ConfigureFloorsDialog';
+import floorStyles from './sections/internal/FloorTabs.module.scss';
+import unitStyles from './sections/internal/InternalPreview.module.scss';
 import styles from './RunbookPage.module.scss';
 
 const SECTION_KEYS: Record<string, SectionKey> = {
@@ -68,29 +74,91 @@ function cardsForSection(record: BackendSurveyRecord, sectionId: number): Survey
     .sort((left, right) => left.sortOrder - right.sortOrder)
     .filter((item) => item.answerType === 'TEXT' || item.answerType === 'YES_NO_NA' || item.answerType === 'PHOTO')
     .map((item): SurveyAnswer => item.answerType === 'PHOTO'
-      ? { itemId: item.id, value: '', isFlagged: false, note: '', photo: true }
+      ? { ...answerFor(record, section, item), photo: true }
       : answerFor(record, section, item));
   return [{ sectionId: section.id, answers }];
 }
 
-interface PhotoTarget { jobRef: string; jobId: number; sessionId: string; sectionKey: SectionKey; disabled: boolean }
+const isAnswered = (answer: SurveyAnswer | undefined) => !!answer?.value.trim();
+const NO_ITEMS: SurveyItem[] = [];
+
+function FloorQuestionCount({ jobRef, sessionId, sectionKey, floorCode, items, answers, photoRevision }: Readonly<{
+  jobRef: string;
+  sessionId: string;
+  sectionKey: SectionKey;
+  floorCode: string;
+  items: SurveyItem[];
+  answers: Record<number, SurveyAnswer>;
+  photoRevision: number;
+}>) {
+  const [photos, setPhotos] = useState<{ answered: number; error: string }>();
+
+  useEffect(() => {
+    let active = true;
+    const photoItems = items.filter((item) => item.answerType === 'PHOTO');
+    void Promise.all(photoItems.map((item) => mediaRepo.forItem(jobRef, {
+      sectionKey,
+      itemCode: `session-${sessionId}-item-${item.id}`,
+      floorCode,
+    }))).then((results) => {
+      if (active) setPhotos({ answered: results.filter((records) => records.some((record) => record.kind === 'photo')).length, error: '' });
+    }).catch((error: unknown) => {
+      if (active) setPhotos({ answered: 0, error: message(error) });
+    });
+    return () => { active = false; };
+  }, [jobRef, sessionId, sectionKey, floorCode, items, photoRevision]);
+
+  const textAnswered = items.filter((item) => item.answerType !== 'PHOTO' && isAnswered(answers[item.id])).length;
+  const countId = `backend-floor-count-${floorCode}`;
+  if (!photos) return <span id={countId} className={floorStyles.count}>Loading</span>;
+  if (photos.error) return <span id={countId} className={floorStyles.count} title={photos.error}>Photo count unavailable</span>;
+  return <span id={countId} className={floorStyles.count}
+    aria-label={`${textAnswered + photos.answered} of ${items.length} floor questions answered`}>
+    {textAnswered + photos.answered}/{items.length}
+  </span>;
+}
+
+interface PhotoTarget {
+  jobRef: string;
+  jobId: number;
+  sessionId: string;
+  sectionKey: SectionKey;
+  disabled: boolean;
+  hideCapture?: boolean;
+  floorCode?: string;
+  unitId?: string;
+  localOnly?: boolean;
+  onLocalChange?: () => void;
+  onPhotoCount?: (count: number) => void;
+}
 
 /** Photo capture (with markup) for one survey item. Uploads go to the survey-session media API. */
 function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: PhotoTarget }>) {
-  const context = { sectionKey: target.sectionKey, itemCode: `item-${item.id}`, tag: `External · ${item.code}` };
+  const context: MediaContext = {
+    sectionKey: target.sectionKey,
+    itemCode: target.localOnly ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
+    floorCode: target.floorCode,
+    unitId: target.unitId,
+    tag: `${target.sectionKey === 'internal' ? target.floorCode ?? 'Internal' : 'External'} · ${item.code}`,
+  };
   const [media, setMedia] = useState<MediaAttachment[]>([]);
+  const [loadError, setLoadError] = useState('');
   useEffect(() => {
     let active = true;
     void mediaRepo.forItem(target.jobRef, context).then((records) => {
       if (active) {
-        setMedia(records.filter((record) => record.kind === 'photo')
-          .map((record) => ({ id: record.id, kind: record.kind, capturedAt: record.capturedAt, hasMarkup: !!record.markedBlob })));
+        const photos = records.filter((record) => record.kind === 'photo')
+          .map((record) => ({ id: record.id, kind: record.kind, capturedAt: record.capturedAt, hasMarkup: !!record.markedBlob }));
+        setMedia(photos);
+        target.onPhotoCount?.(photos.length);
       }
-    }).catch(() => undefined);
+    }).catch((reason: unknown) => { if (active) setLoadError(message(reason)); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target.jobRef, target.sectionKey, item.id]);
+  }, [target.jobRef, target.sectionKey, target.sessionId, target.floorCode, target.unitId, target.localOnly, item.id]);
   return (
+    <>
+    {loadError && <Callout tone="danger">Could not load photos: {loadError}</Callout>}
     <EvidenceCapture
       jobRef={target.jobRef}
       context={context}
@@ -98,21 +166,82 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
       value={media}
       allowVideo={false}
       disabled={target.disabled}
-      onChange={setMedia}
-      backendUpload={{ jobId: target.jobId, sessionId: target.sessionId, itemId: item.id }}
+      hideCapture={target.hideCapture}
+      onChange={(next) => { setMedia(next); target.onPhotoCount?.(next.length); target.onLocalChange?.(); }}
+      localOnly={target.localOnly}
+      backendUpload={target.localOnly ? undefined : { jobId: target.jobId, sessionId: target.sessionId, itemId: item.id }}
     />
+    </>
+  );
+}
+
+function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
+  jobRef: string;
+  floorCode: string;
+  floorName: string;
+  disabled: boolean;
+}>) {
+  const [media, setMedia] = useState<MediaAttachment[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const context: MediaContext = {
+    sectionKey: 'floorPlans',
+    itemCode: 'floorPlan',
+    floorCode,
+    tag: `${floorCode} · floor plan`,
+  };
+
+  useEffect(() => {
+    let active = true;
+    void mediaRepo.forItem(jobRef, {
+      sectionKey: 'floorPlans',
+      itemCode: 'floorPlan',
+      floorCode,
+      tag: `${floorCode} · floor plan`,
+    }).then((records) => {
+      if (active) {
+        setMedia(records.map((record) => ({
+          id: record.id,
+          kind: record.kind,
+          capturedAt: record.capturedAt,
+          hasMarkup: !!record.markedBlob,
+        })));
+      }
+    }).catch((reason: unknown) => {
+      if (active) setLoadError(message(reason));
+    });
+    return () => { active = false; };
+  }, [jobRef, floorCode]);
+
+  return (
+    <>
+      {loadError && <Callout tone="danger">Could not load floor-plan photos: {loadError}</Callout>}
+      <EvidenceCapture
+        variant="plan"
+        planLabel={floorCode}
+        jobRef={jobRef}
+        context={context}
+        itemLabel={`${floorName} floor plan`}
+        value={media}
+        allowVideo={false}
+        disabled={disabled}
+        localOnly
+        onChange={setMedia}
+      />
+    </>
   );
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void }>) {
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean }>) {
   if (item.answerType === 'PHOTO') {
     if (photoTarget) {
       return (
         <div className={styles.question}>
           <p>{item.prompt}{item.isRequired ? ' *' : ''}</p>
-          <ItemPhotos item={item} target={photoTarget} />
+          {showNote && <Input id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`} label={`Note: ${item.prompt}`}
+            value={answer.note} disabled={disabled} onChange={(event) => onChange({ ...answer, note: event.target.value, photo: true })} />}
+          <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />
         </div>
       );
     }
@@ -125,10 +254,11 @@ function Question({
     <div className={styles.question}>
       {item.answerType === 'TEXT' ? (
         <Input
-          id={`survey-item-${item.sectionId}-${item.id}`}
+          id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
           tag={item.isRequired ? 'Required' : undefined}
           value={answer.value}
+          disabled={disabled}
           onChange={(event) => onChange({ ...answer, value: event.target.value })}
         />
       ) : (
@@ -142,15 +272,17 @@ function Question({
               { value: 'N/A', label: 'N/A' },
             ]}
             value={normalizeChoice(answer.value) || null}
+            disabled={disabled}
             onChange={(value) => onChange({ ...answer, value })}
           />
         </>
       )}
       {showNote && (
         <Input
-          id={`survey-note-${item.sectionId}-${item.id}`}
+          id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`}
           label={`Note: ${item.prompt}`}
           value={answer.note}
+          disabled={disabled}
           onChange={(event) => onChange({ ...answer, note: event.target.value })}
         />
       )}
@@ -158,7 +290,7 @@ function Question({
         <input type="checkbox" checked={answer.isFlagged} onChange={(event) => onChange({ ...answer, isFlagged: event.target.checked })} />
         {' '}Flag this answer
       </label> */}
-      {photoTarget && <ItemPhotos item={item} target={photoTarget} />}
+      {photoTarget && <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />}
       {!photoTarget && item.minPhotos > 0 && <Callout tone="warning">This item also requires photos. Photo upload is not available yet.</Callout>}
     </div>
   );
@@ -168,9 +300,14 @@ function InternalQuestion(props: Readonly<{
   item: SurveyItem;
   answer: SurveyAnswer;
   onChange: (answer: SurveyAnswer) => void;
+  idSuffix?: string;
+  local?: boolean;
+  photoTarget?: PhotoTarget;
+  disabled?: boolean;
 }>) {
   const [expanded, setExpanded] = useState(true);
-  const answered = props.item.answerType === 'PHOTO' ? props.item.isAnswered : props.answer.value.trim() !== '';
+  const [photoCount, setPhotoCount] = useState(0);
+  const answered = props.item.answerType === 'PHOTO' ? photoCount > 0 || (!props.local && props.item.isAnswered) : props.answer.value.trim() !== '';
   return (
     <section className={styles.internalQuestion} aria-label={props.item.prompt}>
       <div className={styles.internalQuestionHeader}>
@@ -189,9 +326,44 @@ function InternalQuestion(props: Readonly<{
           {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
         </button>
       </div>
-      {expanded && <div className={styles.internalQuestionBody}><Question {...props} showNote /></div>}
+      {expanded && <div className={styles.internalQuestionBody}><Question {...props}
+        photoTarget={props.photoTarget && { ...props.photoTarget, disabled: props.disabled ?? props.photoTarget.disabled, onPhotoCount: setPhotoCount }} showNote /></div>}
     </section>
   );
+}
+
+function localUnitsFor(record: BackendSurveyRecord, section: SurveySection): LocalSurveyUnit[] {
+  const draft = record.localUnitDraft;
+  if (draft && draft.sessionId === record.survey.sessionId && draft.sectionId === section.id) return draft.units;
+  const archived = record.archivedUnitDrafts?.find((entry) =>
+    entry.sessionId === record.survey.sessionId && entry.sectionId === section.id);
+  if (archived) return archived.units;
+  return [];
+}
+
+const unitFloor = (unit: LocalSurveyUnit) => unit.floorCode ?? DEFAULT_FLOORS[0].code;
+
+function floorsFor(record: BackendSurveyRecord, section: SurveySection): FloorDef[] {
+  const draft = record.localUnitDraft;
+  const matching = draft?.sessionId === record.survey.sessionId && draft.sectionId === section.id
+    ? draft
+    : record.archivedUnitDrafts?.find((entry) =>
+      entry.sessionId === record.survey.sessionId && entry.sectionId === section.id);
+  const shared = matching?.floors?.length ? matching
+    : draft?.sessionId === record.survey.sessionId ? draft
+      : record.archivedUnitDrafts?.find((entry) => entry.sessionId === record.survey.sessionId);
+  if (shared?.floors) return shared.floors;
+  if (shared?.units.length) return [...new Set(shared.units.map(unitFloor))].map((code) =>
+    DEFAULT_FLOORS.find((floor) => floor.code === code) ??
+    { code, name: code, kind: code.startsWith('B') ? 'basement' : 'above' });
+  return [];
+}
+
+function floorAnswersFor(record: BackendSurveyRecord, section: SurveySection): Record<string, Record<number, SurveyAnswer>> {
+  const draft = record.localUnitDraft;
+  if (draft?.sessionId === record.survey.sessionId && draft.sectionId === section.id) return draft.floorAnswers ?? {};
+  return record.archivedUnitDrafts?.find((entry) =>
+    entry.sessionId === record.survey.sessionId && entry.sectionId === section.id)?.floorAnswers ?? {};
 }
 
 export function BackendRunbookPage() {
@@ -221,8 +393,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [legacyDrafts, setLegacyDrafts] = useState(false);
   const [discardedPending, setDiscardedPending] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preparingSubmit, setPreparingSubmit] = useState(false);
   const [writing, setWriting] = useState(false);
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
+  const [selectedFloor, setSelectedFloor] = useState('');
+  const [configuringFloors, setConfiguringFloors] = useState(false);
+  const [floorPhotoRevision, setFloorPhotoRevision] = useState(0);
   const recordRef = useRef<BackendSurveyRecord | undefined>(undefined);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const writeCount = useRef(0);
@@ -299,15 +475,58 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     });
   };
 
+  const updateLocalDraft = (section: SurveySection, update: (draft: LocalUnitDraft) => LocalUnitDraft) => {
+    const current = recordRef.current;
+    if (!current) return;
+    const existing = current.localUnitDraft?.sessionId === current.survey.sessionId &&
+      current.localUnitDraft.sectionId === section.id
+      ? current.localUnitDraft
+      : current.archivedUnitDrafts?.find((entry) =>
+        entry.sessionId === current.survey.sessionId && entry.sectionId === section.id);
+    const draft = update({
+      sessionId: current.survey.sessionId,
+      sectionId: section.id,
+      units: existing?.units ?? localUnitsFor(current, section),
+      floors: existing?.floors ?? floorsFor(current, section),
+      floorAnswers: existing?.floorAnswers ?? floorAnswersFor(current, section),
+    });
+    setCurrent(withLocalUnitDraft(current, draft));
+    writeCount.current += 1;
+    setWriting(true);
+    writes.current = writes.current.then(async () => {
+      await backendSurveyRepo.saveLocalUnits(userId, jobRef, draft);
+    });
+    void writes.current.catch((reason: unknown) => setStorageError(message(reason))).finally(() => {
+      writeCount.current -= 1;
+      if (active.current && writeCount.current === 0) setWriting(false);
+    });
+  };
+
+  const updateLocalUnits = (section: SurveySection, update: (units: LocalSurveyUnit[]) => LocalSurveyUnit[]) =>
+    updateLocalDraft(section, (draft) => ({ ...draft, units: update(draft.units) }));
+
+  const updateFloorAnswer = (section: SurveySection, floorCode: string, answer: SurveyAnswer) =>
+    updateLocalDraft(section, (draft) => ({
+      ...draft,
+      floorAnswers: {
+        ...draft.floorAnswers,
+        [floorCode]: { ...draft.floorAnswers?.[floorCode], [answer.itemId]: answer },
+      },
+    }));
+
   const retryStorage = async () => {
     const current = recordRef.current;
     if (!current || !userId) return;
     setBusy(true);
-    try {
+    const recovery = (async () => {
       for (const [key, answer] of Object.entries(current.pending)) {
         await backendSurveyRepo.edit(userId, jobRef, Number(key.split(':')[0]), answer);
       }
-      writes.current = Promise.resolve();
+      if (current.localUnitDraft) await backendSurveyRepo.saveLocalUnits(userId, jobRef, current.localUnitDraft);
+    })();
+    writes.current = recovery;
+    try {
+      await recovery;
       setStorageError('');
     } catch (reason) {
       setStorageError(message(reason));
@@ -331,7 +550,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         const answers = section.items
           .map((item) => pendingAnswer(current!, section.id, item.id))
           .filter((answer): answer is SurveyAnswer => answer !== undefined);
-        if (!answers.length && section.id !== requestedSectionId) continue;
+        if (!answers.length && (section.id !== requestedSectionId || section.repeatPerFloor)) continue;
         const cards = cardsForSection(current, section.id);
         const response = await saveAnswers({
           jobId: current.survey.jobId,
@@ -343,9 +562,24 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         for (const card of cards) {
           current = await backendSurveyRepo.acknowledge(userId, jobRef, response, card.sectionId, card.answers);
         }
-        if (active.current) setCurrent(current);
+        if (active.current) {
+          const visible = recordRef.current;
+          const pending = { ...current.pending };
+          const sentAnswers = new Map(cards.flatMap((card) =>
+            card.answers.map((answer) => [answerKey(card.sectionId, answer.itemId), answer] as const)));
+          for (const [key, answer] of Object.entries(visible?.pending ?? {})) {
+            const sent = sentAnswers.get(key);
+            if (!sent || JSON.stringify(sent) !== JSON.stringify(answer)) pending[key] = answer;
+          }
+          setCurrent({ ...current, pending, localUnitDraft: visible?.localUnitDraft ?? current.localUnitDraft,
+            archivedUnitDrafts: visible?.archivedUnitDrafts ?? current.archivedUnitDrafts });
+        }
       }
-      if (Object.keys(current.pending).length) {
+      if (Object.keys(current.pending).some((key) => {
+        const [sectionId, itemId] = key.split(':').map(Number);
+        const section = current!.survey.sections.find((entry) => entry.id === sectionId);
+        return !section || section.repeatPerFloor || !section.items.some((item) => item.id === itemId);
+      })) {
         throw new Error('Some local answers no longer match the server survey. They remain saved on this device.');
       }
     } catch (reason) {
@@ -360,11 +594,20 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const submit = async () => {
     const current = recordRef.current;
     if (!current || !userId || submitting) return;
+    if (current.localUnitDraft) {
+      setSubmitError('Local unit and floor answers cannot be submitted until the server supports them.');
+      return;
+    }
+    setPreparingSubmit(true);
     setSubmitError('');
     try {
       await writes.current;
       await sync();
       const latest = await backendSurveyRepo.get(userId, jobRef);
+      if (latest?.localUnitDraft || recordRef.current?.localUnitDraft) {
+        setSubmitError('Local unit and floor answers cannot be submitted until the server supports them.');
+        return;
+      }
       if (latest && Object.keys(latest.pending).length) {
         setSubmitError('Some answers have not synced yet. Resolve the sync problem and try again.');
         return;
@@ -378,14 +621,16 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       navigate(PATHS.SURVEYOR_ROOT);
     } catch (reason) {
       if (active.current) setSubmitError(message(reason));
+    } finally {
+      if (active.current) setPreparingSubmit(false);
     }
   };
 
   useEffect(() => {
-    if (!record || isReadOnly(record.survey.status) || !online || syncError || storageError || !Object.keys(record.pending).length) return;
+    if (!record || isReadOnly(record.survey.status) || !online || busy || syncError || storageError || !Object.keys(record.pending).length) return;
     const timer = window.setTimeout(() => void sync(), 1000);
     return () => window.clearTimeout(timer);
-  }, [record, online, sync, syncError, storageError]);
+  }, [record, online, busy, sync, syncError, storageError]);
 
   useEffect(() => {
     const retry = () => setSyncError('');
@@ -396,7 +641,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   // Push the survey progress (%) to the backend whenever it changes (best effort, never blocks the survey).
   const progressPercent = record && record.survey.sections.length
     ? Math.round(100 * record.survey.sections.filter((section) =>
-      section.isCompleted && !section.items.some((item) => pendingAnswer(record, section.id, item.id))).length
+      section.isCompleted && record.localUnitDraft?.sectionId !== section.id &&
+      !section.items.some((item) => pendingAnswer(record, section.id, item.id))).length
       / record.survey.sections.length)
     : null;
   useEffect(() => {
@@ -420,7 +666,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     return <RunbookShell jobRef={jobRef}><Callout tone="danger">Unsupported survey section: {unknownSection.code}.</Callout></RunbookShell>;
   }
   const complete = (section: SurveySection) =>
-    section.isCompleted && !section.items.some((item) => pendingAnswer(record, section.id, item.id));
+    section.isCompleted && record.localUnitDraft?.sectionId !== section.id &&
+    !section.items.some((item) => pendingAnswer(record, section.id, item.id));
   const completeCount = sections.filter(complete).length;
   const next = sections.find((section) => !complete(section));
   const openNext = () => { if (next) setExpanded(SECTION_KEYS[next.code]); };
@@ -431,7 +678,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     <RunbookShell
       jobRef={jobRef}
       onContinue={() => void submit()}
-      continueDisabled={readOnly || submitting || busy || writing || !online || !!storageError}
+      continueDisabled={readOnly || submitting || preparingSubmit || busy || writing || !online || !!storageError || !!record.localUnitDraft}
     >
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
       {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
@@ -439,13 +686,15 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         <div>
           <h2 className={styles.jobTitle}>{siteName}</h2>
           <p className={styles.jobSubtitle} role="status">
-            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : 'Answers synced'}
+            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : record.localUnitDraft ? 'Unit and floor answers saved on this device only' : 'Answers synced'}
           </p>
         </div>
       </div>
       {legacyDrafts && <Callout tone="warning">Earlier runbook drafts remain on this device but have not been transferred to the new survey.</Callout>}
       {discardedPending && <Callout tone="warning">Unsynced answers from an earlier survey session were discarded.</Callout>}
-      {readOnly && pendingCount > 0 && <Callout tone="warning">This survey is read-only. Pending local answers remain on this device and cannot be synced.</Callout>}
+      {readOnly && <Callout tone="warning">This survey is read-only because its status is {record.survey.status}. Floor configuration can still be edited on this device, but cannot be submitted.{pendingCount > 0 ? ' Pending local answers remain on this device and cannot be synced.' : ''}</Callout>}
+      {record.localUnitDraft && <Callout tone="warning">Unit drafts are saved on this device only, along with floor answers; neither can be submitted until the server supports them.{record.localUnitDraft.sessionId !== record.survey.sessionId ? ' These drafts belong to an earlier survey session and have been retained.' : ''}</Callout>}
+      {!!record.archivedUnitDrafts?.length && <Callout tone="warning">Floor and unit drafts from earlier survey sessions remain on this device.</Callout>}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
       {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>}
       {!online && <Callout tone="warning">{browserOnline
@@ -463,10 +712,48 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         {sections.map((section, index) => {
           const key = SECTION_KEYS[section.code];
           const following = sections[index + 1];
-          const count = section.items.filter((item) => {
+          const serverCount = section.items.filter((item) => {
             const draft = pendingAnswer(record, section.id, item.id);
             return draft ? draft.value.trim() !== '' : item.isAnswered;
           }).length;
+          const repeatFloorSection = section.repeatPerFloor;
+          const localUnits = key === 'internal' ? localUnitsFor(record, section) : [];
+          const floors = repeatFloorSection ? orderFloors(floorsFor(record, section)) : [];
+          const visibleUnits = localUnits.filter((unit) => floors.some((floor) => floor.code === unitFloor(unit)));
+          const floorCode = floors.some((floor) => floor.code === selectedFloor) ? selectedFloor : floors[0]?.code;
+          const unitItems = key === 'internal' ? section.unitItems ?? section.items : [];
+          const floorItems = repeatFloorSection
+            ? key === 'floorPlans'
+              ? section.floorItems?.length ? section.floorItems : section.items
+              : section.floorItems ?? NO_ITEMS
+            : NO_ITEMS;
+          const allFloorAnswers = floorAnswersFor(record, section);
+          const floorAnswers = floorCode ? allFloorAnswers[floorCode] ?? {} : {};
+          const floorCount = floors.reduce((sum, floor) =>
+            sum + floorItems.filter((item) => isAnswered(allFloorAnswers[floor.code]?.[item.id])).length, 0);
+          const count = key === 'internal'
+            ? (section.repeatPerFloor ? 0 : serverCount) +
+              visibleUnits.reduce((sum, unit) => sum + unitItems.filter((item) => isAnswered(unit.answers[item.id])).length, 0) +
+              floorCount
+            : repeatFloorSection ? floorCount : serverCount;
+          const total = key === 'internal'
+            ? section.items.length * (section.repeatPerFloor ? 0 : 1) +
+              unitItems.length * visibleUnits.length + floorItems.length * floors.length
+            : repeatFloorSection ? floorItems.length * floors.length : section.items.length;
+          const dialogData: InternalData = {
+            floors,
+            building: {},
+            buildingConfirmed: false,
+            siteNotes: '',
+            byFloor: Object.fromEntries(floors.map((floor) => [floor.code, {
+              ...emptyFloor(),
+              units: [
+                ...localUnits.filter((unit) => unitFloor(unit) === floor.code).map((unit) => ({
+                  id: unit.id, label: unit.label, items: {}, completed: false,
+                })),
+              ],
+            }])),
+          };
           const done = complete(section);
           return (
             <SectionAccordion
@@ -474,19 +761,70 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
               sectionKey={key}
               position={section.sortOrder}
               title={section.title}
-              subtitle={`${count} of ${section.items.length} answered`}
+              subtitle={`${count} of ${total} answered`}
               summary={{
                 status: done ? 'complete' : count ? 'in_progress' : 'not_started',
-                chip: done ? 'Completed' : `${count}/${section.items.length}`,
+                chip: done ? 'Completed' : `${count}/${total}`,
                 tone: done ? 'success' : 'neutral',
-                progress: section.items.length ? count / section.items.length : 0,
+                progress: total ? count / total : 0,
                 done: count,
-                total: section.items.length,
+                total,
               }}
               isCurrent={next?.id === section.id}
               expanded={expanded === key}
-              readOnly={readOnly || busy}
+              readOnly={readOnly}
               onToggle={() => setExpanded(expanded === key ? null : key)}
+              action={repeatFloorSection && (
+                <>
+                  <div className={floorStyles.wrap}>
+                    <div className={floorStyles.heading}>
+                      <h3 className={floorStyles.title}>Floors</h3>
+                      <button type="button" className={floorStyles.configure}
+                        onClick={() => setConfiguringFloors(true)}><Settings size={14} aria-hidden="true" /> Configure floors</button>
+                    </div>
+                    {floors.length > 0 && <div className={floorStyles.strip} role="tablist" aria-label="Floors">
+                      {floors.map((floor, index) => (
+                        <button key={floor.code} type="button" role="tab" id={`backend-floor-tab-${floor.code}`} title={floor.name}
+                          aria-label={`${floor.code} ${floor.name}`} aria-describedby={`backend-floor-count-${floor.code}`}
+                          aria-selected={floor.code === floorCode} aria-controls="backend-floor-panel"
+                          tabIndex={floor.code === floorCode ? 0 : -1}
+                          className={[floorStyles.tab, floor.code === floorCode ? floorStyles.active : ''].filter(Boolean).join(' ')}
+                          onClick={() => setSelectedFloor(floor.code)}
+                          onKeyDown={(event) => {
+                            let next: number;
+                            if (event.key === 'ArrowRight') next = (index + 1) % floors.length;
+                            else if (event.key === 'ArrowLeft') next = (index + floors.length - 1) % floors.length;
+                            else if (event.key === 'Home') next = 0;
+                            else if (event.key === 'End') next = floors.length - 1;
+                            else return;
+                            event.preventDefault();
+                            setSelectedFloor(floors[next].code);
+                            document.getElementById(`backend-floor-tab-${floors[next].code}`)?.focus();
+                          }}>
+                          <span className={floorStyles.code}>{floor.code}</span>
+                          <FloorQuestionCount jobRef={jobRef} sessionId={record.survey.sessionId} floorCode={floor.code}
+                            sectionKey={key} items={floorItems} answers={allFloorAnswers[floor.code] ?? {}}
+                            photoRevision={floorPhotoRevision} />
+                        </button>
+                      ))}
+                    </div>}
+                  </div>
+                  {configuringFloors && (
+                    <ConfigureFloorsDialog data={dialogData} allowEmpty onClose={() => setConfiguringFloors(false)}
+                      onSave={(nextFloors: FloorDef[]) => {
+                        updateLocalDraft(section, (draft) => ({
+                          ...draft,
+                          floors: nextFloors,
+                          units: [...draft.units, ...nextFloors
+                            .filter((floor) => !draft.units.some((unit) => unitFloor(unit) === floor.code))
+                            .map((floor) => ({ id: crypto.randomUUID(), floorCode: floor.code, label: unitLabel(floor.code, 1), answers: {} }))],
+                        }));
+                        if (!nextFloors.some((floor) => floor.code === floorCode)) setSelectedFloor(nextFloors[0]?.code ?? '');
+                        setConfiguringFloors(false);
+                      }} />
+                  )}
+                </>
+              )}
               footer={following && (
                 <Button
                   type="button"
@@ -501,23 +839,109 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                 </Button>
               )}
             >
-              {key === 'internal' && section.repeatPerFloor && <InternalPreview jobRef={jobRef} />}
-              {section.repeatPerFloor && <Callout tone="warning">Floor-specific answers are unavailable until floor creation is supported by the API. The actual survey questions are shown below.</Callout>}
-              <fieldset disabled={section.repeatPerFloor} className={styles.questions}>
-                {[...section.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
-                  key === 'internal' ? (
-                    <InternalQuestion key={item.id} item={item} answer={answerFor(record, section, item)}
-                      onChange={(answer) => edit(section.id, answer)} />
+              {key === 'internal' ? (
+                <div className={unitStyles.preview}>
+                  {!section.repeatPerFloor && (
+                    <section className={unitStyles.unit} aria-label="Internal Network questions">
+                      <div className={unitStyles.unitHeading}><h4>Internal Network questions</h4></div>
+                      {[...section.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
+                        <InternalQuestion key={item.id} item={item} answer={answerFor(record, section, item)}
+                          photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly }}
+                          disabled={readOnly}
+                          onChange={(answer) => edit(section.id, answer)} />
+                      ))}
+                    </section>
+                  )}
+                  {!floorCode && <Callout tone="info">No floors configured. Select Configure floors to add floors.</Callout>}
+                  {floorCode && (
+                  <div id="backend-floor-panel" role="tabpanel" aria-labelledby={`backend-floor-tab-${floorCode}`} className={unitStyles.preview}>
+                      {localUnits.filter((unit) => unitFloor(unit) === floorCode).map((unit) => (
+                        <section key={unit.id} className={unitStyles.unit} aria-label={`Unit ${unit.label}`}>
+                          <div className={unitStyles.unitHeading}><h4>Unit {unit.label}</h4></div>
+                          {[...unitItems].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
+                            <InternalQuestion key={item.id} item={item} local idSuffix={`-${unit.id}`}
+                              disabled={readOnly}
+                              photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
+                                disabled: readOnly, localOnly: true, floorCode, unitId: unit.id,
+                                onLocalChange: () => updateLocalUnits(section, (units) => units) }}
+                              answer={unit.answers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
+                              onChange={(answer) => updateLocalUnits(section, (units) => units.map((entry) =>
+                                entry.id === unit.id ? { ...entry, answers: { ...entry.answers, [item.id]: answer } } : entry))} />
+                          ))}
+                        </section>
+                      ))}
+                      <Button type="button" variant="outline" onClick={() => updateLocalUnits(section, (units) => [
+                        ...units,
+                        { id: crypto.randomUUID(), floorCode, label: unitLabel(floorCode,
+                          units.filter((unit) => unitFloor(unit) === floorCode).length + 1), answers: {} },
+                      ])}>+ Add Unit</Button>
+                  </div>
+                  )}
+                  {floorCode && floorItems.length > 0 && (
+                    <section className={unitStyles.unit} aria-label={`Floor ${floorCode} questions`}>
+                      <div className={unitStyles.unitHeading}><h4>{floorCode} floor questions</h4></div>
+                      {[...floorItems].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
+                        <InternalQuestion key={item.id} item={item} local idSuffix={`-${floorCode}`}
+                          disabled={readOnly}
+                          photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
+                            disabled: readOnly, localOnly: true, floorCode,
+                            onLocalChange: () => {
+                              setFloorPhotoRevision((revision) => revision + 1);
+                              updateLocalDraft(section, (draft) => draft);
+                            } }}
+                          answer={floorAnswers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
+                          onChange={(answer) => updateFloorAnswer(section, floorCode, answer)} />
+                      ))}
+                    </section>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {key === 'floorPlans' && floorCode && (
+                    <FloorPlanCapture
+                      key={floorCode}
+                      jobRef={jobRef}
+                      floorCode={floorCode}
+                      floorName={floors.find((floor) => floor.code === floorCode)?.name ?? floorCode}
+                      disabled={readOnly}
+                    />
+                  )}
+                  {section.repeatPerFloor ? (
+                    <div className={unitStyles.preview}>
+                      {!floorCode && <Callout tone="info">No floors configured. Select Configure floors to add floors.</Callout>}
+                      {floorCode && floorItems.length > 0 && (
+                        <section className={unitStyles.unit} aria-label={`Floor ${floorCode} questions`}>
+                          <div className={unitStyles.unitHeading}><h4>{floorCode} floor questions</h4></div>
+                          {[...floorItems].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
+                            <InternalQuestion key={item.id} item={item} local idSuffix={`-${section.id}-${floorCode}`}
+                              disabled={readOnly}
+                              photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
+                                disabled: readOnly, localOnly: true, floorCode, hideCapture: key === 'floorPlans',
+                                onLocalChange: () => {
+                                  setFloorPhotoRevision((revision) => revision + 1);
+                                  updateLocalDraft(section, (draft) => draft);
+                                } }}
+                              answer={floorAnswers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
+                              onChange={(answer) => updateFloorAnswer(section, floorCode, answer)} />
+                          ))}
+                        </section>
+                      )}
+                    </div>
                   ) : (
-                    <Question
-                      key={item.id}
-                      item={item}
-                      showNote={NOTE_SECTIONS.has(key)}
-                      photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
-                      answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
-                  )
-                ))}
-              </fieldset>
+                    <fieldset className={styles.questions}>
+                      {[...section.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
+                        <Question
+                          key={item.id}
+                          item={item}
+                          showNote={NOTE_SECTIONS.has(key)}
+                          photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
+                          disabled={readOnly}
+                          answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
+                      ))}
+                    </fieldset>
+                  )}
+                </>
+              )}
               {key === 'signoff' && <Callout tone="warning">Survey submission is not available through this API yet.</Callout>}
             </SectionAccordion>
           );

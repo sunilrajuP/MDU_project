@@ -1,9 +1,21 @@
 import { getDb } from '../db/getDb';
 import type { BackendSurveyRecord } from '../db/schema';
-import type { BackendSurvey, SurveyAnswer } from '@/types/backendSurvey';
+import type { BackendSurvey, LocalUnitDraft, SurveyAnswer } from '@/types/backendSurvey';
 
 const recordId = (userId: string, jobRef: string) => JSON.stringify([userId, jobRef]);
 const answerId = (sectionId: number, itemId: number) => `${sectionId}:${itemId}`;
+
+export function withLocalUnitDraft(record: BackendSurveyRecord, draft: LocalUnitDraft): BackendSurveyRecord {
+  const sameDraft = (entry: LocalUnitDraft) => entry.sessionId === draft.sessionId && entry.sectionId === draft.sectionId;
+  const archived = (record.archivedUnitDrafts ?? []).filter((entry) => !sameDraft(entry));
+  if (record.localUnitDraft && !sameDraft(record.localUnitDraft)) {
+    const previous = record.localUnitDraft;
+    const index = archived.findIndex((entry) => entry.sessionId === previous.sessionId && entry.sectionId === previous.sectionId);
+    if (index >= 0) archived[index] = previous;
+    else archived.push(previous);
+  }
+  return { ...record, localUnitDraft: draft, archivedUnitDrafts: archived };
+}
 
 export const backendSurveyRepo = {
   get(userId: string, jobRef: string): Promise<BackendSurveyRecord | undefined> {
@@ -19,7 +31,15 @@ export const backendSurveyRepo = {
       const id = recordId(userId, jobRef);
       const existing = await db.backendSurveys.get(id);
       const discardedPending = !!existing && existing.survey.sessionId !== survey.sessionId && Object.keys(existing.pending).length > 0;
-      const record = { id, survey, pending: existing?.survey.sessionId === survey.sessionId ? existing.pending : {} };
+      let record: BackendSurveyRecord = {
+        id, survey, pending: existing?.survey.sessionId === survey.sessionId ? existing.pending : {},
+        localUnitDraft: existing?.localUnitDraft,
+        archivedUnitDrafts: existing?.archivedUnitDrafts,
+      };
+      if (record.localUnitDraft?.sessionId !== survey.sessionId) {
+        const restored = record.archivedUnitDrafts?.find((draft) => draft.sessionId === survey.sessionId);
+        if (restored) record = withLocalUnitDraft(record, restored);
+      }
       await db.backendSurveys.put(record);
       return { record, discardedPending };
     });
@@ -33,6 +53,18 @@ export const backendSurveyRepo = {
       record.pending[answerId(sectionId, answer.itemId)] = answer;
       await db.backendSurveys.put(record);
       return record;
+    });
+  },
+
+  async saveLocalUnits(userId: string, jobRef: string, draft: LocalUnitDraft): Promise<BackendSurveyRecord> {
+    const db = getDb();
+    return db.transaction('rw', db.backendSurveys, async () => {
+      const record = await db.backendSurveys.get(recordId(userId, jobRef));
+      if (!record) throw new Error('The survey is not saved on this device.');
+      if (record.survey.sessionId !== draft.sessionId) throw new Error('The survey session changed. Local unit drafts have been retained.');
+      const updated = withLocalUnitDraft(record, draft);
+      await db.backendSurveys.put(updated);
+      return updated;
     });
   },
 

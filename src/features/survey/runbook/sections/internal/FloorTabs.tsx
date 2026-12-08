@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react';
 import type { FloorDef, InternalData } from '../../model/types';
-import { floorDone, floorStateOf, floorTotal } from '../../logic/internal';
+import { floorDone, floorStateOf, floorTotal, orderFloors } from '../../logic/internal';
 import styles from './FloorTabs.module.scss';
 
 interface FloorTabsProps {
@@ -22,7 +22,7 @@ export function FloorTabs({ data, selected, onSelect, onConfigure, configureDisa
         </button>
       </div>
       <div className={styles.strip} role="tablist" aria-label="Floors">
-        {data.floors.map((floor: FloorDef) => {
+        {orderFloors(data.floors).map((floor: FloorDef) => {
           const active = floor.code === selected;
           const done = floorDone(floor, floorStateOf(data, floor.code));
           return (
