@@ -15,7 +15,8 @@ const STATUS_ICONS: Record<StatusFilterKey, LucideIcon> = {
   returned: RotateCcw,
 };
 
-const FILTERS: { key: StatusFilterKey; label: string }[] = [
+// eslint-disable-next-line react-refresh/only-export-components
+export const FILTERS: { key: StatusFilterKey; label: string }[] = [
   { key: 'total', label: 'Total Sites' },
   { key: 'new', label: 'Yet to Assign' },
   { key: 'assigned', label: 'Not Started' },
@@ -28,11 +29,12 @@ const FILTERS: { key: StatusFilterKey; label: string }[] = [
 interface StatusFilterBarProps {
   counts: JobCounts;
   overdueCount: number;
-  active: StatusFilterKey;
+  active?: StatusFilterKey;
   onChange: (key: StatusFilterKey) => void;
+  large?: boolean;
 }
 
-export function StatusFilterBar({ counts, overdueCount, active, onChange }: StatusFilterBarProps) {
+export function StatusFilterBar({ counts, overdueCount, active, onChange, large }: StatusFilterBarProps) {
   const valueFor = (key: StatusFilterKey) => (key === 'overdue' ? overdueCount : counts[key]);
 
   const renderButton = (filter: { key: StatusFilterKey; label: string }) => {
@@ -41,8 +43,6 @@ export function StatusFilterBar({ counts, overdueCount, active, onChange }: Stat
       <button
         key={filter.key}
         type="button"
-        role="tab"
-        aria-selected={active === filter.key}
         className={[styles.filter, styles[filter.key], active === filter.key ? styles.active : ''].join(' ')}
         onClick={() => onChange(filter.key)}
       >
@@ -58,7 +58,7 @@ export function StatusFilterBar({ counts, overdueCount, active, onChange }: Stat
   };
 
   return (
-    <div className={styles.bar} role="tablist" aria-label="Filter jobs by status">
+    <div className={[styles.bar, large ? styles.large : ''].join(' ')} aria-label="Job summary">
       {FILTERS.map(renderButton)}
     </div>
   );

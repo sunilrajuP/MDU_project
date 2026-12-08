@@ -2,6 +2,7 @@ export const PATHS = {
   LOGIN: '/login',
 
   MANAGEMENT_DASHBOARD: '/dashboard',
+  MANAGEMENT_JOBS_ROUTE: '/dashboard/jobs',
   MANAGEMENT_CREATE_JOB: '/createJob',
   MANAGEMENT_JOB_DETAILS_ROUTE: '/dashboard/jobdetails',
   MANAGEMENT_EDIT_JOB_ROUTE: '/dashboard/editjob',

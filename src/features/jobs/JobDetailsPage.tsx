@@ -38,6 +38,9 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
   const siteInfoQuery = useGetSiteInfoQuery(job?.jobRef ?? job?.id ?? '', { skip: !job });
   const siteInfo = siteInfoQuery.data?.siteInfo;
   const percent = siteInfo?.surveyProgress ?? 0;
+  const loadingSiteInformation = siteInfoQuery.isLoading;
+  const siteInformationFailed = siteInfoQuery.isError;
+  const refetchSiteInformation = siteInfoQuery.refetch;
 
 
   const [transitionAction, setTransitionAction] = useState<TransitionAction | null>(null);
@@ -47,32 +50,6 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
   if (!job) return <p className={styles.empty}>Loading job…</p>;
 
   const site = job.siteInformation;
-  const siteFields: [string, string | number | null][] = site ? [
-    ['Site name', site.siteName],
-    ['Building name', site.buildingName],
-    ['Building type', site.buildingType],
-    ['Ground', site.ground],
-    ['Basement levels', site.basementLevels],
-    ['Floors', site.basementLevels === null || site.floorsAboveGround === null
-      ? null : formatFloors(site.basementLevels, site.floorsAboveGround)],
-    ['EUP', site.eupCount],
-    ['Latitude', site.latitude],
-    ['Longitude', site.longitude],
-    ['Parking available', site.parkingAvailable === null ? null : site.parkingAvailable ? 'Yes' : 'No'],
-    ['Access window', site.accessWindow],
-    ['Entry access instructions', site.entryAccessInstructions],
-    ['Access requirements', site.accessRequirements],
-    ['Contact name', site.contactName],
-    ['Contact email', site.contactEmail],
-    ['Contact phone', site.contactPhone],
-    ['Contact role', site.contactRole],
-  ] : [
-    ['Building name', job.buildingName ?? null],
-    ['Basement levels', job.basementLevels ?? null],
-    ['Floors', formatFloors(job.basementLevels, job.floorsAboveGround)],
-    ['EUP', job.eupCount ?? null],
-  ];
-
   const leadName =
     job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
       ? users.find((u) => u.id === job.assignedTo?.userId)?.name : undefined) ?? 'Unassigned';

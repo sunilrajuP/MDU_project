@@ -1,35 +1,28 @@
-import { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useState, type MouseEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useGetJobsQuery } from '@/api/baseApi';
 import { useAppSelector } from '@/store/hooks';
 import { selectCurrentActor } from '@/features/auth/authSlice';
-import { selectAllUsers } from '@/features/teamlead/teamSlice';
 import { computeJobCounts, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
-import { JobCard } from '@/features/jobs/components/JobCard';
-import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
-import { StatusFilterBar, type StatusFilterKey } from '@/features/jobs/components/StatusFilterBar';
+import { StatusFilterBar } from '@/features/jobs/components/StatusFilterBar';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 import { PATHS } from '@/app/paths';
-import { canEditJob } from '@/config/rules/assignment';
-import type { Job, JobStatus } from '@/types/domain';
 import styles from './ManagerDashboardPage.module.scss';
 
-const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
-  new: ['new'],
-  assigned: ['assigned_teamlead', 'assigned_surveyor'],
-  inProgress: ['in_progress'],
-  submitted: ['submitted', 'pending_qc'],
-  returned: ['returned'],
-};
+const SEGMENTS = [
+  { key: 'new', label: 'Yet to Assign' },
+  { key: 'assigned', label: 'Not Started' },
+  { key: 'inProgress', label: 'In Progress' },
+  { key: 'overdue', label: 'Overdue' },
+  { key: 'submitted', label: 'Pending QC' },
+  { key: 'returned', label: 'Returned' },
+] as const;
+
+type SegmentKey = (typeof SEGMENTS)[number]['key'];
 
 export function ManagerDashboardPage() {
   const actor = useAppSelector(selectCurrentActor);
-  const detailsPath = PATHS.MANAGEMENT_JOB_DETAILS_ROUTE;
-  const editPath = PATHS.MANAGEMENT_EDIT_JOB_ROUTE;
-  const users = useAppSelector(selectAllUsers);
-
-  const [filter, setFilter] = useState<StatusFilterKey>('total');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const navigate = useNavigate();
 
   const { data, isFetching, isError } = useGetJobsQuery(undefined, {
     refetchOnMountOrArgChange: true,
@@ -39,102 +32,108 @@ export function ManagerDashboardPage() {
   const scopedJobs = scopeJobsToActor(apiJobs, actor);
   const counts = computeJobCounts(scopedJobs);
   const overdueCount = scopedJobs.filter(isJobOverdue).length;
+  const active = scopedJobs.filter((j) => j.status !== 'approved');
 
-  const visibleJobs = useMemo(() => {
-    let list = scopedJobs.filter((j) => j.status !== 'approved');
-    if (filter === 'overdue') {
-      list = list.filter(isJobOverdue);
-    } else {
-      const statuses = FILTER_TO_STATUS[filter];
-      if (statuses) list = list.filter((j) => statuses.includes(j.status));
-      if (filter === 'new' || filter === 'assigned') list = list.filter((j) => !isJobOverdue(j));
-    }
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      list = list.filter((j) => j.siteName.toLowerCase().includes(q) || j.address.toLowerCase().includes(q));
-    }
-    return list.sort((a, b) => {
-      const aDate = a.createdDate?.slice(0, 10) ?? '';
-      const bDate = b.createdDate?.slice(0, 10) ?? '';
-      const dateOrder = bDate.localeCompare(aDate);
-      if (dateOrder || !aDate) return dateOrder;
-      // The API can return date-only creation values; server job IDs break same-day ties.
-      return b.id.localeCompare(a.id, undefined, { numeric: true });
-    });
-  }, [scopedJobs, filter, search]);
-
-  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / JOB_PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  if (page !== currentPage) setPage(currentPage);
-  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
-  const pageJobs = visibleJobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
-  const getEditPath = (job: Job) => {
-    if (!actor) return undefined;
-    if (actor.role === 'Manager') return job.status !== 'in_progress' ? editPath : undefined;
-    if (actor.role === 'TeamLead') return canEditJob(actor, job) ? editPath : undefined;
-    return undefined;
+  // Each active job falls in exactly one bucket (overdue wins), so the shares add up to 100%.
+  const buckets: Record<SegmentKey, number> = {
+    new: counts.new,
+    assigned: counts.assigned,
+    inProgress: active.filter((j) => j.status === 'in_progress' && !isJobOverdue(j)).length,
+    overdue: active.filter(isJobOverdue).length,
+    submitted: active.filter((j) => (j.status === 'submitted' || j.status === 'pending_qc') && !isJobOverdue(j)).length,
+    returned: active.filter((j) => j.status === 'returned' && !isJobOverdue(j)).length,
   };
+  const bucketTotal = SEGMENTS.reduce((sum, s) => sum + buckets[s.key], 0);
+  const pct = (n: number, of: number) => (of ? (n / of) * 100 : 0);
 
+  let acc = 0;
+  const gradient = bucketTotal
+    ? SEGMENTS.map((s) => {
+        const start = acc;
+        acc += pct(buckets[s.key], bucketTotal);
+        return `var(--c-${s.key}) ${start}% ${acc}%`;
+      }).join(', ')
+    : 'var(--c-empty) 0 100%';
+
+  const [tip, setTip] = useState<{ label: string; count: number; x: number; y: number } | null>(null);
+  const onDonutMove = (e: MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const dist = Math.hypot(dx, dy) / (r.width / 2);
+    if (!bucketTotal || dist > 1 || dist < 0.62) return setTip(null);
+    const angle = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+    let from = 0;
+    const seg = SEGMENTS.find((s) => (from += pct(buckets[s.key], bucketTotal) * 3.6) > angle);
+    setTip(seg ? { label: seg.label, count: buckets[seg.key], x: e.clientX - r.left, y: e.clientY - r.top } : null);
+  };
 
   return (
     <div className={styles.page} data-layout="dashboard">
       <StatusFilterBar
+        large
         counts={counts}
         overdueCount={overdueCount}
-        active={filter}
-        onChange={(nextFilter) => {
-          setFilter(nextFilter);
-          setPage(1);
-        }}
+        onChange={(key) => navigate(`${PATHS.MANAGEMENT_JOBS_ROUTE}/${key}`)}
       />
 
-      <div className={styles.searchRow}>
-        <div className={styles.searchBox}>
-          <Search size={18} />
-          <input
-            className={styles.searchInput}
-            placeholder="Search sites or address"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-          />
-          {search && (
-            <button
-              type="button"
-              className={styles.clearSearchButton}
-              aria-label="Clear search"
-              onClick={() => {
-                setSearch('');
-                setPage(1);
-              }}
-            >
-              <X size={18} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {isFetching && <p className={styles.empty}>Loading jobs…</p>}
+      {isFetching && <p className={styles.empty}>Loading insights…</p>}
       {isError && <p className={styles.empty} role="alert">Could not load jobs from the server.</p>}
-      {!isFetching && !isError && visibleJobs.length === 0 && <p className={styles.empty}>No jobs match this filter.</p>}
 
-      <div className={styles.list}>
-        {pageJobs.map((job) => (
-          <JobCard
-            key={job.id}
-            job={job}
-            detailsPath={detailsPath}
-            editPath={getEditPath(job)}
-            assigneeTeamLead={job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
-              ? users.find((u) => u.id === job.assignedTo?.userId)?.name : undefined)}
-            latestSurveyorName={job.latestSurveyorName}
-            createdByName={job.createdByName ?? users.find((u) => u.id === job.createdBy?.userId)?.name}
-          />
-        ))}
-      </div>
-      <JobPagination total={visibleJobs.length} page={currentPage} onPageChange={setPage} />
+      {!isFetching && !isError && (
+        <section className={styles.insights} aria-label="Insights">
+        <div className={styles.panel}>
+            <h2 className={styles.panelTitle}>Share of active jobs</h2>
+            <div className={styles.bars}>
+              {SEGMENTS.map((s) => (
+                <div key={s.key} className={styles.barRow}>
+                  <div className={styles.barHead}>
+                    <span>{s.label}</span>
+                    <span>{Math.round(pct(buckets[s.key], bucketTotal))}%</span>
+                  </div>
+                  <ProgressBar value={pct(buckets[s.key], bucketTotal)} label={`${s.label} share`} />
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className={styles.panel}>
+            <h2 className={styles.panelTitle}>Status distribution</h2>
+            <div className={styles.donutRow}>
+             
+              <ul className={styles.legend}>
+                {SEGMENTS.map((s) => (
+                  <li key={s.key}>
+                    <span className={`${styles.swatch} ${styles[s.key]}`} />
+                    {s.label}
+                    <b>{buckets[s.key]}</b>
+                  </li>
+                ))}
+              </ul>
+               <div
+                className={styles.donut}
+                style={{ background: `conic-gradient(${gradient})` }}
+                role="img"
+                aria-label={`${bucketTotal} active jobs by status`}
+                onMouseMove={onDonutMove}
+                onMouseLeave={() => setTip(null)}
+              >
+                {tip && (
+                  <span className={styles.tooltip} style={{ left: tip.x, top: tip.y }}>
+                    {tip.label}: {tip.count}
+                  </span>
+                )}
+                <div className={styles.donutHole}>
+                  <strong>{bucketTotal}</strong>
+                  <span>Active</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+
+
+        </section>
+      )}
     </div>
   );
 }

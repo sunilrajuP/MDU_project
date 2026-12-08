@@ -12,6 +12,8 @@ interface JobCardProps {
   job: Job;
   detailsPath: string;
   editPath?: string;
+  /** List page the card is shown on; Edit uses it to return to the right list after saving. */
+  fromPath?: string;
   assigneeTeamLead?: string;
   createdByName?: string;
   latestSurveyorName?: string;
@@ -31,6 +33,7 @@ export function JobCard({
   job,
   detailsPath,
   editPath,
+  fromPath,
   assigneeTeamLead,
   createdByName,
   latestSurveyorName,
@@ -107,7 +110,7 @@ export function JobCard({
           {editPath && !locked && (
             <Link
               to={editPath}
-              state={{ jobRef: job.jobRef || job.id }}
+              state={{ jobRef: job.jobRef || job.id, from: fromPath }}
               className={styles.viewMore}
               aria-label={`Edit ${job.siteName}`}
             >

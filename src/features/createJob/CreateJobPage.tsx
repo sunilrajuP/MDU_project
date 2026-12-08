@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useJobRef } from '@/app/useJobRef';
 import { ChevronLeft } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useNotification } from '@/components/ui/notificationContext';
 import { PATHS } from '@/app/paths';
+import { getJobTileKey } from '@/features/jobs/jobStatus';
 import field from '@/components/ui/FormField.module.scss';
 import styles from './CreateJobPage.module.scss';
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
@@ -197,6 +198,7 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
   const assignment = useAssignmentTargets(actor);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const notification = useNotification();
 
   const [scheduledDate, setScheduledDate] = useState(job?.scheduledDate?.slice(0, 10) ?? '');
@@ -284,7 +286,15 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
           ? `Job "${saved.siteName}" ${action} and saved on this device, but sync failed.`
           : `Job "${saved.siteName}" ${action} successfully.`;
       notification?.showNotification({ kind: saved.syncStatus === 'failed' ? 'error' : 'success', message });
-      navigate(backPath, { replace: true });
+      // Editing: return to the page the user came from (e.g. the tile's job list), not always the dashboard.
+      // If the edit moved the job to another tile (e.g. Overdue -> Yet to Assign), open that tile's list instead.
+      const fromList = (location.state as { from?: string } | null)?.from;
+      const fromTile = fromList?.match(/\/jobs\/([^/?]+)/)?.[1];
+      const tile = getJobTileKey(saved);
+      if (job && fromTile && fromTile !== 'total' && tile && tile !== fromTile) {
+        navigate(`${PATHS.MANAGEMENT_JOBS_ROUTE}/${tile}`, { replace: true });
+      } else if (job && window.history.state?.idx > 0) navigate(-1);
+      else navigate(backPath, { replace: true });
     } catch (failure) {
       const message = typeof failure === 'string' ? failure
         : failure && typeof failure === 'object' && 'message' in failure && typeof failure.message === 'string'

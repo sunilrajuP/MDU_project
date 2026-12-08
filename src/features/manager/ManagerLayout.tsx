@@ -8,6 +8,7 @@ import { loggedOut, selectAuth } from '@/features/auth/authSlice';
 import { authRepo } from '@/data/repos/authRepo';
 import { baseApi, useLogoutMutation } from '@/api/baseApi';
 import { PATHS } from '@/app/paths';
+import { FILTERS } from '@/features/jobs/components/StatusFilterBar';
 
 const DEFAULT_TITLE = 'Site/Job Overview';
 
@@ -33,7 +34,9 @@ export function ManagerLayout() {
     { path: PATHS.MANAGEMENT_JOB_DETAILS_ROUTE, title: 'Job Details' },
   ];
 
+  const listFilter = matchPath({ path: `${PATHS.MANAGEMENT_JOBS_ROUTE}/:filter`, end: true }, pathname)?.params.filter;
   const title =
+    FILTERS.find((f) => f.key === listFilter)?.label ??
     titleRoutes.find((r) => matchPath({ path: r.path, end: true }, pathname))?.title ??
     DEFAULT_TITLE;
 
@@ -76,12 +79,12 @@ export function ManagerLayout() {
   }
 
   const navItems = [
-    { to: dashboardPath, label: 'Dashboard', icon: <LayoutGrid size={20} />, end: true },
+    { to: dashboardPath, label: 'Dashboard', icon: <LayoutGrid size={20} /> },
     { to: createPath, label: 'Create Job', icon: <PlusCircle size={20} /> },
   ];
 
   const bottomNavItems = [
-    { to: dashboardPath, label: 'Dashboard', icon: <LayoutGrid size={20} />, end: true },
+    { to: dashboardPath, label: 'Dashboard', icon: <LayoutGrid size={20} /> },
     { to: createPath, label: 'Create', icon: <PlusCircle size={20} /> },
   ];
 

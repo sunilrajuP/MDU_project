@@ -96,3 +96,29 @@
     outline: none;
   }
 }
+
+.large {
+  grid-template-columns: minmax(0, 1fr);
+
+  @include tablet-up {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @include desktop-up {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .filter {
+    gap: $space-3;
+    min-height: $space-8 * 3;
+    padding: $space-4;
+  }
+
+  .iconBox {
+    width: $space-8 + $space-2;
+    height: $space-8 + $space-2;
+  }
+
+  .count { font-size: clamp($font-size-lg, 2.2vw, $font-size-lg * 1.6); }
+  .label { font-size: clamp($font-size-xs, 1.6vw, $font-size-sm); }
+}
