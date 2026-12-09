@@ -33,9 +33,10 @@ import type {
 import { surveyorRequest } from './surveyorTransport';
 import { apiRequest, baseApi } from './baseApi';
 import { authRepo } from '@/data/repos/authRepo';
+import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import type { Job } from '@/types/domain';
-import { normalizeChoice, parseBackendSurvey, type BackendSurvey, type SurveyCardAnswers } from '@/types/backendSurvey';
+import { normalizeChoice, parseBackendSurvey, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
 
 // Backend site-information DTO (GET/PUT /api/jobs/{jobId}/site-information).
 interface SiteInformationDto {
@@ -117,9 +118,11 @@ interface QuestionnaireQuestionDto {
 function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: QuestionnaireDto, dto: SessionResponsesDto): unknown {
   const saved = new Map<string, NonNullable<SessionResponsesDto['responses']>[number]>();
   for (const response of dto.responses ?? []) {
-    if (response.floorId == null) saved.set(`${response.sectionId}:${response.itemId}`, response);
+    if (response.floorId == null && !response.floorCode && !response.unitId) {
+      saved.set(`${response.sectionId}:${response.itemId}`, response);
+    }
   }
-  return {
+  const survey: BackendSurvey = {
     jobId: started.jobId,
     jobRef,
     sessionId: String(started.sessionId),
@@ -158,11 +161,15 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
         repeatPerFloor: section.repeatPerFloor,
         isCompleted: !section.repeatPerFloor && required.length > 0 && required.every((item) => item.isAnswered),
         items,
+        savedAnswers: (dto.responses ?? [])
+          .filter((response) => response.sectionId === section.id)
+          .map(toSurveyAnswer),
         ...(unitItems ? { unitItems } : {}),
         ...(floorItems ? { floorItems } : {}),
       };
     }),
   };
+  return mergeSessionResponses(survey, dto);
 }
 
 // Response of GET /api/jobs/{jobId}/survey-sessions/{sessionId}/responses (only the fields used here).
@@ -173,24 +180,52 @@ interface SessionResponsesDto {
     itemId: number;
     sectionId: number;
     floorId?: number | null;
+    floorCode?: string | null;
+    unitId?: string | null;
     value?: string | null;
     isFlagged?: boolean | null;
     note?: string | null;
   }[];
 }
 
+function toSurveyAnswer(response: NonNullable<SessionResponsesDto['responses']>[number]): SurveyAnswer {
+  return {
+    itemId: response.itemId,
+    value: response.value ?? '',
+    isFlagged: response.isFlagged ?? false,
+    note: response.note ?? '',
+    ...(response.floorCode ? { floorCode: response.floorCode } : {}),
+    ...(response.unitId ? { unitId: response.unitId } : {}),
+  };
+}
+
 function mergeSessionResponses(survey: BackendSurvey, dto: SessionResponsesDto): BackendSurvey {
   const saved = new Map<string, NonNullable<SessionResponsesDto['responses']>[number]>();
   for (const response of dto.responses ?? []) {
-    if (response.floorId == null && typeof response.value === 'string') {
+    if (response.floorId == null && !response.floorCode && !response.unitId && typeof response.value === 'string') {
       saved.set(`${response.sectionId}:${response.itemId}`, response);
     }
   }
-  if (!saved.size) return survey;
+  const scopedBySection = new Map<number, SurveyAnswer[]>();
+  for (const response of dto.responses ?? []) {
+    if (response.floorCode || response.unitId || response.itemId === 4) {
+      const current = scopedBySection.get(response.sectionId) ?? [];
+      current.push(toSurveyAnswer(response));
+      scopedBySection.set(response.sectionId, current);
+    }
+  }
+  if (!saved.size && !scopedBySection.size) return survey;
   return {
     ...survey,
     sections: survey.sections.map((section) => ({
       ...section,
+      savedAnswers: [
+        ...(section.savedAnswers ?? []).filter((answer) =>
+          !scopedBySection.get(section.id)?.some((incoming) =>
+            incoming.itemId === answer.itemId && incoming.floorCode === answer.floorCode &&
+            incoming.unitId === answer.unitId)),
+        ...(scopedBySection.get(section.id) ?? []),
+      ],
       items: section.items.map((item) => {
         const response = saved.get(`${section.id}:${item.id}`);
         // GET /survey can flag an item answered yet omit its value for another surveyor, so only a real value wins.
@@ -277,8 +312,16 @@ const SURVEYOR_STATUS: Record<Job['status'], SurveyorJobStatus> = {
   approved: 'submitted',
 };
 
-function toSurveyorJobSummary(job: Job): SurveyorJobSummary {
-  const status = SURVEYOR_STATUS[job.status];
+async function toSurveyorJobSummary(job: Job, userId?: string): Promise<SurveyorJobSummary> {
+  let status = SURVEYOR_STATUS[job.status];
+  if (status === 'not_started' && userId) {
+    const cached = await backendSurveyRepo.get(userId, job.jobRef ?? job.id);
+    // The job endpoints can lag behind survey-start; a saved active session proves capture has begun.
+    if (cached && String(cached.survey.jobId) === job.id &&
+        cached.survey.status.replaceAll('_', '').toLowerCase() === 'inprogress') {
+      status = 'in_progress';
+    }
+  }
   return {
     jobRef: job.jobRef ?? job.id,
     siteName: job.siteName,
@@ -376,7 +419,11 @@ export const surveyorApi = createApi({
             // The API wants every item of the section; unanswered photo items go as value = null.
             body: cards.map((card) => ({
               ...card,
-              answers: card.answers.map(({ photo, ...answer }) => (photo ? { ...answer, value: null } : answer)),
+              answers: card.answers.map(({ photo, ...answer }) => ({
+                ...answer,
+                ...(answer.floorCode && !answer.unitId ? { unitId: null } : {}),
+                ...(photo ? { value: null } : {}),
+              })),
             })),
           }, userId,
         );
@@ -388,6 +435,23 @@ export const surveyorApi = createApi({
         const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
           const section = current.sections.find((entry) => entry.id === card.sectionId);
           return !section || card.answers.some((answer) => {
+            const scoped = section.savedAnswers?.find((savedAnswer) =>
+              savedAnswer.itemId === answer.itemId &&
+              savedAnswer.floorCode === answer.floorCode &&
+              savedAnswer.unitId === answer.unitId);
+            if (answer.floorCode || answer.unitId || (section.repeatPerFloor && answer.itemId === 4)) {
+              if (!scoped) return true;
+              const scopedItems = answer.unitId
+                ? section.unitItems ?? section.items
+                : section.code === 'INTERNAL_NETWORK'
+                  ? section.floorItems ?? []
+                  : section.floorItems ?? section.items;
+              const question = scopedItems.find((entry) => entry.id === answer.itemId);
+              const same = question?.answerType === 'YES_NO_NA'
+                ? normalizeChoice(scoped.value) === normalizeChoice(answer.value)
+                : scoped.value === answer.value;
+              return !same || scoped.isFlagged !== answer.isFlagged || scoped.note !== answer.note;
+            }
             const item = section.items.find((entry) => entry.id === answer.itemId);
             if (answer.photo) return !item || (item.note ?? '') !== answer.note;
             // "YES" and 'true' are the same Yes/No answer, so compare those in their normalised form.
@@ -440,7 +504,8 @@ export const surveyorApi = createApi({
           data: {
             assignedTo: { userId: session?.userId ?? '', name: session?.name ?? '' },
             // Jobs awaiting QC are out of the surveyor's hands, so they are not listed.
-            jobs: res.data.jobs.filter((job) => job.status !== 'pending_qc').map(toSurveyorJobSummary),
+            jobs: await Promise.all(res.data.jobs.filter((job) => job.status !== 'pending_qc')
+              .map((job) => toSurveyorJobSummary(job, session?.userId))),
           },
         };
       },
@@ -456,8 +521,8 @@ export const surveyorApi = createApi({
           return { error: (res.error as ApiErrorShape) ?? { status: 404, message: 'Job not found.' } };
         }
         const job = res.data;
-        const summary = toSurveyorJobSummary(job);
         const session = await authRepo.get();
+        const summary = await toSurveyorJobSummary(job, session?.userId);
         return {
           data: {
             jobRef: summary.jobRef,

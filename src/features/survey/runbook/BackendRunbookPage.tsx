@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { useJobRef } from '@/app/useJobRef';
-import { useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSaveSurveyProgressMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
+import { surveyorApi, useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSaveSurveyProgressMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -16,7 +16,7 @@ import { mediaRepo } from '@/data/repos/mediaRepo';
 import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BackendSurveyRecord } from '@/data/db/schema';
 import { selectAuth } from '@/features/auth/authSlice';
-import { useAppSelector } from '@/store/hooks';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { normalizeChoice, type LocalSurveyUnit, type LocalUnitDraft, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
 import type { MediaAttachment, MediaContext, SectionKey } from '@/types/surveyor';
 import { EvidenceCapture } from '../capture/EvidenceCapture';
@@ -52,6 +52,7 @@ const PHOTO_SECTIONS = new Set<SectionKey>(['external']);
 const NOTE_SECTIONS = new Set<SectionKey>(['whs', 'external', 'internal']);
 
 const answerKey =(sectionId: number, itemId: number) => `${sectionId}:${itemId}`;
+const FLOOR_CONFIGURATION_ANSWER_ITEM_ID = 4;
 const isReadOnly = (status: string) => ['submitted', 'approved'].includes(status.toLowerCase());
 const message = (error: unknown) =>
   error instanceof Error ? error.message
@@ -70,12 +71,49 @@ function answerFor(record: BackendSurveyRecord, section: SurveySection, item: Su
 function cardsForSection(record: BackendSurveyRecord, sectionId: number): SurveyCardAnswers[] {
   const section = record.survey.sections.find((entry) => entry.id === sectionId);
   if (!section) throw new Error('The survey section could not be found.');
-  const answers = section.repeatPerFloor ? [] : [...section.items]
-    .sort((left, right) => left.sortOrder - right.sortOrder)
-    .filter((item) => item.answerType === 'TEXT' || item.answerType === 'YES_NO_NA' || item.answerType === 'PHOTO')
-    .map((item): SurveyAnswer => item.answerType === 'PHOTO'
-      ? { ...answerFor(record, section, item), photo: true }
-      : answerFor(record, section, item));
+  const supported = (item: SurveyItem) =>
+    item.answerType === 'TEXT' || item.answerType === 'YES_NO_NA' || item.answerType === 'PHOTO';
+  const ordered = (items: SurveyItem[]) => [...items].sort((left, right) => left.sortOrder - right.sortOrder);
+  const localAnswer = (answer: SurveyAnswer | undefined, item: SurveyItem, scope: { floorCode: string; unitId?: string }): SurveyAnswer => ({
+    ...(answer ?? { itemId: item.id, value: '', isFlagged: false, note: '' }),
+    itemId: item.id,
+    ...scope,
+    ...(item.answerType === 'PHOTO' ? { photo: true } : {}),
+  });
+  const answers: SurveyAnswer[] = section.repeatPerFloor
+    ? (() => {
+        const floors = orderFloors(floorsFor(record, section));
+        const floorItems = section.code === 'INTERNAL_NETWORK'
+          ? section.floorItems ?? NO_ITEMS
+          : section.floorItems ?? section.items;
+        const unitItems = section.code === 'INTERNAL_NETWORK'
+          ? section.unitItems ?? section.items
+          : section.unitItems ?? NO_ITEMS;
+        const configuredFloorCodes = new Set(floors.map((floor) => floor.code));
+        const floorAnswers = floorAnswersFor(record, section);
+        const floorScopedAnswers = floors.flatMap((floor) =>
+          ordered(floorItems).filter(supported).map((item) =>
+            localAnswer(floorAnswers[floor.code]?.[item.id], item, { floorCode: floor.code })));
+        const unitScopedAnswers = localUnitsFor(record, section)
+          .filter((unit) => configuredFloorCodes.has(unitFloor(unit)))
+          .flatMap((unit) => ordered(unitItems).filter(supported).map((item) =>
+            localAnswer(unit.answers[item.id], item, { floorCode: unitFloor(unit), unitId: unit.label })));
+        return [
+          {
+            itemId: FLOOR_CONFIGURATION_ANSWER_ITEM_ID,
+            value: JSON.stringify(floors),
+            isFlagged: false,
+            note: '',
+          },
+          ...floorScopedAnswers,
+          ...unitScopedAnswers,
+        ];
+      })()
+    : ordered(section.items)
+      .filter(supported)
+      .map((item): SurveyAnswer => item.answerType === 'PHOTO'
+        ? { ...answerFor(record, section, item), photo: true }
+        : answerFor(record, section, item));
   return [{ sectionId: section.id, answers }];
 }
 
@@ -333,15 +371,17 @@ function InternalQuestion(props: Readonly<{
 }
 
 function localUnitsFor(record: BackendSurveyRecord, section: SurveySection): LocalSurveyUnit[] {
-  const draft = record.localUnitDraft;
-  if (draft && draft.sessionId === record.survey.sessionId && draft.sectionId === section.id) return draft.units;
-  const archived = record.archivedUnitDrafts?.find((entry) =>
-    entry.sessionId === record.survey.sessionId && entry.sectionId === section.id);
-  if (archived) return archived.units;
-  return [];
+  return localDraftFor(record, section)?.units ?? [];
 }
 
 const unitFloor = (unit: LocalSurveyUnit) => unit.floorCode ?? DEFAULT_FLOORS[0].code;
+
+function localDraftFor(record: BackendSurveyRecord, section: SurveySection): LocalUnitDraft | undefined {
+  const draft = record.localUnitDraft;
+  if (draft?.sessionId === record.survey.sessionId && draft.sectionId === section.id) return draft;
+  return record.archivedUnitDrafts?.find((entry) =>
+    entry.sessionId === record.survey.sessionId && entry.sectionId === section.id);
+}
 
 function floorsFor(record: BackendSurveyRecord, section: SurveySection): FloorDef[] {
   const draft = record.localUnitDraft;
@@ -360,10 +400,7 @@ function floorsFor(record: BackendSurveyRecord, section: SurveySection): FloorDe
 }
 
 function floorAnswersFor(record: BackendSurveyRecord, section: SurveySection): Record<string, Record<number, SurveyAnswer>> {
-  const draft = record.localUnitDraft;
-  if (draft?.sessionId === record.survey.sessionId && draft.sectionId === section.id) return draft.floorAnswers ?? {};
-  return record.archivedUnitDrafts?.find((entry) =>
-    entry.sessionId === record.survey.sessionId && entry.sectionId === section.id)?.floorAnswers ?? {};
+  return localDraftFor(record, section)?.floorAnswers ?? {};
 }
 
 export function BackendRunbookPage() {
@@ -374,6 +411,7 @@ export function BackendRunbookPage() {
 }
 
 function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: string }>) {
+  const dispatch = useAppDispatch();
   const online = useOnlineStatus();
   const browserOnline = useBrowserOnlineStatus();
   // Loading the survey also calls survey-start, so the session is resumed or opened as part of the query.
@@ -403,6 +441,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const writes = useRef<Promise<void>>(Promise.resolve());
   const writeCount = useRef(0);
   const saving = useRef(false);
+  const syncedLocalDrafts = useRef(new Map<string, string>());
   const active = useRef(true);
 
   const setCurrent = useCallback((next: BackendSurveyRecord) => {
@@ -437,6 +476,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         if (active) setLegacyDrafts(oldDrafts.length > 0);
         if (query.data) {
           const next = await backendSurveyRepo.receive(userId!, jobRef, query.data);
+          dispatch(surveyorApi.util.invalidateTags(['SurveyorJobs', { type: 'SurveyorJob', id: jobRef }]));
           if (active) {
             setCurrent(next.record);
             if (next.discardedPending) setDiscardedPending(true);
@@ -458,7 +498,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     }
     void load();
     return () => { active = false; };
-  }, [jobRef, userId, query.data, query.isError, query.error, setCurrent]);
+  }, [dispatch, jobRef, userId, query.data, query.isError, query.error, setCurrent]);
 
   const edit = (sectionId: number, answer: SurveyAnswer) => {
     const current = recordRef.current;
@@ -537,7 +577,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
 
   const sync = useCallback(async (requestedSectionId?: number) => {
     if (saving.current || !userId || !recordRef.current || isReadOnly(recordRef.current.survey.status) ||
-        !isNetworkAvailable() || storageError) return;
+        !isNetworkAvailable() || storageError) return false;
     saving.current = true;
     setBusy(true);
     setSyncError('');
@@ -550,7 +590,11 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         const answers = section.items
           .map((item) => pendingAnswer(current!, section.id, item.id))
           .filter((answer): answer is SurveyAnswer => answer !== undefined);
-        if (!answers.length && (section.id !== requestedSectionId || section.repeatPerFloor)) continue;
+        const localDraft = section.repeatPerFloor ? localDraftFor(current, section) : undefined;
+        const localDraftSnapshot = localDraft ? JSON.stringify(localDraft) : undefined;
+        const draftNeedsSync = localDraftSnapshot !== undefined &&
+          syncedLocalDrafts.current.get(`${current.survey.sessionId}:${section.id}`) !== localDraftSnapshot;
+        if (!answers.length && section.id !== requestedSectionId && !draftNeedsSync) continue;
         const cards = cardsForSection(current, section.id);
         const response = await saveAnswers({
           jobId: current.survey.jobId,
@@ -559,6 +603,9 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
           sectionId: section.id,
           cards,
         }).unwrap();
+        if (localDraftSnapshot !== undefined) {
+          syncedLocalDrafts.current.set(`${current.survey.sessionId}:${section.id}`, localDraftSnapshot);
+        }
         for (const card of cards) {
           current = await backendSurveyRepo.acknowledge(userId, jobRef, response, card.sectionId, card.answers);
         }
@@ -566,7 +613,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
           const visible = recordRef.current;
           const pending = { ...current.pending };
           const sentAnswers = new Map(cards.flatMap((card) =>
-            card.answers.map((answer) => [answerKey(card.sectionId, answer.itemId), answer] as const)));
+            card.answers.filter((answer) => {
+              const section = current!.survey.sections.find((entry) => entry.id === card.sectionId);
+              return !answer.floorCode && !answer.unitId &&
+                (!section?.repeatPerFloor || section.items.some((item) => item.id === answer.itemId));
+            })
+              .map((answer) => [answerKey(card.sectionId, answer.itemId), answer] as const)));
           for (const [key, answer] of Object.entries(visible?.pending ?? {})) {
             const sent = sentAnswers.get(key);
             if (!sent || JSON.stringify(sent) !== JSON.stringify(answer)) pending[key] = answer;
@@ -582,8 +634,10 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       })) {
         throw new Error('Some local answers no longer match the server survey. They remain saved on this device.');
       }
+      return true;
     } catch (reason) {
       if (active.current) setSyncError(message(reason));
+      return false;
     } finally {
       saving.current = false;
       if (active.current) setBusy(false);
@@ -594,20 +648,16 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const submit = async () => {
     const current = recordRef.current;
     if (!current || !userId || submitting) return;
-    if (current.localUnitDraft) {
-      setSubmitError('Local unit and floor answers cannot be submitted until the server supports them.');
-      return;
-    }
     setPreparingSubmit(true);
     setSubmitError('');
     try {
       await writes.current;
-      await sync();
-      const latest = await backendSurveyRepo.get(userId, jobRef);
-      if (latest?.localUnitDraft || recordRef.current?.localUnitDraft) {
-        setSubmitError('Local unit and floor answers cannot be submitted until the server supports them.');
+      const synced = await sync();
+      if (!synced) {
+        setSubmitError('Some answers have not synced yet. Resolve the sync problem and try again.');
         return;
       }
+      const latest = await backendSurveyRepo.get(userId, jobRef);
       if (latest && Object.keys(latest.pending).length) {
         setSubmitError('Some answers have not synced yet. Resolve the sync problem and try again.');
         return;
@@ -627,9 +677,16 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   };
 
   useEffect(() => {
-    if (!record || isReadOnly(record.survey.status) || !online || busy || syncError || storageError || !Object.keys(record.pending).length) return;
-    const timer = window.setTimeout(() => void sync(), 1000);
-    return () => window.clearTimeout(timer);
+    if (!record || isReadOnly(record.survey.status) || !online || busy || syncError || storageError) return;
+    const localDraftNeedsSync = record.survey.sections.some((section) => {
+      if (!section.repeatPerFloor) return false;
+      const draft = localDraftFor(record, section);
+      return !!draft && syncedLocalDrafts.current.get(`${record.survey.sessionId}:${section.id}`) !== JSON.stringify(draft);
+    });
+    if (!Object.keys(record.pending).length && !localDraftNeedsSync) return;
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) void sync(); });
+    return () => { cancelled = true; };
   }, [record, online, busy, sync, syncError, storageError]);
 
   useEffect(() => {
@@ -678,7 +735,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     <RunbookShell
       jobRef={jobRef}
       onContinue={() => void submit()}
-      continueDisabled={readOnly || submitting || preparingSubmit || busy || writing || !online || !!storageError || !!record.localUnitDraft}
+      continueDisabled={readOnly || submitting || preparingSubmit || busy || writing || !online || !!storageError}
     >
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
       {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
@@ -686,14 +743,16 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         <div>
           <h2 className={styles.jobTitle}>{siteName}</h2>
           <p className={styles.jobSubtitle} role="status">
-            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : record.localUnitDraft ? 'Unit and floor answers saved on this device only' : 'Answers synced'}
+            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : record.localUnitDraft ? 'Unit and floor answers saved locally' : 'Answers synced'}
           </p>
         </div>
       </div>
       {legacyDrafts && <Callout tone="warning">Earlier runbook drafts remain on this device but have not been transferred to the new survey.</Callout>}
       {discardedPending && <Callout tone="warning">Unsynced answers from an earlier survey session were discarded.</Callout>}
       {readOnly && <Callout tone="warning">This survey is read-only because its status is {record.survey.status}. Floor configuration can still be edited on this device, but cannot be submitted.{pendingCount > 0 ? ' Pending local answers remain on this device and cannot be synced.' : ''}</Callout>}
-      {record.localUnitDraft && <Callout tone="warning">Unit drafts are saved on this device only, along with floor answers; neither can be submitted until the server supports them.{record.localUnitDraft.sessionId !== record.survey.sessionId ? ' These drafts belong to an earlier survey session and have been retained.' : ''}</Callout>}
+      {record.localUnitDraft && <Callout tone="warning">{record.localUnitDraft.sessionId === record.survey.sessionId
+        ? 'Unit and floor answers are saved locally and included when syncing this section. Photos for those answers remain on this device.'
+        : 'Unit and floor drafts from an earlier survey session remain on this device and are not sent with this survey.'}</Callout>}
       {!!record.archivedUnitDrafts?.length && <Callout tone="warning">Floor and unit drafts from earlier survey sessions remain on this device.</Callout>}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
       {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>}

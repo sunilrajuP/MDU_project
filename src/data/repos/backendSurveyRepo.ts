@@ -78,6 +78,9 @@ export const backendSurveyRepo = {
         throw new Error('The survey session changed while saving. Local answers have been retained.');
       }
       for (const answer of sent) {
+        const section = survey.sections.find((entry) => entry.id === sectionId);
+        if (answer.floorCode || answer.unitId ||
+            (section?.repeatPerFloor && !section.items.some((item) => item.id === answer.itemId))) continue;
         const key = answerId(sectionId, answer.itemId);
         if (JSON.stringify(record.pending[key]) === JSON.stringify(answer)) delete record.pending[key];
       }

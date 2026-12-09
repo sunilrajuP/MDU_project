@@ -61,10 +61,17 @@ function acceptCards(data: BackendSurvey, cards: SurveyCardAnswers[]) {
   for (const card of cards) {
     const section = data.sections.find((entry) => entry.id === card.sectionId)!;
     for (const answer of card.answers) {
-      const item = section.items.find((entry) => entry.id === answer.itemId)!;
-      Object.assign(item, {
-        responseValue: answer.value || null, isFlagged: answer.isFlagged, note: answer.note, isAnswered: !!answer.value,
-      });
+      section.savedAnswers = [
+        ...(section.savedAnswers ?? []).filter((saved) =>
+          saved.itemId !== answer.itemId || saved.floorCode !== answer.floorCode || saved.unitId !== answer.unitId),
+        answer,
+      ];
+      const item = section.items.find((entry) => entry.id === answer.itemId);
+      if (item && !answer.floorCode && !answer.unitId) {
+        Object.assign(item, {
+          responseValue: answer.value || null, isFlagged: answer.isFlagged, note: answer.note, isAnswered: !!answer.value,
+        });
+      }
     }
   }
 }
@@ -120,6 +127,59 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
+  it.each([
+    { status: 'NotStarted', cachedUserId: '7', cachedJobId: 6, expected: 'in_progress' },
+    { status: 'Returned', cachedUserId: '7', cachedJobId: 6, expected: 'returned' },
+    { status: 'Submitted', cachedUserId: '7', cachedJobId: 6, expected: 'submitted' },
+    { status: 'NotStarted', cachedUserId: '8', cachedJobId: 6, expected: 'not_started' },
+    { status: 'NotStarted', cachedUserId: '7', cachedJobId: 99, expected: 'not_started' },
+  ])('reconciles $status with saved survey state for user $cachedUserId and job $cachedJobId after reload', async ({
+    status, cachedUserId, cachedJobId, expected,
+  }) => {
+    await backendSurveyRepo.receive(cachedUserId, job.jobRef!, { ...survey(), jobId: cachedJobId });
+    const row = { id: 6, jobRef: job.jobRef, siteName: job.siteName, siteAddress: job.address, status, scheduledDate: null };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/jobs') return Response.json([row]);
+      if (url === '/api/job/6') return Response.json(row);
+      throw new Error(`Unexpected request: ${url}`);
+    }));
+
+    const fresh = makeStore();
+    const list = await fresh.dispatch(surveyorApi.endpoints.getSurveyorJobs.initiate()).unwrap();
+    const detail = await fresh.dispatch(surveyorApi.endpoints.getSurveyorJob.initiate(job.jobRef!)).unwrap();
+    expect(list.jobs[0].status).toBe(expected);
+    expect(detail.status).toBe(expected);
+    expect(detail.surveyStarted).toBe(expected !== 'not_started');
+    render(<MemoryRouter><SurveyorJobCard job={list.jobs[0]} /></MemoryRouter>);
+    if (expected === 'in_progress') {
+      expect(screen.getByText('In Progress')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Continue Survey for Test Site' })).toBeTruthy();
+    }
+    fresh.dispatch(baseApi.util.resetApiState());
+    fresh.dispatch(surveyorApi.util.resetApiState());
+  });
+
+  it('refreshes an already-cached job list and overview after opening a survey', async () => {
+    const row = { id: 6, jobRef: job.jobRef, siteName: job.siteName, siteAddress: job.address, status: 'NotStarted', scheduledDate: null };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/jobs') return Response.json([row]);
+      if (url === '/api/job/6') return Response.json(row);
+      return Response.json(survey());
+    }));
+    const store = makeStore();
+    await store.dispatch(surveyorApi.endpoints.getSurveyorJobs.initiate()).unwrap();
+    await store.dispatch(surveyorApi.endpoints.getSurveyorJob.initiate(job.jobRef!)).unwrap();
+    expect(surveyorApi.endpoints.getSurveyorJobs.select()(store.getState()).data?.jobs[0].status).toBe('not_started');
+
+    renderPage(store);
+    await waitFor(() => {
+      expect(surveyorApi.endpoints.getSurveyorJobs.select()(store.getState()).data?.jobs[0].status).toBe('in_progress');
+      expect(surveyorApi.endpoints.getSurveyorJob.select(job.jobRef!)(store.getState()).data?.surveyStarted).toBe(true);
+    });
+    store.dispatch(baseApi.util.resetApiState());
+    store.dispatch(surveyorApi.util.resetApiState());
+  });
+
   it('shows Required for the BFD business P2P field without labeling other optional fields', async () => {
     const data = survey();
     data.sections.push({
@@ -758,6 +818,61 @@ describe('backend survey runbook', () => {
 
   });
 
+  it('sends configured floors as a special answer when saving a repeat-floor section', async () => {
+    const data = survey();
+    data.sections[1].floorItems = [{
+      id: 42, sectionId: 4, code: 'FLOOR_CHECK', prompt: 'Per-floor check', answerType: 'TEXT',
+      isRequired: true, minPhotos: 0, flagOn: null, sortOrder: 2, responseValue: null,
+      isAnswered: false, isFlagged: false, note: null,
+    }, {
+      id: 50, sectionId: 4, code: 'FLOOR_PHOTO', prompt: 'Floor photo', answerType: 'PHOTO',
+      isRequired: true, minPhotos: 1, flagOn: null, sortOrder: 3, responseValue: null,
+      isAnswered: false, isFlagged: false, note: null,
+    }];
+    data.sections.push({
+      id: 9, code: 'SIGN_OFF', title: 'Sign off', sortOrder: 3, repeatPerFloor: false, isCompleted: false, items: [],
+    });
+    const requests: { url: string; body: SurveyCardAnswers[] }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith('/answers')) {
+        requests.push({ url, body: JSON.parse(String(init.body)) as SurveyCardAnswers[] });
+      }
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-01' }))
+      .getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Unit' }));
+    fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-02' }))
+      .getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Second unit answer' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Per-floor check/ }), { target: { value: 'Floor answer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(requests).toHaveLength(1));
+    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
+    expect(requests[0].body[0].answers[0]).toEqual({
+      itemId: 4,
+      value: JSON.stringify([{ code: 'B1', name: 'Basement 1', kind: 'basement' }]),
+      isFlagged: false,
+      note: '',
+    });
+    expect(requests[0].body[0].answers[1]).toEqual({
+      itemId: 42, value: 'Floor answer', floorCode: 'B1', unitId: null, isFlagged: false, note: '',
+    });
+    expect(requests[0].body[0].answers[2]).toEqual({
+      itemId: 50, value: null, floorCode: 'B1', unitId: null, isFlagged: false, note: '',
+    });
+    expect(requests[0].body[0].answers[3]).toMatchObject({
+      itemId: 41, value: 'Unit answer', floorCode: 'B1', unitId: 'B1-01', isFlagged: false, note: '',
+    });
+    expect(requests[0].body[0].answers[4]).toMatchObject({
+      itemId: 41, value: 'Second unit answer', floorCode: 'B1', unitId: 'B1-02', isFlagged: false, note: '',
+    });
+  });
+
   it('keeps independently answered units on this device across an offline reload', async () => {
     const data = survey();
     data.sections[1].items.push({
@@ -804,7 +919,7 @@ describe('backend survey runbook', () => {
     expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
     expect(within(screen.getByRole('region', { name: 'Unit B1-02' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Second answer');
     expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
-    expect(screen.getByText(/Unit drafts are saved on this device only/)).toBeTruthy();
+    expect(screen.getByText(/Unit and floor answers are saved locally/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
   });
 
@@ -1012,6 +1127,63 @@ describe('backend survey runbook', () => {
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('false');
   });
 
+  it('immediately syncs each field edit after saving it locally, including edits during a request', async () => {
+    const data = survey();
+    let releaseSave!: () => void;
+    const firstSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const requests: SurveyCardAnswers[][] = [];
+    let locallySaved = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push(cards);
+        if (requests.length === 1) {
+          locallySaved = (await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value === 'true';
+          await firstSave;
+        }
+        acceptCards(data, cards);
+      }
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    const choices = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
+    fireEvent.click(within(choices).getByRole('radio', { name: 'Yes' }));
+    await waitFor(() => expect(requests).toHaveLength(1), { timeout: 800 });
+    expect(locallySaved).toBe(true);
+
+    fireEvent.click(within(choices).getByRole('radio', { name: 'No' }));
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value).toBe('false'));
+    releaseSave();
+    await waitFor(() => expect(requests).toHaveLength(2), { timeout: 800 });
+    expect(requests[1][0].answers.find((answer) => answer.itemId === 11)?.value).toBe('false');
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']).toBeUndefined());
+  });
+
+  it('immediately syncs unit field edits without pressing Save', async () => {
+    const data = survey();
+    const requests: SurveyCardAnswers[][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push(cards);
+        acceptCards(data, cards);
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    await waitFor(() => expect(requests).toHaveLength(1), { timeout: 800 });
+    await waitFor(() => expect(screen.queryByText('Syncing answers')).toBeNull());
+    fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    await waitFor(() => expect(requests).toHaveLength(2), { timeout: 800 });
+    expect(requests[1][0].answers).toContainEqual(expect.objectContaining({
+      itemId: 41, value: 'Unit answer', floorCode: 'B1', unitId: 'B1-01',
+    }));
+  });
+
   it('keeps fields editable during a slow sync and preserves edits made before it finishes', async () => {
     const data = survey();
     let releaseSave!: () => void;
@@ -1050,12 +1222,14 @@ describe('backend survey runbook', () => {
     expect(screen.queryByText(/Some local answers no longer match/)).toBeNull();
   });
 
-  it('does not send an empty section save for device-local unit drafts', async () => {
+  it('sends configured floors with device-local unit answers', async () => {
     const data = survey();
     data.sections.push({ id: 9, code: 'SIGN_OFF', title: 'Sign off', sortOrder: 3, repeatPerFloor: false, isCompleted: false, items: [] });
-    const requests: string[] = [];
-    const fetchMock = vi.fn(async (url: string) => {
-      requests.push(url);
+    const requests: { url: string; body: SurveyCardAnswers[] }[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith('/answers')) {
+        requests.push({ url, body: JSON.parse(String(init.body)) as SurveyCardAnswers[] });
+      }
       return Response.json(data);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -1068,7 +1242,129 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('Local answer'));
     await waitFor(() => expect(screen.getByRole('button', { name: /Sign off/, expanded: true })).toBeTruthy());
-    expect(requests.some((url) => url.endsWith('/answers'))).toBe(false);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
+    expect(requests[0].body[0].answers).toEqual([
+      {
+        itemId: 4,
+        value: JSON.stringify([{ code: 'B1', name: 'Basement 1', kind: 'basement' }]),
+        isFlagged: false,
+        note: '',
+      },
+      expect.objectContaining({
+        itemId: 41, value: 'Local answer', floorCode: 'B1', isFlagged: false, note: '',
+      }),
+    ]);
+    expect(requests[0].body[0].answers[1].unitId).toBe('B1-01');
+  });
+
+  it('syncs scoped answers before submitting the survey', async () => {
+    const data = survey();
+    const requests: { url: string; body: SurveyCardAnswers[] }[] = [];
+    let submitted = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith('/answers')) {
+        const body = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push({ url, body });
+        acceptCards(data, body);
+      }
+      if (url.endsWith('/submit')) submitted = true;
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => expect(submitted).toBe(true));
+    expect(requests).toHaveLength(1);
+    expect(requests[0].body[0].answers).toEqual([
+      expect.objectContaining({ itemId: 4, value: JSON.stringify([{ code: 'B1', name: 'Basement 1', kind: 'basement' }]) }),
+      expect.objectContaining({ itemId: 41, value: 'Unit answer', floorCode: 'B1', unitId: 'B1-01' }),
+    ]);
+  });
+
+  it('accepts a server echo of floor photo answers with null unit IDs', async () => {
+    const data = survey();
+    data.sections[1].floorItems = [{
+      id: 50, sectionId: 4, code: 'FLOOR_PHOTO', prompt: 'Floor photo', answerType: 'PHOTO',
+      isRequired: true, minPhotos: 1, flagOn: null, sortOrder: 1, responseValue: null,
+      isAnswered: false, isFlagged: false, note: null,
+    }];
+    let submitted = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith('/answers')) {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        return Response.json({
+          ...data,
+          sections: data.sections.map((section) => section.id === 4
+            ? { ...section, savedAnswers: cards[0].answers }
+            : section),
+        });
+      }
+      if (url.endsWith('/submit')) submitted = true;
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await waitFor(() => expect(submitted).toBe(true));
+    expect(screen.queryByText(/could not sync/)).toBeNull();
+  });
+
+  it('syncs locally saved floor and unit answers after reconnecting', async () => {
+    const data = survey();
+    const requests: SurveyCardAnswers[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT' && url.endsWith('/answers')) {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push(...cards);
+        acceptCards(data, cards);
+      }
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    configureFloor('B1');
+    fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('Unit answer'));
+    expect(requests).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
+    await waitFor(() => expect(requests).toHaveLength(1), { timeout: 5000 });
+    expect(requests[0].answers).toEqual([
+      expect.objectContaining({ itemId: 4, value: JSON.stringify([{ code: 'B1', name: 'Basement 1', kind: 'basement' }]) }),
+      expect.objectContaining({ itemId: 41, value: 'Unit answer', floorCode: 'B1', unitId: 'B1-01' }),
+    ]);
+  });
+
+  it('does not submit when the server does not confirm scoped answers', async () => {
+    const data = survey();
+    let submitted = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+      if (url.endsWith('/submit')) submitted = true;
+      return Response.json(data);
+    }));
+
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    configureFloor('B1');
+    fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByText(/The server did not confirm the saved answers/)).toBeTruthy();
+    expect(submitted).toBe(false);
   });
 
   it('does not sync local answers after the server marks the survey submitted', async () => {
