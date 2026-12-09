@@ -4,6 +4,8 @@ export interface SurveyAnswer {
   isFlagged: boolean;
   note: string;
   floorId?: string;
+  floorCode?: string;
+  unitId?: string;
   /** Photo item: sent as value = null (photos upload separately through the media API). Never stored. */
   photo?: boolean;
 }
@@ -54,6 +56,7 @@ export interface SurveySection {
   items: SurveyItem[];
   unitItems?: SurveyItem[];
   floorItems?: SurveyItem[];
+  savedAnswers?: SurveyAnswer[];
 }
 
 export interface BackendSurvey {
@@ -78,6 +81,27 @@ export function parseBackendSurvey(value: unknown): BackendSurvey | undefined {
   if (value !== null && typeof value === 'object' && 'sessionId' in value &&
       typeof value.sessionId === 'number' && Number.isSafeInteger(value.sessionId) && value.sessionId >= 0) {
     normalized = { ...value, sessionId: String(value.sessionId) };
+  }
+  if (normalized !== null && typeof normalized === 'object' &&
+      'sections' in normalized && Array.isArray(normalized.sections)) {
+    normalized = {
+      ...normalized,
+      sections: normalized.sections.map((section: unknown) => {
+        if (!section || typeof section !== 'object' || !('savedAnswers' in section) ||
+            !Array.isArray(section.savedAnswers)) return section;
+        return {
+          ...section,
+          savedAnswers: section.savedAnswers.map((answer: unknown) => {
+            if (!answer || typeof answer !== 'object') return answer;
+            return {
+              ...answer,
+              ...('unitId' in answer && answer.unitId === null ? { unitId: undefined } : {}),
+              ...('value' in answer && answer.value === null ? { value: '' } : {}),
+            };
+          }),
+        };
+      }),
+    };
   }
   return isBackendSurvey(normalized) ? normalized : undefined;
 }
@@ -105,9 +129,18 @@ export function isBackendSurvey(value: unknown): value is BackendSurvey {
         typeof i.isAnswered === 'boolean' && typeof i.isFlagged === 'boolean' &&
         (i.note === null || typeof i.note === 'string');
     };
+    const isSavedAnswer = (answer: unknown) => {
+      if (!answer || typeof answer !== 'object') return false;
+      const a = answer as Record<string, unknown>;
+      return Number.isInteger(a.itemId) && typeof a.value === 'string' &&
+        typeof a.isFlagged === 'boolean' && typeof a.note === 'string' &&
+        (a.floorCode === undefined || typeof a.floorCode === 'string') &&
+        (a.unitId === undefined || (typeof a.unitId === 'string' && typeof a.floorCode === 'string'));
+    };
     return s.items.every(isItem) &&
       (s.unitItems === undefined || (Array.isArray(s.unitItems) && s.unitItems.every(isItem))) &&
-      (s.floorItems === undefined || (Array.isArray(s.floorItems) && s.floorItems.every(isItem)));
+      (s.floorItems === undefined || (Array.isArray(s.floorItems) && s.floorItems.every(isItem))) &&
+      (s.savedAnswers === undefined || (Array.isArray(s.savedAnswers) && s.savedAnswers.every(isSavedAnswer)));
   });
 }
 import type { FloorDef } from '@/features/survey/runbook/model/types';

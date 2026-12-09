@@ -6,6 +6,12 @@ When online, Start and Continue call `POST /api/jobs/{jobId}/survey-start` with 
 JSON body, then load `GET /api/jobs/{jobId}/survey`. The survey response may identify its
 session with either a numeric ID or a string ID; the client normalizes it to a string.
 
+My Jobs and Job Overview reconcile a `NotStarted` job with an active `InProgress` survey session
+saved on this device for the signed-in user and matching numeric job ID. Such jobs show In Progress
+and Continue Survey, including after reload. Saving the loaded runbook refreshes both job views.
+Returned and submitted job statuses take precedence. The job endpoints must still return the
+current lifecycle status so surveys started on another device are also shown correctly.
+
 The active runbook sends `PUT /api/jobs/{jobId}/survey-sessions/{sessionId}/sections/{sectionId}/answers`
 with a JSON array containing only the section identified in the path, for example:
 
@@ -24,20 +30,45 @@ with a JSON array containing only the section identified in the path, for exampl
 
 The array includes every supported text or Yes/No/N/A question in that section, including unanswered
 questions sent with an empty `value`. Photo items are sent with a null value and their optional
-note; photo files use the media API. Repeat-per-floor answers are not yet supported by this
-runbook. The same format is used for autosave and retry. The backend must accept the array,
-save the included answers, and return the full survey with the sent values confirmed (an empty
-value may be returned as `null`). Failed or unconfirmed answers remain on the device for retry.
+note; photo files use the media API. Repeat-per-floor sections include configured floors as reserved
+answer `itemId: 4`, with `value` set to the JSON-serialized `FloorDef[]`. Repeat-per-floor question
+answers are also included: each floor answer carries its `floorCode` and `unitId: null`, and each unit
+answer carries both `floorCode` and its unit label as `unitId` (for example `B1-01`). Every supported question is included for
+each configured floor and unit, with unanswered values sent as empty strings. The same format is used
+for autosave, retry, and submit preflight.
+Field edits are saved locally first and synced as soon as possible while online. Edits made during
+an in-flight request are sent in the next request; offline edits remain on the device until reconnect.
+
+For example, the Internal Network section may contain:
+
+```json
+[
+  {
+    "sectionId": 4,
+    "answers": [
+      { "itemId": 4, "value": "[{\"code\":\"B1\",\"name\":\"Basement 1\",\"kind\":\"basement\"}]", "isFlagged": false, "note": "" },
+      { "itemId": 42, "value": "Floor check", "floorCode": "B1", "unitId": null, "isFlagged": false, "note": "" },
+      { "itemId": 41, "value": "Unit check", "floorCode": "B1", "unitId": "B1-01", "isFlagged": false, "note": "" }
+    ]
+  }
+]
+```
+
+The backend must accept these scope keys, save the included answers, and return each saved answer
+with matching `itemId`, `floorCode`, and `unitId` (where applicable) in `sections[].savedAnswers`
+or `GET .../responses`. The reserved floor-configuration answer must also be echoed. The client
+confirms every sent value before clearing pending answers or allowing submit. Failed or unconfirmed
+answers remain on the device for retry. Photos attached to local units or floor questions remain
+device-local and are not uploaded against an unrelated server item.
 
 The Internal Network questionnaire section separates `questions`, `unitQuestions`, and `floorQuestions`.
 `unitQuestions` is the same question set for every floor, but answers are independent for each unit;
 `floorQuestions` is answered once per configured floor. In the runbook, unit questions appear before
 `+ Add Unit`, followed by the selected floor's questions. Floor tabs show answered floor questions
 over the total, including floor photo questions with a saved photo; unit questions are not included.
-Floor configuration, unit answers, and floor
-answers are currently saved only on the device. Photos attached to local units or floor questions are
-also device-local and are not uploaded against an unrelated server item. Removed floors retain their
-units and evidence for restoration by floor code.
+Floor configuration is sent as answer `itemId: 4`; unit and floor-question answers are sent with
+their scope keys as described above. Removed floors retain their units and evidence for restoration
+by floor code.
 New surveys have no configured floors until the surveyor adds them. Drafts from previous sessions
 remain archived on the device when floors are configured in a new session.
 The floor dialog uses counters for one optional ground floor (`GF`), basements (`B1`, `B2`, ...)
@@ -45,10 +76,11 @@ and levels (`L1`, `L2`, ...). A new configuration starts with one ground floor; 
 displayed in ground, basement, level order. Existing floors with other codes are retained.
 Floor configuration remains editable on the device even when the survey is submitted or approved;
 those local changes do not modify the submitted survey.
-These drafts are not included in the answer request or submission, and submission is disabled while
-they exist. Server support must create and list stable floor and unit IDs and labels and save and return
-answers keyed by unit and question, including idempotent offline replay, before these drafts can
-be synced or submitted. The unit endpoints later in this document are proposals, not an active contract.
+Current-session local unit and per-floor answer drafts are included in their section's answer request
+and must be confirmed before submission. The client retains its local copy for offline recovery.
+Drafts archived from earlier sessions are not sent with the active session. Photo files for local
+unit or floor questions remain device-local. The unit endpoints later in this document are proposals,
+not part of this active answer contract.
 
 If the server returns a different survey session, the current survey is loaded and unsynced
 answers from the previous session are discarded. Answers from the same session remain pending.
