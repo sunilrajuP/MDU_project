@@ -36,7 +36,7 @@ import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import type { Job } from '@/types/domain';
-import { normalizeChoice, parseBackendSurvey, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
+import { normalizeChoice, parseBackendSurvey, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
 
 // Backend site-information DTO (GET/PUT /api/jobs/{jobId}/site-information).
 interface SiteInformationDto {
@@ -137,6 +137,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
           prompt: question.prompt,
           answerType: question.answerType,
           isRequired: question.isRequired,
+          options: parseItemOptions(question.options),
           minPhotos: question.minPhotos ?? 0,
           flagOn: question.flagOn ?? null,
           sortOrder: question.sortOrder,

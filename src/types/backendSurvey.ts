@@ -30,6 +30,44 @@ export interface LocalUnitDraft {
   floorAnswers?: Record<string, Record<number, SurveyAnswer>>;
 }
 
+/** A sub-field of a question (e.g. Residential / Commercial counts). The answer is stored as a JSON object of key -> value. */
+export interface SurveyItemOption {
+  key: string;
+  type: string;
+  label: string;
+  required: boolean;
+}
+
+/** Parses the API's `options` into sub-fields; anything that is not a non-empty list of {key,label} means a plain question. */
+export function parseItemOptions(value: unknown): SurveyItemOption[] | null {
+  if (!Array.isArray(value)) return null;
+  const options = value.filter((entry): entry is Record<string, unknown> =>
+    !!entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).key === 'string').map((entry) => ({
+    key: entry.key as string,
+    type: typeof entry.type === 'string' ? entry.type : 'TEXT',
+    label: typeof entry.label === 'string' ? entry.label : (entry.key as string),
+    required: entry.required !== false,
+  }));
+  return options.length ? options : null;
+}
+
+export function optionValues(value: string): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).map(([key, entry]) => [key, entry == null ? '' : String(entry)]));
+  } catch {
+    return {};
+  }
+}
+
+/** Whether `value` answers the item: every required sub-field filled when the item has options, otherwise non-blank. */
+export function isItemValueComplete(item: Pick<SurveyItem, 'options'>, value: string): boolean {
+  if (!item.options?.length) return value.trim() !== '';
+  const values = optionValues(value);
+  return item.options.every((option) => !option.required || (values[option.key] ?? '').trim() !== '');
+}
+
 export interface SurveyItem {
   id: number;
   sectionId: number;
@@ -37,6 +75,8 @@ export interface SurveyItem {
   prompt: string;
   answerType: string;
   isRequired: boolean;
+  /** Sub-fields for questions answered with several values (see parseItemOptions). */
+  options?: SurveyItemOption[] | null;
   minPhotos: number;
   flagOn: string | null;
   sortOrder: number;
