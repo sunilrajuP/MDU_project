@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useJobRef } from '@/app/useJobRef';
 import { Check } from 'lucide-react';
@@ -11,6 +11,7 @@ import { useGetSiteInfoQuery, useGetSurveyorJobQuery } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { formatClock, formatCoordinates, formatShortDateUpper } from '../format';
 import { DISPLAY_STATUS } from '../jobs/jobPresentation';
+import { hasSavedSiteInfo } from '../siteinfo/siteInfoForm';
 import { SiteMap, type Basemap } from './SiteMap';
 import { useGpsFix } from './useGpsFix';
 import styles from './JobOverviewPage.module.scss';
@@ -21,7 +22,16 @@ export function JobOverviewPage() {
   const { data: job, isLoading, isError } = useGetSurveyorJobQuery(jobRef);
   const { data: siteInfoData } = useGetSiteInfoQuery(jobRef);
   const [basemap, setBasemap] = useState<Basemap>('terrain');
+  const [startHovered, setStartHovered] = useState(false);
+  const [startFocused, setStartFocused] = useState(false);
   const gps = useGpsFix();
+  const siteInfoConfirmation = useMemo(() => {
+    try {
+      return { saved: hasSavedSiteInfo(jobRef), error: false };
+    } catch {
+      return { saved: false, error: true };
+    }
+  }, [jobRef]);
 
   if (isLoading) return <p role="status">Loading job…</p>;
   if (isError || !job) {
@@ -35,8 +45,10 @@ export function JobOverviewPage() {
   const point = gps.fix ?? job.location;
   const contact = siteInfoData?.siteInfo.stakeholder;
   const actionLabel = job.status === 'returned' ? 'Rework' : job.surveyStarted ? 'Continue Survey' : 'Start Survey';
+  const startBlocked = actionLabel === 'Start Survey' && !siteInfoConfirmation.saved;
 
   function handleStart() {
+    if (startBlocked) return;
     navigate(PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE, { state: { jobRef, startSurvey: true } });
   }
 
@@ -74,16 +86,12 @@ export function JobOverviewPage() {
             location={job.location.latitude || job.location.longitude ? job.location : undefined}
           />
           <div className={styles.legend}>
-            <span className={styles.legendItem}>
-              <span className={styles.legendDot} aria-hidden="true" /> MDU location
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className={styles.legendItem}>
-              <span className={styles.legendDot} aria-hidden="true" /> Current GPS
-            </span>
-          </div>
+  <span className={styles.legendItem}>
+    <span className={styles.legendDot} aria-hidden="true" /> Current GPS
+  </span>
+</div>
           <p className={styles.coordinates}>
-            {formatCoordinates(point.latitude, point.longitude)} · accuracy ±{point.accuracyM} m
+            {gps.fix ? 'GPS coordinates' : 'Site coordinates'}: {formatCoordinates(point.latitude, point.longitude)}
           </p>
           {gps.error && (
             <p className={styles.error} role="alert">
@@ -123,9 +131,32 @@ export function JobOverviewPage() {
       </div>
 
       <div className={styles.actionBar}>
-        <Button type="button" className={styles.wide} onClick={handleStart}>
-          {actionLabel}
-        </Button>
+        {startBlocked && siteInfoConfirmation.error && (
+          <Callout tone="danger">
+            Could not read the Contacts &amp; Access confirmation. Check browser storage and reload.
+          </Callout>
+        )}
+        <div
+          className={styles.startAction}
+          role={startBlocked ? 'group' : undefined}
+          aria-label={startBlocked ? 'Start Survey unavailable' : undefined}
+          aria-describedby={startBlocked && (startHovered || startFocused) ? 'start-survey-hint' : undefined}
+          tabIndex={startBlocked ? 0 : undefined}
+          onMouseEnter={() => setStartHovered(true)}
+          onMouseLeave={() => setStartHovered(false)}
+          onFocus={() => setStartFocused(true)}
+          onBlur={() => setStartFocused(false)}
+          onClick={(event) => { if (startBlocked) event.currentTarget.focus(); }}
+        >
+          {startBlocked && (startHovered || startFocused) && (
+            <span id="start-survey-hint" className={styles.startHint} role="tooltip">
+              Save Contacts &amp; Access before starting the survey.
+            </span>
+          )}
+          <Button type="button" className={styles.wide} onClick={handleStart} disabled={startBlocked}>
+            {actionLabel}
+          </Button>
+        </div>
       </div>
     </div>
   );

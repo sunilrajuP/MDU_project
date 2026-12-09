@@ -1,5 +1,15 @@
 import type { SiteInfo } from '@/types/surveyor';
 
+const savedSiteInfoKey = (jobRef: string) => `mdu:site-info-saved:${jobRef}`;
+
+export function hasSavedSiteInfo(jobRef: string): boolean {
+  return localStorage.getItem(savedSiteInfoKey(jobRef)) === 'true';
+}
+
+export function markSiteInfoSaved(jobRef: string): void {
+  localStorage.setItem(savedSiteInfoKey(jobRef), 'true');
+}
+
 /** Flat, string-only form state (the API shape nests fields and tracks `fromManager`). */
 export interface SiteInfoValues {
   role: string;

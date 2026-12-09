@@ -14,7 +14,7 @@ import {
 import { PATHS } from '@/app/paths';
 import type { GetSiteInfoResponse, SurveyorJobDetail } from '@/types/surveyor';
 import { formatShortDate } from '../format';
-import { toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
+import { markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
 import styles from './SiteInfoPage.module.scss';
 
 interface SiteInfoFormProps {
@@ -29,6 +29,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
   const [values, setValues] = useState<SiteInfoValues>(() => toValues(data.siteInfo));
   const [errors, setErrors] = useState<SiteInfoErrors>({});
   const [failed, setFailed] = useState(false);
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const busy = saving;
 
   const original = data.siteInfo;
@@ -45,6 +46,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     setFailed(false);
+    setConfirmationFailed(false);
     try {
       await saveSiteInfo({
         jobRef,
@@ -54,6 +56,12 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
       }).unwrap();
     } catch {
       setFailed(true);
+      return;
+    }
+    try {
+      markSiteInfoSaved(jobRef);
+    } catch {
+      setConfirmationFailed(true);
       return;
     }
     navigate(PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE, { state: { jobRef } });
@@ -164,6 +172,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
       </Card>
 
       {failed &&<Callout tone="danger">Your changes could not be saved. Please try again.</Callout>}
+      {confirmationFailed && <Callout tone="danger">Your details were saved, but this device could not record the confirmation. Check browser storage and try saving again.</Callout>}
 
       <div className={styles.actionBar}>
         <Button type="submit" className={styles.wide} disabled={busy}>

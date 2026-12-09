@@ -127,6 +127,30 @@
   width: 100%;
 }
 
+.startAction {
+  @include focus-visible-ring;
+  position: relative;
+
+  button:disabled {
+    pointer-events: none;
+  }
+}
+
+.startHint {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: $z-index-dropdown;
+  max-width: 100%;
+  padding: $space-2;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-xs;
+  background: $color-surface-muted;
+  box-shadow: $shadow-md;
+  color: $color-text-primary;
+  font-size: $font-size-sm;
+}
+
 // Anchored "Start Survey" action: pinned above the mobile bottom nav, above the fold on larger screens.
 .actionBar {
   position: sticky;
