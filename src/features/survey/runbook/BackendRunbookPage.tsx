@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { useJobRef } from '@/app/useJobRef';
@@ -17,13 +17,14 @@ import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BackendSurveyRecord } from '@/data/db/schema';
 import { selectAuth } from '@/features/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { normalizeChoice, type LocalSurveyUnit, type LocalUnitDraft, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
+import { isItemValueComplete, normalizeChoice, optionValues, type LocalSurveyUnit, type LocalUnitDraft, type SurveyAnswer, type SurveyCardAnswers, type SurveyItem, type SurveySection } from '@/types/backendSurvey';
 import type { MediaAttachment, MediaContext, SectionKey } from '@/types/surveyor';
 import { EvidenceCapture } from '../capture/EvidenceCapture';
 import { useBrowserOnlineStatus, useOnlineStatus } from '../useOnlineStatus';
 import { RunbookShell } from './shell/RunbookShell';
 import { SectionAccordion } from './shell/SectionAccordion';
 import { SurveyGuideCard } from './shell/SurveyGuideCard';
+import { PreflightChecklist, type ChecklistItem } from './sections/preflight/PreflightChecklist';
 import { DEFAULT_FLOORS } from './config/internalConfig';
 import { orderFloors, unitLabel } from './logic/internal';
 import { emptyFloor } from './model/defaults';
@@ -290,7 +291,29 @@ function Question({
   }
   return (
     <div className={styles.question}>
-      {item.answerType === 'TEXT' ? (
+      {item.answerType === 'TEXT' && item.options?.length ? (
+        <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}>
+          <legend>{item.prompt}{item.isRequired ? ' *' : ''}</legend>
+          {item.options.map((option) => {
+            const values = optionValues(answer.value);
+            return (
+              <Input
+                key={option.key}
+                label={option.label}
+                tag={option.required ? 'Required' : undefined}
+                inputMode={option.type === 'NUMBER' ? 'numeric' : undefined}
+                value={values[option.key] ?? ''}
+                disabled={disabled}
+                onChange={(event) => {
+                  const next = { ...values, [option.key]: event.target.value };
+                  const filled = Object.values(next).some((entry) => entry.trim() !== '');
+                  onChange({ ...answer, value: filled ? JSON.stringify(next) : '' });
+                }}
+              />
+            );
+          })}
+        </fieldset>
+      ) : item.answerType === 'TEXT' ? (
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
@@ -315,21 +338,24 @@ function Question({
           />
         </>
       )}
-      {showNote && (
-        <Input
-          id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`}
-          label={`Note: ${item.prompt}`}
-          value={answer.note}
-          disabled={disabled}
-          onChange={(event) => onChange({ ...answer, note: event.target.value })}
-        />
-      )}
+      
       {/* <label>
         <input type="checkbox" checked={answer.isFlagged} onChange={(event) => onChange({ ...answer, isFlagged: event.target.checked })} />
         {' '}Flag this answer
       </label> */}
       {photoTarget && <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />}
       {!photoTarget && item.minPhotos > 0 && <Callout tone="warning">This item also requires photos. Photo upload is not available yet.</Callout>}
+    {showNote && (
+        <Input
+          id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`}
+          // label={`Note: ${item.prompt}`}
+                    label="Note (Optional)"
+
+          value={answer.note}
+          disabled={disabled}
+          onChange={(event) => onChange({ ...answer, note: event.target.value })}
+        />
+      )}
     </div>
   );
 }
@@ -434,6 +460,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [preparingSubmit, setPreparingSubmit] = useState(false);
   const [writing, setWriting] = useState(false);
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
+  const [preflightOpen, setPreflightOpen] = useState<Record<string, boolean>>({});
   const [selectedFloor, setSelectedFloor] = useState('');
   const [configuringFloors, setConfiguringFloors] = useState(false);
   const [floorPhotoRevision, setFloorPhotoRevision] = useState(0);
@@ -695,6 +722,40 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     return () => window.removeEventListener('online', retry);
   }, []);
 
+  // Which photo questions already have a captured photo (stored locally), so Pre-flight does not flag them.
+  const [photoKeys, setPhotoKeys] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!record) return;
+    let live = true;
+    const checks: Promise<string | null>[] = [];
+    const probe = (section: SurveySection, item: SurveyItem, local: boolean, floorCode?: string, unitId?: string) => {
+      const key = SECTION_KEYS[section.code];
+      checks.push(mediaRepo.forItem(jobRef, {
+        sectionKey: key,
+        itemCode: local ? `session-${record.survey.sessionId}-item-${item.id}` : `item-${item.id}`,
+        floorCode,
+        unitId,
+      }).then((records) => records.some((entry) => entry.kind === 'photo') ? `${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}` : null)
+        .catch(() => null));
+    };
+    for (const section of record.survey.sections) {
+      const key = SECTION_KEYS[section.code];
+      if (!section.repeatPerFloor) section.items.filter((item) => item.answerType === 'PHOTO').forEach((item) => probe(section, item, false));
+      if (!section.repeatPerFloor && key !== 'internal') continue;
+      const floors = floorsFor(record, section);
+      const floorItems = key === 'floorPlans' ? (section.floorItems?.length ? section.floorItems : section.items) : section.floorItems ?? [];
+      for (const floor of floors) floorItems.filter((item) => item.answerType === 'PHOTO').forEach((item) => probe(section, item, true, floor.code));
+      if (key === 'internal') {
+        for (const unit of localUnitsFor(record, section)) {
+          (section.unitItems ?? section.items).filter((item) => item.answerType === 'PHOTO')
+            .forEach((item) => probe(section, item, true, unitFloor(unit), unit.id));
+        }
+      }
+    }
+    void Promise.all(checks).then((found) => { if (live) setPhotoKeys(new Set(found.filter((entry): entry is string => !!entry))); });
+    return () => { live = false; };
+  }, [record, jobRef, floorPhotoRevision, expanded]);
+
   // Push the survey progress (%) to the backend whenever it changes (best effort, never blocks the survey).
   const progressPercent = record && record.survey.sections.length
     ? Math.round(100 * record.survey.sections.filter((section) =>
@@ -717,7 +778,10 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   }
   if (!record) return <RunbookShell jobRef={jobRef}><p role="status">Loading survey…</p></RunbookShell>;
 
-  const sections = [...record.survey.sections].sort((a, b) => a.sortOrder - b.sortOrder);
+  // Section 8 (Pre-flight) is built in the UI from the other sections' answers, so any server-supplied copy is ignored.
+  const sections = [...record.survey.sections]
+    .filter((section) => SECTION_KEYS[section.code] !== 'preflight')
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   const unknownSection = sections.find((section) => !SECTION_KEYS[section.code]);
   if (unknownSection) {
     return <RunbookShell jobRef={jobRef}><Callout tone="danger">Unsupported survey section: {unknownSection.code}.</Callout></RunbookShell>;
@@ -730,6 +794,101 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const openNext = () => { if (next) setExpanded(SECTION_KEYS[next.code]); };
   const pendingCount = Object.keys(record.pending).length;
   const readOnly = isReadOnly(record.survey.status);
+
+  /** Opens the owning section (and floor), then scrolls to and focuses the field that needs attention. */
+  const goTo = (key: SectionKey, prompt: string, targetIds: string[], floorCode?: string) => {
+    setExpanded(key);
+    if (floorCode) setSelectedFloor(floorCode);
+    window.setTimeout(() => {
+      const root = document.getElementById(`runbook-${key}`);
+      let target = targetIds.map((id) => document.getElementById(id)).find(Boolean) ?? null;
+      if (!target && root) {
+        target = Array.from(root.querySelectorAll<HTMLElement>('p, label, h4'))
+          .find((el) => (el.textContent ?? '').replace(/\s*\*$/, '').trim() === prompt) ?? null;
+      }
+      (target ?? root)?.scrollIntoView?.({ behavior: 'smooth', block: target ? 'center' : 'start' });
+      const field = target?.matches('input, textarea, button')
+        ? target : target?.closest('div')?.querySelector<HTMLElement>('input, textarea, button');
+      field?.focus({ preventScroll: true });
+    }, 350);
+  };
+
+  // Pre-flight validation: EVERY question in sections 1-7, counted exactly like the section cards, so the totals match.
+  const outstanding: ChecklistItem[] = [];
+  let preflightTotal = 0;
+  const hasPhoto = (sectionId: number, itemId: number, floorCode?: string, unitId?: string) =>
+    photoKeys.has(`${sectionId}:${itemId}:${floorCode ?? ''}:${unitId ?? ''}`);
+  for (const section of sections) {
+    const key = SECTION_KEYS[section.code];
+    if (key === 'signoff') continue;
+    const base = { groupId: key, groupNo: String(section.sortOrder).padStart(2, '0'), groupTitle: section.title };
+    const detail = (item: SurveyItem, where = '') =>
+      `${section.title}${where}${item.answerType === 'PHOTO' ? ' · Photo' : ''}${item.isRequired ? ' · MANDATORY' : ''}`;
+    const byOrder = (items: SurveyItem[]) => [...items].sort((x, y) => x.sortOrder - y.sortOrder);
+    const floors = section.repeatPerFloor ? orderFloors(floorsFor(record, section)) : [];
+
+    if (!section.repeatPerFloor) {
+      for (const item of byOrder(section.items)) {
+        preflightTotal++;
+        const draft = pendingAnswer(record, section.id, item.id);
+        const done = (draft ? isItemValueComplete(item, draft.value)
+          : (item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered)) ||
+          (item.answerType === 'PHOTO' && hasPhoto(section.id, item.id));
+        if (done) continue;
+        outstanding.push({ ...base, title: item.prompt, detail: detail(item),
+          onFix: () => goTo(key, item.prompt, [`survey-item-${section.id}-${item.id}`, `survey-note-${section.id}-${item.id}`]) });
+      }
+    }
+    if (key === 'internal') {
+      const unitItems = byOrder(section.unitItems ?? section.items);
+      for (const unit of localUnitsFor(record, section).filter((entry) => floors.some((floor) => floor.code === unitFloor(entry)))) {
+        for (const item of unitItems) {
+          preflightTotal++;
+          if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, unitFloor(unit), unit.id) : isAnswered(unit.answers[item.id])) continue;
+          outstanding.push({ ...base, title: `Unit ${unit.label}: ${item.prompt}`, detail: detail(item, ` · Floor ${unitFloor(unit)}`),
+            onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}-${unit.id}`], unitFloor(unit)) });
+        }
+      }
+    }
+    if (section.repeatPerFloor) {
+      const floorItems = byOrder((key === 'floorPlans' ? section.floorItems?.length ? section.floorItems : section.items : section.floorItems) ?? NO_ITEMS);
+      const all = floorAnswersFor(record, section);
+      for (const floor of floors) {
+        for (const item of floorItems) {
+          preflightTotal++;
+          if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, floor.code) : isAnswered(all[floor.code]?.[item.id])) continue;
+          const suffix = key === 'internal' ? `-${floor.code}` : `-${section.id}-${floor.code}`;
+          outstanding.push({ ...base, title: `${floor.code}: ${item.prompt}`, detail: detail(item, ` · ${floor.name}`),
+            onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}${suffix}`], floor.code) });
+        }
+      }
+    }
+  }
+  const preflightPercent = preflightTotal === 0 ? 100 : Math.round(100 * (preflightTotal - outstanding.length) / preflightTotal);
+  const preflightRow = (
+    <SectionAccordion
+      key="preflight"
+      sectionKey="preflight"
+      position={8}
+      title="Pre-flight Validation"
+      subtitle={outstanding.length ? `${outstanding.length} item${outstanding.length === 1 ? '' : 's'} outstanding` : 'All mandatory checks pass'}
+      summary={{
+        status: outstanding.length ? 'in_progress' : 'complete',
+        chip: outstanding.length ? 'Needs attention' : 'Ready',
+        tone: outstanding.length ? 'warning' : 'success',
+        progress: preflightPercent / 100,
+        done: null,
+        total: null,
+      }}
+      isCurrent={false}
+      expanded={expanded === 'preflight'}
+      readOnly={readOnly}
+      onToggle={() => setExpanded(expanded === 'preflight' ? null : 'preflight')}
+    >
+      <PreflightChecklist items={outstanding} percent={preflightPercent} openGroups={preflightOpen} onOpenGroupsChange={setPreflightOpen} />
+    </SectionAccordion>
+  );
+  const signoffIndex = sections.findIndex((section) => SECTION_KEYS[section.code] === 'signoff');
 
   return (
     <RunbookShell
@@ -773,7 +932,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
           const following = sections[index + 1];
           const serverCount = section.items.filter((item) => {
             const draft = pendingAnswer(record, section.id, item.id);
-            return draft ? draft.value.trim() !== '' : item.isAnswered;
+            return draft ? isItemValueComplete(item, draft.value)
+              : (item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered);
           }).length;
           const repeatFloorSection = section.repeatPerFloor;
           const localUnits = key === 'internal' ? localUnitsFor(record, section) : [];
@@ -815,6 +975,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
           };
           const done = complete(section);
           return (
+            <Fragment key={section.id}>
+            {index === signoffIndex && preflightRow}
             <SectionAccordion
               key={section.id}
               sectionKey={key}
@@ -1004,8 +1166,10 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
               )}
               {key === 'signoff' && <Callout tone="warning">Survey submission is not available through this API yet.</Callout>}
             </SectionAccordion>
+            </Fragment>
           );
         })}
+        {signoffIndex < 0 && preflightRow}
       </div>
     </RunbookShell>
   );

@@ -1,13 +1,12 @@
-import { ChevronRight, CircleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Callout } from '@/components/ui/Callout';
 import { ProgressBar } from '@/components/ui/ProgressBar';
-import { StatusChip } from '@/components/ui/StatusChip';
 import { useGetRunbookConfigQuery } from '@/api/surveyorApi';
 import type { SectionKey } from '@/types/surveyor';
+import type { Issue } from '../../model/types';
 import { joinList } from '../../logic/common';
 import { SECTION_ORDER } from '../../model/defaults';
 import { useRunbook } from '../../state/runbookContext';
+import { PreflightChecklist, type ChecklistItem } from './PreflightChecklist';
 import styles from './PreflightSection.module.scss';
 
 /** Short names used in the "02 · Floor Plans" tags and the "X and Y are complete" sentence. */
@@ -37,42 +36,42 @@ export function PreflightSection() {
   else sentence += `${joinList(completeNames)} ${completeNames.length === 1 ? 'is' : 'are'} complete; `;
   sentence += groups === 0 ? 'validation has passed.' : 'validation has not passed.';
 
+  /** Opens the owning section, then (best effort) scrolls to and focuses the field named by the issue. */
+  const fix = (issue: Issue) => {
+    openSection(issue.sectionKey);
+    window.setTimeout(() => {
+      const root = document.getElementById(`runbook-${issue.sectionKey}`);
+      if (!root) return;
+      const needle = issue.title.trim().toLowerCase();
+      const match = Array.from(root.querySelectorAll<HTMLElement>('label, legend, p, h3, h4, span, [aria-invalid="true"]')).find(
+        (el) => el.children.length === 0 && (el.textContent ?? '').trim().toLowerCase() === needle,
+      );
+      const target = match ?? root.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (!target) return;
+      target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      const field = target.closest('div')?.querySelector<HTMLElement>('input, textarea, button');
+      field?.focus({ preventScroll: true });
+    }, 350);
+  };
+
+  const items: ChecklistItem[] = issues.map((issue) => ({
+    groupId: issue.sectionKey,
+    groupNo: pad(SECTION_ORDER.indexOf(issue.sectionKey) + 1),
+    groupTitle: SHORT[issue.sectionKey] ?? issue.sectionKey,
+    title: issue.title,
+    detail: issue.detail,
+    onFix: () => fix(issue),
+  }));
+
   return (
     <>
-      {groups > 0 ? (
-        <Callout tone="warning">
-          Outstanding mandatory checks · Survey cannot be submitted until all required evidence and confirmations pass.
-        </Callout>
-      ) : (
-        <Callout tone="success">All mandatory checks pass. The survey is ready for sign-off.</Callout>
-      )}
-
       <div className={styles.summary}>
         <h3 className={styles.percent}>{progress.percent}% complete</h3>
         <ProgressBar value={progress.percent} label="Survey completion" />
         <p className={styles.sentence}>{sentence}</p>
-        {groups > 0 && <StatusChip tone="warning">{groups} outstanding groups</StatusChip>}
       </div>
 
-      {groups > 0 && (
-        <ul className={styles.issues} aria-label="Outstanding items">
-          {issues.map((issue, index) => (
-            <li key={`${issue.sectionKey}-${index}`}>
-              <button type="button" className={styles.issue} onClick={() => openSection(issue.sectionKey)}>
-                <CircleAlert size={22} className={styles.alert} aria-hidden="true" />
-                <span className={styles.issueText}>
-                  <span className={styles.tag}>
-                    {pad(SECTION_ORDER.indexOf(issue.sectionKey) + 1)} · {SHORT[issue.sectionKey]}
-                  </span>
-                  <span className={styles.issueTitle}>{issue.title}</span>
-                  <span className={styles.issueDetail}>{issue.detail}</span>
-                </span>
-                <ChevronRight size={18} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PreflightChecklist items={items} percent={progress.percent} />
 
       <Button type="button" disabled={groups === 0} onClick={() => issues[0] && openSection(issues[0].sectionKey)}>
         Fix Outstanding Items
