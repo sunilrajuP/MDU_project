@@ -6,7 +6,8 @@
   border: $border-width-default solid $color-border;
   border-radius: $radius-sm;
   background: $color-surface;
-  overflow: hidden;
+  // Visible so dropdown popovers (date / time pickers) can extend past the card instead of being clipped.
+  overflow: visible;
   scroll-margin-top: 72px; // clears the sticky runbook header when scrolled to
 }
 

@@ -1,0 +1,47 @@
+@use '../../styles/tokens' as *;
+
+.popover {
+  max-width: 280px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.8fr;
+  gap: $space-2;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.option {
+  min-height: $touch-target-min;
+  padding: 0;
+  border: 0;
+  border-radius: $radius-xs;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: $font-size-sm;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: $color-purple-accent;
+    outline: none;
+  }
+}
+
+.selected {
+  color: $color-text-primary;
+  background: $color-purple-600;
+
+  &:hover,
+  &:focus-visible {
+    background: $color-purple-700;
+  }
+}
