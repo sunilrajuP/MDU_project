@@ -22,6 +22,24 @@ interface ModalProps {
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Stacked modals (e.g. a confirmation over another dialog) share one scroll lock; the page's original overflow is
+// restored only when the last modal closes, whatever order they unmount in.
+let openModals = 0;
+let overflowBeforeLock = '';
+
+function lockBodyScroll() {
+  if (openModals === 0) {
+    overflowBeforeLock = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  openModals += 1;
+}
+
+function unlockBodyScroll() {
+  openModals = Math.max(0, openModals - 1);
+  if (openModals === 0) document.body.style.overflow = overflowBeforeLock;
+}
+
 /**
  * Large dialog used by the capture flow. Full-screen on mobile, centred on tablet/desktop.
  * Traps focus, closes on Escape, restores focus to the opener on unmount.
@@ -42,11 +60,10 @@ export function Modal({
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
     panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     return () => {
-      document.body.style.overflow = previousOverflow;
+      unlockBodyScroll();
       opener?.focus?.();
     };
   }, []);

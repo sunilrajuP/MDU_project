@@ -7,7 +7,10 @@ import { PATHS } from '@/app/paths';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
+import { DatePicker } from '@/components/ui/DatePicker';
 import { Input } from '@/components/ui/Input';
+import inputStyles from '@/components/ui/Input.module.scss';
+import { TimePicker } from '@/components/ui/TimePicker';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { backendSurveyRepo, pendingAnswer, withLocalUnitDraft } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
@@ -270,9 +273,13 @@ function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
   );
 }
 
+/** Sign-off text questions that are really a date / time: picked from the design-system pickers instead of typed. */
+const pickerKind = (prompt: string): 'date' | 'time' | undefined =>
+  /\bdate\b/i.test(prompt) ? 'date' : /\btime\b/i.test(prompt) ? 'time' : undefined;
+
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean }>) {
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time' }>) {
   if (item.answerType === 'PHOTO') {
     if (photoTarget) {
       return (
@@ -313,6 +320,32 @@ function Question({
             );
           })}
         </fieldset>
+      ) : item.answerType === 'TEXT' && picker ? (
+        <div className={inputStyles.field}>
+          <label htmlFor={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={inputStyles.label}>
+            {item.prompt}
+            {(item.isRequired || showRequiredTag) && <span className={inputStyles.tag}> · Required</span>}
+          </label>
+          {picker === 'date' ? (
+            <DatePicker
+              id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
+              label={item.prompt}
+              value={answer.value}
+              required={item.isRequired}
+              disabled={disabled}
+              onChange={(value) => onChange({ ...answer, value })}
+            />
+          ) : (
+            <TimePicker
+              id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
+              label={item.prompt}
+              value={answer.value}
+              required={item.isRequired}
+              disabled={disabled}
+              onChange={(value) => onChange({ ...answer, value })}
+            />
+          )}
+        </div>
       ) : item.answerType === 'TEXT' ? (
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
@@ -1046,7 +1079,11 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                   )}
                 </>
               )}
-              footer={following && (
+              footer={!following ? (key === 'signoff' && !readOnly && (
+                <Button type="button" disabled={busy || !!storageError} onClick={() => void sync(section.id)}>
+                  {busy ? 'Saving…' : 'Save'}
+                </Button>
+              )) : (
                 <Button
                   type="button"
                   disabled={busy || !!storageError}
@@ -1158,13 +1195,14 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                           showNote={NOTE_SECTIONS.has(key)}
                           photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
                           disabled={readOnly}
+                          picker={key === 'signoff' ? pickerKind(item.prompt) : undefined}
                           answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
                       ))}
                     </fieldset>
                   )}
                 </>
               )}
-              {key === 'signoff' && <Callout tone="warning">Survey submission is not available through this API yet.</Callout>}
+              {/* {key === 'signoff' && <Callout tone="warning">Survey submission is not available through this API yet.</Callout>} */}
             </SectionAccordion>
             </Fragment>
           );

@@ -105,7 +105,9 @@ interface QuestionnaireQuestionDto {
   sectionId?: number;
   repeatScope?: 'SECTION' | 'FLOOR' | 'UNIT';
   code: string;
-  prompt: string;
+  prompt?: string;
+  // The job questionnaire endpoint sends the question text as `question`.
+  question?: string;
   answerType: string;
   options?: unknown;
   isRequired: boolean;
@@ -134,7 +136,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
           id: question.id,
           sectionId: section.id,
           code: question.code,
-          prompt: question.prompt,
+          prompt: question.prompt ?? question.question ?? '',
           answerType: question.answerType,
           isRequired: question.isRequired,
           options: parseItemOptions(question.options),
