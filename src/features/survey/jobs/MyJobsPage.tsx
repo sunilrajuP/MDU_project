@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
@@ -6,16 +8,20 @@ import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
 import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
 import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
 import { SurveyorJobCard } from './SurveyorJobCard';
+import { isSurveyorJobOverdue } from './jobPresentation';
 import styles from './MyJobsPage.module.scss';
 
-type FilterKey = 'all' | 'not_started' | 'in_progress' | 'returned';
+type FilterKey = 'all' | 'not_started' | 'overdue' | 'in_progress' | 'returned';
 
 const FILTERS: { value: FilterKey; label: string }[] = [
   { value: 'all', label: 'All Jobs' },
   { value: 'not_started', label: 'Not Started' },
+  { value: 'overdue', label: 'Overdue' },
   { value: 'in_progress', label: 'In Progress' },
   { value: 'returned', label: 'Returned' },
 ];
+
+export const TOOLBAR_SLOT_ID = 'surveyor-toolbar-slot';
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
@@ -25,7 +31,29 @@ export function MyJobsPage() {
   const { data, isLoading, isError, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
 
   const surveyorName = data?.assignedTo.name ?? '';
-  const jobs = (data?.jobs ?? []).filter((job) => filter === 'all' || job.status === filter);
+  const [search, setSearch] = useState('');
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setSlot(document.getElementById(TOOLBAR_SLOT_ID)), []);
+
+  const query = search.trim().toLowerCase();
+  const jobs = (data?.jobs ?? [])
+    .filter((job) => {
+      if (filter === 'all') return true;
+      if (filter === 'overdue') return isSurveyorJobOverdue(job);
+      // Overdue jobs are listed under Overdue only, never as Not Started.
+      if (filter === 'not_started') return job.status === 'not_started' && !isSurveyorJobOverdue(job);
+      return job.status === filter;
+    })
+    .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query))
+    // Nearest scheduled date first; unscheduled jobs last.
+    .sort((a, b) => {
+      const at = a.scheduledDate ? Date.parse(a.scheduledDate) : Number.NaN;
+      const bt = b.scheduledDate ? Date.parse(b.scheduledDate) : Number.NaN;
+      if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
+      if (Number.isNaN(at)) return 1;
+      if (Number.isNaN(bt)) return -1;
+      return at - bt;
+    });
   const isReturnedView = filter === 'returned';
   const totalPages = Math.max(1, Math.ceil(jobs.length / JOB_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -40,7 +68,31 @@ export function MyJobsPage() {
   return (
     <div className={styles.page}>
       <div className={styles.toolbar}>
-        {data && <p className={styles.summary}>{summary}</p>}
+        {data && slot && createPortal(<p className={styles.summary}>{summary}</p>, slot)}
+        <div className={styles.searchBox}>
+          <Search size={18} aria-hidden="true" />
+          <input
+            className={styles.searchInput}
+            type="text"
+            aria-label="Search sites or address"
+            placeholder="Search sites or address"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+          {search && (
+            <button
+              type="button"
+              className={styles.clearSearchButton}
+              aria-label="Clear search"
+              onClick={() => { setSearch(''); setPage(1); }}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <div className={styles.filter}>
           <Select
             variant="filter"

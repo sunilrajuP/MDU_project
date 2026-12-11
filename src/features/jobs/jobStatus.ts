@@ -1,9 +1,15 @@
 import type { AssignmentActor, Job, JobCounts, JobDisplayStatus } from '@/types/domain';
 
 export function isJobOverdue(job: Job): boolean {
-  if (!job.scheduledDate || job.status === 'submitted') return false;
+  if (job.status === 'submitted') return false;
+  return isScheduledDatePast(job.scheduledDate);
+}
 
-  const scheduledDate = /^(\d{4})-(\d{2})-(\d{2})/.exec(job.scheduledDate);
+/** True when the scheduled calendar day is before today (local time). Invalid or missing dates are never past. */
+export function isScheduledDatePast(value?: string): boolean {
+  if (!value) return false;
+
+  const scheduledDate = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!scheduledDate) return false;
 
   const scheduledDay = new Date(

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUp, LocateFixed } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
@@ -39,8 +39,6 @@ interface SiteMapProps {
   variant: 'preview' | 'full';
   basemap: Basemap;
   onBasemapChange: (basemap: Basemap) => void;
-  /** Preview only: re-centre on the device GPS. */
-  onLocate?: () => void;
   /** Job coordinates from the backend; when given, a live map centred on them replaces the illustration. */
   location?: { latitude: number; longitude: number };
   /** When given, the pin on the live map is draggable and this receives the new position. */
@@ -117,7 +115,7 @@ function DraggableMap({ jobRef, basemap, location, onChange }: Readonly<{
  * Site map. With coordinates and an `onLocationChange` it is a live, draggable Leaflet map; with coordinates only it
  * is a read-only embed; otherwise a stylised static illustration (matches the Figma frame).
  */
-export function SiteMap({ jobRef, variant, basemap, onBasemapChange, onLocate, location, onLocationChange }: Readonly<SiteMapProps>) {
+export function SiteMap({ jobRef, variant, basemap, onBasemapChange, location, onLocationChange }: Readonly<SiteMapProps>) {
   const isPreview = variant === 'preview';
   const pinWidth = 40 + jobRef.length * 7.6;
 
@@ -216,11 +214,7 @@ export function SiteMap({ jobRef, variant, basemap, onBasemapChange, onLocate, l
         ))}
       </div>
 
-      {isPreview ? (
-        <button type="button" className={styles.locate} onClick={onLocate} aria-label="Use my current location">
-          <LocateFixed size={20} aria-hidden="true" />
-        </button>
-      ) : (
+      {!isPreview && (
         <div className={styles.compass} aria-hidden="true">
           <span>N</span>
           <ArrowUp size={16} />

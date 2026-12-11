@@ -26,6 +26,17 @@
   justify-content: flex-end;
   min-height: 0;
 
+  // Hidden when it holds nothing visible (no back arrow, slot empty, Network switch off in production).
+  &:empty,
+  &:not(:has(:not(:empty))) {
+    display: none;
+  }
+}
+
+// Page summary (e.g. "Total jobs - 12") portalled in by the page, level with the Network switch.
+.slot {
+  margin-right: auto;
+
   &:empty {
     display: none;
   }
