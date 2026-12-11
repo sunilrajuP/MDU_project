@@ -1,5 +1,41 @@
 # Surveyor API contract (DRAFT v0.1, for backend review)
 
+## Active floor configuration (FR-2.3/2.4, FR-19.1–19.3 · R1)
+
+In the backend runbook, **Save floors** atomically saves the floor/unit draft and a pending
+site-information update in Dexie. Cancel (including cancellation of data-removal confirmation)
+does not enqueue or send a floor update. The update uses the loaded survey's numeric job ID,
+validated against the selected job's local ID before making any request:
+
+```http
+PUT /api/jobs/6/site-information
+```
+```json
+{ "jobid": 6, "basementLevels": 2, "floorsAboveGround": 3 }
+```
+
+`basementLevels` counts the dialog's B-prefixed basements; `floorsAboveGround` counts its
+L-prefixed **Levels**, excluding the separately configured GF. These are counts, not the
+highest floor number. Legacy floor codes and all removed-floor answers/evidence stay local.
+The request also preserves the latest server site-information fields through a GET/merge/PUT.
+All client site-information writers (floors, progress, site form) serialize by job ID;
+the site form never writes its stale progress snapshot. No PUT follows a failed GET except
+404 (create). This protects same-client races; cross-device concurrency still needs backend
+revision/ETag support.
+
+The embedded pending revision survives page reload and server survey refresh. Only an
+acknowledgment of that revision clears it, so an in-flight save cannot discard a newer edit.
+The runbook retries on load, reconnect, visibility return and manual Retry; network/5xx failures
+also retry while open with backoff (2s, 10s, 50s, capped at 60s). HTTP 4xx errors are
+flagged durably and remain visible after reload for manual retry or a corrected Save floors.
+Network/5xx failures also retain their error after an offline reload and resume automatic retry
+on reconnect or when reopened online. Saved answer echoes accept `floorId` as the transport alias
+for the local `floorCode`, including floor-photo answers with a null unit ID.
+Local drafts/evidence are never deleted on success or failure.
+Automatic retries run while the runbook is mounted, not while the app is closed or on other pages.
+Read-only surveys retain the existing device-only floor editing behavior and do not sync.
+The existing section-answer scope contract below is otherwise unchanged.
+
 ## Active survey answer save (backend coordination required)
 
 When online, Start and Continue call `POST /api/jobs/{jobId}/survey-start` with the numeric job ID as the
@@ -149,7 +185,8 @@ Open items are marked **[TBC]**. Where a field is inferred from a screenshot and
 ## 2. Pre-runbook endpoints
 
 ### 1. GET `/api/surveyor/jobs?status=in_progress`
-Query: `status` optional (`not_started | in_progress | returned | submitted`). Always scoped to the caller.
+Query: `status` optional (`not_started | in_progress | returned`). Always scoped to the caller.
+Jobs in `pending_qc`, `submitted`, or `approved` are no longer included in the surveyor's jobs list.
 
 ```json
 {
@@ -580,7 +617,7 @@ The six question prompts are **[TBC]** until the BFD Selector frames are read; t
 
 ### 10.4 Sign-off and submit
 `POST /jobs/{jobRef}/signoff`: `{ "clientRequestId", "surveyorName": "Alex Morgan", "declaration": true, "signedAt": "2026-10-28T10:42:00Z" }` → `200`.
-`POST /jobs/{jobRef}/submit`: `{ "clientRequestId" }` → `{ "jobRef", "status": "submitted", "submittedAt" }`. The UI calls signoff then submit; a failed signoff never reaches submit. After success the job appears as Submitted and every section is read-only.
+`POST /jobs/{jobRef}/submit`: `{ "clientRequestId" }` → `{ "jobRef", "status": "pending_qc", "submittedAt" }`. The UI calls signoff then submit; a failed signoff never reaches submit. After success the job moves to Pending QC, leaves the surveyor's jobs list, and every section is read-only.
 
 ### 10.5 Section `data` shapes (the `data` field of §8)
 All values are JSON; number fields are stored as the raw text the user typed (e.g. `"2.4"`).

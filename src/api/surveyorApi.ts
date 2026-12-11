@@ -1,8 +1,9 @@
-// Surveyor RTK Query API. Same pattern as baseApi (fakeBaseQuery + queryFn), but all I/O goes through
+
+​// Surveyor RTK Query API. Same pattern as baseApi (fakeBaseQuery + queryFn), but all I/O goes through
 // surveyorTransport so one flag swaps mock data for the real backend. Components only import the hooks below.
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
-import type { ApiErrorShape } from '@/types/api';
+import type { ApiErrorShape, SaveFloorConfigurationRequest } from '@/types/api';
 import type {
   ConfirmSectionRequest,
   ConfirmSectionResponse,
@@ -36,7 +37,7 @@ import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import type { Job } from '@/types/domain';
-import { normalizeChoice, parseBackendSurvey, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
+import { normalizeChoice, parseBackendSurvey, parseChoiceOptions, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
 
 // Backend site-information DTO (GET/PUT /api/jobs/{jobId}/site-information).
 interface SiteInformationDto {
@@ -140,6 +141,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
           answerType: question.answerType,
           isRequired: question.isRequired,
           options: parseItemOptions(question.options),
+          ...(question.answerType === 'DROPDOWN' ? { choiceOptions: parseChoiceOptions(question.options) } : {}),
           minPhotos: question.minPhotos ?? 0,
           flagOn: question.flagOn ?? null,
           sortOrder: question.sortOrder,
@@ -155,7 +157,8 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
       const unitItems = section.unitQuestions?.map((question) => buildItem(question));
       const floorItems = section.floorQuestions?.map((question) => buildItem(question));
       // A section is complete once every required question the app can answer has an answer.
-      const required = items.filter((item) => item.isRequired && (item.answerType === 'TEXT' || item.answerType === 'YES_NO_NA'));
+      const required = items.filter((item) => item.isRequired &&
+        ['TEXT', 'YES_NO', 'YES_NO_NA', 'DROPDOWN'].includes(item.answerType));
       return {
         id: section.id,
         code: section.code,
@@ -350,6 +353,33 @@ interface BackendSubmitResponse {
 
 const jobPath = (jobRef: string) => `/jobs/${encodeURIComponent(jobRef)}`;
 
+// All site-information read/merge/write operations share a per-job lock, including progress and the form.
+// A GET failure must never fall back to an empty PUT, except when the resource genuinely does not exist.
+const siteInformationWrites = new Map<string, Promise<unknown>>();
+function updateSiteInformation(
+  jobId: string,
+  dispatch: Parameters<typeof apiRequest>[1],
+  changes: Record<string, unknown>,
+  userId?: string,
+) {
+  const previous = siteInformationWrites.get(jobId) ?? Promise.resolve();
+  const operation = previous.catch(() => undefined).then(async () => {
+    const path = `/api/jobs/${jobId}/site-information`;
+    const current = await apiRequest<SiteInformationDto>(path, dispatch, undefined, userId);
+    if ('error' in current && current.error.status !== 404) return current;
+    const result = await apiRequest<SiteInformationDto>(path, dispatch, {
+      method: 'PUT',
+      body: { ...('error' in current ? {} : current.data), ...changes },
+    }, userId);
+    return 'error' in result ? result : { data: null };
+  });
+  siteInformationWrites.set(jobId, operation);
+  void operation.finally(() => {
+    if (siteInformationWrites.get(jobId) === operation) siteInformationWrites.delete(jobId);
+  }).catch(() => undefined);
+  return operation;
+}
+
 export const surveyorApi = createApi({
   reducerPath: 'surveyorApi',
   baseQuery: fakeBaseQuery<ApiErrorShape>(),
@@ -392,18 +422,26 @@ export const surveyorApi = createApi({
     // and Team Leads can read it from GET /api/jobs/{jobId}/site-information. Best effort: callers ignore failures.
     saveSurveyProgress: builder.mutation<null, { jobRef: string; percent: number }>({
       async queryFn({ jobRef, percent }, { dispatch }) {
-        const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
-        const current = await apiRequest<SiteInformationDto>(path, dispatch);
-        // 404 = nothing saved yet: the PUT then creates the record with only the progress.
-        if ('error' in current && current.error.status !== 404) return current;
-        const dto = 'error' in current ? {} : current.data;
-        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
-          method: 'PUT',
-          body: { ...dto, surveyProgress: percent },
-        });
-        if ('error' in res) return res;
-        return { data: null };
+        return updateSiteInformation(await resolveJobId(jobRef), dispatch, { surveyProgress: percent });
       },
+    }),
+
+    saveFloorConfiguration: builder.mutation<null, {
+      jobRef: string; userId: string; configuration: SaveFloorConfigurationRequest;
+    }>({
+      async queryFn({ jobRef, userId, configuration }, { dispatch }) {
+        const { jobid, basementLevels, floorsAboveGround } = configuration;
+        if (!Number.isSafeInteger(jobid) || jobid <= 0 ||
+            !Number.isSafeInteger(basementLevels) || basementLevels < 0 ||
+            !Number.isSafeInteger(floorsAboveGround) || floorsAboveGround < 0) {
+          return { error: { status: 422, message: 'A valid job ID and non-negative integer floor counts are required.' } };
+        }
+        if (Number(await resolveJobId(jobRef)) !== jobid) {
+          return { error: { status: 422, message: 'The floor configuration job ID does not match the selected job.' } };
+        }
+        return updateSiteInformation(String(jobid), dispatch, { jobid, basementLevels, floorsAboveGround }, userId);
+      },
+      invalidatesTags: (_result, error, { jobRef }) => error ? [] : [{ type: 'SiteInfo', id: jobRef }],
     }),
 
     saveBackendSurveyAnswers: builder.mutation<BackendSurvey, {
@@ -422,9 +460,10 @@ export const surveyorApi = createApi({
             // The API wants every item of the section; unanswered photo items go as value = null.
             body: cards.map((card) => ({
               ...card,
-              answers: card.answers.map(({ photo, ...answer }) => ({
+              answers: card.answers.map(({ photo, floorCode, ...answer }) => ({
                 ...answer,
-                ...(answer.floorCode && !answer.unitId ? { unitId: null } : {}),
+                ...(floorCode ? { floorId: floorCode } : {}),
+                ...(floorCode && !answer.unitId ? { unitId: null } : {}),
                 ...(photo ? { value: null } : {}),
               })),
             })),
@@ -450,7 +489,7 @@ export const surveyorApi = createApi({
                   ? section.floorItems ?? []
                   : section.floorItems ?? section.items;
               const question = scopedItems.find((entry) => entry.id === answer.itemId);
-              const same = question?.answerType === 'YES_NO_NA'
+              const same = question?.answerType === 'YES_NO_NA' || question?.answerType === 'YES_NO'
                 ? normalizeChoice(scoped.value) === normalizeChoice(answer.value)
                 : scoped.value === answer.value;
               return !same || scoped.isFlagged !== answer.isFlagged || scoped.note !== answer.note;
@@ -458,7 +497,7 @@ export const surveyorApi = createApi({
             const item = section.items.find((entry) => entry.id === answer.itemId);
             if (answer.photo) return !item || (item.note ?? '') !== answer.note;
             // "YES" and 'true' are the same Yes/No answer, so compare those in their normalised form.
-            const same = item?.answerType === 'YES_NO_NA'
+            const same = item?.answerType === 'YES_NO_NA' || item?.answerType === 'YES_NO'
               ? normalizeChoice(item.responseValue ?? '') === normalizeChoice(answer.value)
               : (item?.responseValue ?? '') === answer.value;
             return !item || !same || item.isFlagged !== answer.isFlagged ||
@@ -506,8 +545,9 @@ export const surveyorApi = createApi({
         return {
           data: {
             assignedTo: { userId: session?.userId ?? '', name: session?.name ?? '' },
-            // Jobs awaiting QC are out of the surveyor's hands, so they are not listed.
-            jobs: await Promise.all(res.data.jobs.filter((job) => job.status !== 'pending_qc')
+            // Submitted jobs are out of the surveyor's hands, regardless of the API's status spelling.
+            jobs: await Promise.all(res.data.jobs.filter((job) =>
+              job.status !== 'submitted' && job.status !== 'pending_qc' && job.status !== 'approved')
               .map((job) => toSurveyorJobSummary(job, session?.userId))),
           },
         };
@@ -582,11 +622,10 @@ export const surveyorApi = createApi({
     saveSiteInfo: builder.mutation<SaveSiteInfoResponse, SaveSiteInfoRequest>({
       // Real backend: PUT /api/jobs/{jobId}/site-information.
       async queryFn({ jobRef, siteInfo }, { dispatch }) {
-        const res = await apiRequest<SiteInformationDto>(
-          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
-          dispatch,
-          { method: 'PUT', body: toSiteInformationDto(siteInfo) },
-        );
+        const changes = toSiteInformationDto(siteInfo);
+        // Progress belongs to the live runbook, not to the form's potentially stale snapshot.
+        delete changes.surveyProgress;
+        const res = await updateSiteInformation(await resolveJobId(jobRef), dispatch, { ...changes });
         if ('error' in res) return res;
         return { data: { rev: 0, savedAt: new Date().toISOString() } };
       },
@@ -713,6 +752,7 @@ export const surveyorApi = createApi({
 export const {
   useGetBackendSurveyQuery,
   useSaveSurveyProgressMutation,
+  useSaveFloorConfigurationMutation,
   useSaveBackendSurveyAnswersMutation,
   useSubmitBackendSurveyMutation,
   useGetSurveyorJobsQuery,

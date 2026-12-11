@@ -31,17 +31,16 @@ export function ManagerDashboardPage() {
 
   const scopedJobs = scopeJobsToActor(apiJobs, actor);
   const counts = computeJobCounts(scopedJobs);
-  const overdueCount = scopedJobs.filter(isJobOverdue).length;
   const active = scopedJobs.filter((j) => j.status !== 'approved');
+  const overdueCount = active.filter(isJobOverdue).length;
 
-  // Each active job falls in exactly one bucket (overdue wins), so the shares add up to 100%.
   const buckets: Record<SegmentKey, number> = {
     new: counts.new,
     assigned: counts.assigned,
-    inProgress: active.filter((j) => j.status === 'in_progress' && !isJobOverdue(j)).length,
-    overdue: active.filter(isJobOverdue).length,
-    submitted: active.filter((j) => (j.status === 'submitted' || j.status === 'pending_qc') && !isJobOverdue(j)).length,
-    returned: active.filter((j) => j.status === 'returned' && !isJobOverdue(j)).length,
+    inProgress: counts.inProgress,
+    overdue: overdueCount,
+    submitted: counts.submitted,
+    returned: counts.returned,
   };
   const bucketTotal = SEGMENTS.reduce((sum, s) => sum + buckets[s.key], 0);
   const pct = (n: number, of: number) => (of ? (n / of) * 100 : 0);
@@ -89,15 +88,16 @@ export function ManagerDashboardPage() {
                 <div key={s.key} className={styles.barRow}>
                   <div className={styles.barHead}>
                     <span>{s.label}</span>
-                    <span>{Math.round(pct(buckets[s.key], bucketTotal))}%</span>
+                    <span>{Math.round(pct(buckets[s.key], counts.total))}%</span>
                   </div>
-                  <ProgressBar value={pct(buckets[s.key], bucketTotal)} label={`${s.label} share`} />
+                  <ProgressBar value={pct(buckets[s.key], counts.total)} label={`${s.label} share`} />
                 </div>
               ))}
             </div>
           </div>
           <div className={styles.panel}>
             <h2 className={styles.panelTitle}>Status distribution</h2>
+            <p>Jobs may appear in more than one status; the chart shows shares of status counts.</p>
             <div className={styles.donutRow}>
              
               <ul className={styles.legend}>
@@ -113,7 +113,7 @@ export function ManagerDashboardPage() {
                 className={styles.donut}
                 style={{ background: `conic-gradient(${gradient})` }}
                 role="img"
-                aria-label={`${bucketTotal} active jobs by status`}
+                aria-label={`${counts.total} active jobs; chart shows shares of status counts`}
                 onMouseMove={onDonutMove}
                 onMouseLeave={() => setTip(null)}
               >
@@ -123,7 +123,7 @@ export function ManagerDashboardPage() {
                   </span>
                 )}
                 <div className={styles.donutHole}>
-                  <strong>{bucketTotal}</strong>
+                  <strong>{counts.total}</strong>
                   <span>Active</span>
                 </div>
               </div>

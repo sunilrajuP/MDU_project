@@ -72,6 +72,34 @@ describe('dashboard overdue status filters', () => {
     vi.useRealTimers();
   });
 
+  it.each(['Manager', 'TeamLead'] as const)('uses the same active-job filter counts in cards and insights for %s', (role) => {
+    renderDashboard([
+      makeJob('Progress Past', 'in_progress', '2026-11-18'),
+      makeJob('Progress Today', 'in_progress', '2026-11-19'),
+      makeJob('QC Past', 'pending_qc', '2026-11-18'),
+      makeJob('Returned Past', 'returned', '2026-11-18'),
+      makeJob('New Past', 'new', '2026-11-18'),
+      makeJob('Approved Past', 'approved', '2026-11-18'),
+    ], role);
+
+    for (const [label, count] of [['In Progress', 2], ['Overdue', 4], ['Pending QC', 1], ['Returned', 1]] as const) {
+      expect(screen.getByRole('button', { name: `${label}${count}` })).toBeTruthy();
+      const legend = screen.getByRole('heading', { name: /Status distribution/ }).parentElement!;
+      expect(within(legend).getByText(label).closest('li')?.textContent).toBe(`${label}${count}`);
+    }
+    expect(screen.getByRole('img', { name: /5 active jobs/ }).textContent).toContain('5Active');
+    expect(screen.getByRole('progressbar', { name: 'In Progress share' }).getAttribute('aria-valuenow')).toBe('40');
+    expect(screen.getByText(/jobs may appear in more than one status/i)).toBeTruthy();
+  });
+
+  it('shows zero active jobs and shares when only approved jobs exist', () => {
+    renderDashboard([makeJob('Approved Past', 'approved', '2026-11-18')], 'Manager');
+
+    expect(screen.getByRole('button', { name: 'Overdue0' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: /0 active jobs/ }).textContent).toContain('0Active');
+    expect(screen.getByRole('progressbar', { name: 'In Progress share' }).getAttribute('aria-valuenow')).toBe('0');
+  });
+
   it.each(['Manager', 'TeamLead'] as const)(
     'excludes overdue new and assigned jobs from the matching tabs for %s',
     (role) => {
