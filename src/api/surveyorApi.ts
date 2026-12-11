@@ -53,6 +53,9 @@ interface SiteInformationDto {
   buildingType?: string | null;
   ground?: string | null;
   surveyProgress?: number | null;
+  /** Pinned site location (set by dragging the map marker). */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 const BUILDING_TYPE_OPTIONS = ['Vertical', 'Horizontal'];
@@ -566,6 +569,13 @@ export const surveyorApi = createApi({
         const job = res.data;
         const session = await authRepo.get();
         const summary = await toSurveyorJobSummary(job, session?.userId);
+        // A location pinned on the map is stored in site information and wins over the job's original coordinates.
+        const pinned = await apiRequest<SiteInformationDto>(
+          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
+          dispatch,
+        );
+        const pinnedSite = 'error' in pinned ? undefined : pinned.data;
+        const hasPin = typeof pinnedSite?.latitude === 'number' && typeof pinnedSite.longitude === 'number';
         return {
           data: {
             jobRef: summary.jobRef,
@@ -575,8 +585,8 @@ export const surveyorApi = createApi({
             scheduledDate: summary.scheduledDate,
             assignedTo: session?.name ?? '',
             location: {
-              latitude: job.latitude ?? 0,
-              longitude: job.longitude ?? 0,
+              latitude: (hasPin ? pinnedSite?.latitude : job.latitude) ?? 0,
+              longitude: (hasPin ? pinnedSite?.longitude : job.longitude) ?? 0,
               confirmed: confirmedLocally(summary.jobRef), // the backend has no "confirmed" flag yet
               accuracyM: 0,
             },
@@ -625,11 +635,48 @@ export const surveyorApi = createApi({
         const changes = toSiteInformationDto(siteInfo);
         // Progress belongs to the live runbook, not to the form's potentially stale snapshot.
         delete changes.surveyProgress;
+        // updateSiteInformation reads the stored record and merges, so the map-pinned latitude/longitude survive a form save.
         const res = await updateSiteInformation(await resolveJobId(jobRef), dispatch, { ...changes });
         if ('error' in res) return res;
         return { data: { rev: 0, savedAt: new Date().toISOString() } };
       },
       invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SiteInfo', id: jobRef }],
+    }),
+
+    // Saves the marker position dragged on the map into site information (PUT /api/jobs/{jobId}/site-information).
+    saveSiteLocation: builder.mutation<null, { jobRef: string; latitude: number; longitude: number }>({
+      async queryFn({ jobRef, latitude, longitude }, { dispatch }) {
+        const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
+        const current = await apiRequest<SiteInformationDto>(path, dispatch);
+        // 404 = nothing saved yet: the PUT then creates the record with only the location.
+        if ('error' in current && current.error.status !== 404) return current;
+        const dto = 'error' in current ? {} : current.data;
+        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
+          method: 'PUT',
+          body: { ...dto, latitude, longitude },
+        });
+        if ('error' in res) return res;
+        // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept): read back.
+        const saved = await apiRequest<SiteInformationDto>(path, dispatch);
+        if ('data' in saved && (typeof saved.data.latitude !== 'number' || typeof saved.data.longitude !== 'number' ||
+            Math.abs(saved.data.latitude - latitude) > 1e-6 || Math.abs(saved.data.longitude - longitude) > 1e-6)) {
+          return { error: { status: 422, message: 'The server accepted the request but did not store the new coordinates.' } };
+        }
+        return { data: null };
+      },
+      // Show the new coordinates everywhere straight away; roll back if the save fails.
+      async onQueryStarted({ jobRef, latitude, longitude }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(surveyorApi.util.updateQueryData('getSurveyorJob', jobRef, (job) => {
+          job.location.latitude = latitude;
+          job.location.longitude = longitude;
+        }));
+        try {
+          await queryFulfilled;
+        } catch {
+          patch.undo();
+        }
+      },
+      invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SurveyorJob', id: jobRef }],
     }),
 
     recommendBfd: builder.mutation<RecommendBfdResponse, RecommendBfdRequest>({
@@ -760,6 +807,7 @@ export const {
   useConfirmSiteLocationMutation,
   useGetSiteInfoQuery,
   useSaveSiteInfoMutation,
+  useSaveSiteLocationMutation,
   useRecommendBfdMutation,
   useGetBomQuery,
   useSubmitSurveyMutation,
