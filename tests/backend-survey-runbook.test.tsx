@@ -127,6 +127,37 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
+  it('counts NBN questions separately from the photo evidence blocker', async () => {
+    const data = survey();
+    data.sections.push({
+      id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
+      repeatPerFloor: false, isCompleted: true,
+      items: [
+        ...Array.from({ length: 13 }, (_, index) => ({
+          id: 60 + index, sectionId: 6, code: `NBN-${index}`, prompt: `NBN question ${index + 1}`,
+          answerType: 'TEXT', isRequired: true, minPhotos: 0, flagOn: null, sortOrder: index + 1,
+          responseValue: 'Recorded', isAnswered: true, isFlagged: false, note: null,
+        })),
+        {
+          id: 73, sectionId: 6, code: 'NBN-PLAN-PHOTO', prompt: 'Relevant plan uploads',
+          answerType: 'PHOTO', isRequired: true, minPhotos: 1, flagOn: null, sortOrder: 14,
+          responseValue: null, isAnswered: false, isFlagged: false, note: null,
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+
+    const card = await screen.findByRole('button', { name: /NBN Design Inputs/ });
+    expect(await screen.findByText('13 of 13 answered')).toBeTruthy();
+    expect(card.closest('section')?.getAttribute('data-status')).toBe('complete');
+    expect(within(card.closest('section')!).getByText('Completed')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Pre-flight Validation/ }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'NBN Design Inputs outstanding items' })).getByRole('button'));
+    expect(await screen.findByText(/NBN Design Inputs · Photo/)).toBeTruthy();
+  });
+
   it('marks a fully answered card complete even when the server completion flag is stale', async () => {
     const data = survey();
     data.sections[0].items = [data.sections[0].items[0]];
@@ -1569,24 +1600,27 @@ describe('backend survey runbook', () => {
     ]);
   });
 
-  it('does not submit when the server does not confirm scoped answers', async () => {
+  it('submits when answer sync fails and retains the unsynced local answer', async () => {
     const data = survey();
     let submitted = false;
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.endsWith('/responses')) return Response.json({ responses: [] });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        return Response.json({ message: 'Temporary answer sync failure' }, { status: 500 });
+      }
       if (url.endsWith('/submit')) submitted = true;
       return Response.json(data);
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
-    configureFloor('B1');
-    fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
+    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
+    expect(await screen.findByText(/Some survey changes are still saved only on this device/)).toBeTruthy();
+    expect(await screen.findByText(/Temporary answer sync failure/)).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
-    expect(await screen.findByText(/The server did not confirm the saved answers/)).toBeTruthy();
-    expect(submitted).toBe(false);
+    await waitFor(() => expect(submitted).toBe(true));
+    expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value).toBe('true');
   });
 
   it('does not sync local answers after the server marks the survey submitted', async () => {

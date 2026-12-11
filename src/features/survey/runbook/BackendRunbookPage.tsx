@@ -480,9 +480,9 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
   const key = SECTION_KEYS[section.code];
   const photoAnswered = (item: SurveyItem, floorCode?: string, unitId?: string) =>
     photoKeys.has(`${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}`);
-  const serverCount = section.items.filter((item) => {
+  const progressItems = key === 'nbnDesign' ? section.items.filter((item) => item.answerType !== 'PHOTO') : section.items;
+  const serverCount = progressItems.filter((item) => {
     const draft = pendingAnswer(record, section.id, item.id);
-    if (item.answerType === 'PHOTO') return item.isAnswered || photoAnswered(item);
     return draft ? isItemValueComplete(item, draft.value)
       : item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered;
   }).length;
@@ -503,14 +503,14 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
       localAnswered(item, floorAnswers[floor.code]?.[item.id], floor.code)).length, 0) +
     units.reduce((sum, unit) => sum + unitItems.filter((item) =>
       localAnswered(item, unit.answers[item.id], unitFloor(unit), unit.id)).length, 0);
-  const total = (section.repeatPerFloor ? 0 : section.items.length) +
+  const total = (section.repeatPerFloor ? 0 : progressItems.length) +
     floorItems.length * floors.length + unitItems.length * units.length;
   return {
     count,
     total,
-    done: total > 0 ? count === total : section.isCompleted &&
+    done: (total > 0 ? count === total : section.isCompleted &&
       record.localUnitDraft?.sectionId !== section.id &&
-      !section.items.some((item) => pendingAnswer(record, section.id, item.id)),
+      !section.items.some((item) => pendingAnswer(record, section.id, item.id))),
   };
 }
 
@@ -547,6 +547,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [busy, setBusy] = useState(false);
   const [preparingSubmit, setPreparingSubmit] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [hasUnsyncedLocalDraft, setHasUnsyncedLocalDraft] = useState(false);
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
   const [preflightOpen, setPreflightOpen] = useState<Record<string, boolean>>({});
   const [selectedFloor, setSelectedFloor] = useState('');
@@ -562,6 +563,11 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const setCurrent = useCallback((next: BackendSurveyRecord) => {
     recordRef.current = next;
     setRecord(next);
+    setHasUnsyncedLocalDraft(next.survey.sections.some((section) => {
+      if (!section.repeatPerFloor) return false;
+      const draft = localDraftFor(next, section);
+      return !!draft && syncedLocalDrafts.current.get(`${next.survey.sessionId}:${section.id}`) !== JSON.stringify(draft);
+    }));
   }, []);
 
   useEffect(() => {
@@ -821,7 +827,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     }
   }, [jobRef, saveAnswers, saveFloorConfiguration, setCurrent, storageError, userId]);
 
-  // Submit is allowed even when not every section is complete. Pending answers are synced first.
+  // Submit is allowed even when answers remain pending locally.
   const submit = async () => {
     const current = recordRef.current;
     if (!current || !userId || submitting) return;
@@ -829,16 +835,6 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     setSubmitError('');
     try {
       await writes.current;
-      const synced = await sync();
-      if (!synced) {
-        setSubmitError('Some answers have not synced yet. Resolve the sync problem and try again.');
-        return;
-      }
-      const latest = await backendSurveyRepo.get(userId, jobRef);
-      if (latest && (Object.keys(latest.pending).length || latest.pendingFloorConfiguration)) {
-        setSubmitError('Some answers have not synced yet. Resolve the sync problem and try again.');
-        return;
-      }
       await submitSurvey({
         jobId: current.survey.jobId,
         sessionId: current.survey.sessionId,
@@ -958,7 +954,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const completeCount = sections.filter(complete).length;
   const next = sections.find((section) => !complete(section));
   const openNext = () => { if (next) setExpanded(SECTION_KEYS[next.code]); };
-  const pendingCount = Object.keys(record.pending).length + (record.pendingFloorConfiguration ? 1 : 0);
+  const pendingCount = Object.keys(record.pending).length + (record.pendingFloorConfiguration ? 1 : 0) +
+    (hasUnsyncedLocalDraft ? 1 : 0);
   const readOnly = isReadOnly(record.survey.status);
 
   /** Opens the owning section (and floor), then scrolls to and focuses the field that needs attention. */
@@ -979,7 +976,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     }, 350);
   };
 
-  // Pre-flight validation: EVERY question in sections 1-7, counted exactly like the section cards, so the totals match.
+  // Pre-flight also counts evidence blockers that are not rendered as section questions.
   const outstanding: ChecklistItem[] = [];
   let preflightTotal = 0;
   const hasPhoto = (sectionId: number, itemId: number, floorCode?: string, unitId?: string) =>
@@ -1063,6 +1060,9 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       continueDisabled={readOnly || submitting || preparingSubmit || busy || writing || !online || !!storageError}
     >
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
+      {pendingCount > 0 && <Callout tone="warning">
+        Some survey changes are still saved only on this device. Submit will not include those unsynced changes; they will remain stored locally.
+      </Callout>}
       {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
       <div className={styles.titleRow}>
         <div>
