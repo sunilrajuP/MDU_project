@@ -1,4 +1,5 @@
 import { PATHS } from '@/app/paths';
+import { isScheduledDatePast } from '@/features/jobs/jobStatus';
 import type { JobDisplayStatus } from '@/types/domain';
 import type { SurveyorJobStatus, SurveyorJobSummary } from '@/types/surveyor';
 
@@ -9,6 +10,15 @@ export const DISPLAY_STATUS: Record<SurveyorJobStatus, JobDisplayStatus> = {
   returned: 'returned',
   submitted: 'pending_qc',
 };
+
+/** A job that has not been started and whose scheduled day has passed. Same date rule as the manager's Overdue. */
+export function isSurveyorJobOverdue(job: SurveyorJobSummary): boolean {
+  return job.status === 'not_started' && isScheduledDatePast(job.scheduledDate);
+}
+
+export function surveyorDisplayStatus(job: SurveyorJobSummary): JobDisplayStatus {
+  return isSurveyorJobOverdue(job) ? 'overdue' : DISPLAY_STATUS[job.status];
+}
 
 export interface JobAction {
   label: string;

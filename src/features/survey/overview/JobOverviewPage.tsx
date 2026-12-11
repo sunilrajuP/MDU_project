@@ -82,7 +82,6 @@ export function JobOverviewPage() {
             variant="preview"
             basemap={basemap}
             onBasemapChange={setBasemap}
-            onLocate={gps.locate}
             location={job.location.latitude || job.location.longitude ? job.location : undefined}
           />
           <div className={styles.legend}>

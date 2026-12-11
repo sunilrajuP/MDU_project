@@ -99,15 +99,16 @@ export function Modal({
         onKeyDown={handleKeyDown}
       >
         <header className={styles.header}>
-          <button type="button" className={styles.close} onClick={onClose} aria-label={closeLabel}>
-            <X size={22} aria-hidden="true" />
-          </button>
+          
           <div className={styles.headerText}>
             <h2 id={titleId} className={styles.title}>
               {title}
             </h2>
             {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
           </div>
+          <button type="button" className={styles.close} onClick={onClose} aria-label={closeLabel}>
+            <X size={22} aria-hidden="true" />
+          </button>
           {headerAction && <div className={styles.headerAction}>{headerAction}</div>}
         </header>
         <div className={[styles.body, flush ? styles.flush : ''].filter(Boolean).join(' ')}>{children}</div>

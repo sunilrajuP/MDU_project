@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
+import { MapPin } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Modal } from '@/components/ui/Modal';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { SurveyorJobSummary } from '@/types/surveyor';
 import { formatDate } from '@/utils/date';
-import { DISPLAY_STATUS, jobAction } from './jobPresentation';
+import { isSurveyorJobOverdue, jobAction, surveyorDisplayStatus } from './jobPresentation';
 import { SyncBadge } from './SyncBadge';
 import styles from './SurveyorJobCard.module.scss';
 
@@ -43,6 +45,8 @@ function OverflowText({ text }: Readonly<{ text: string }>) {
 export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) {
   const navigate = useNavigate();
   const action = jobAction(job);
+  const overdue = isSurveyorJobOverdue(job);
+  const [overdueNoticeOpen, setOverdueNoticeOpen] = useState(false);
 
   return (
     <Card className={styles.card}>
@@ -53,9 +57,12 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
               <h3 className={styles.title}><OverflowText text={job.siteName} /></h3>
               {/* <span className={styles.ref}><OverflowText text={job.jobRef} /></span> */}
             </div>
-            <p className={styles.address}><OverflowText text={job.address} /></p>
+            <p className={styles.address}>
+              <MapPin className={styles.addressIcon} size={14} aria-hidden="true" />
+              <OverflowText text={job.address} />
+            </p>
           </div>
-          <StatusBadge status={DISPLAY_STATUS[job.status]} />
+          <StatusBadge status={surveyorDisplayStatus(job)} />
         </div>
 
 
@@ -88,7 +95,14 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
               type="button"
               variant="outline"
               className={styles.action}
-              onClick={() => navigate(action.to, { state: { jobRef: job.jobRef, startSurvey: job.status !== 'not_started' } })}
+              onClick={() => {
+                // The backend refuses to start an overdue job; ask the surveyor to contact their team lead instead.
+                if (overdue) {
+                  setOverdueNoticeOpen(true);
+                  return;
+                }
+                navigate(action.to, { state: { jobRef: job.jobRef, startSurvey: job.status !== 'not_started' } });
+              }}
               aria-label={`${action.label} for ${job.siteName}`}
             >
               {action.label}
@@ -96,6 +110,23 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
           )}
         </div>
       </article>
+      {overdueNoticeOpen && (
+        <Modal
+          size="sm"
+          title="Job is overdue"
+          closeLabel="Close"
+          onClose={() => setOverdueNoticeOpen(false)}
+          footer={(
+            <Button type="button" variant="primary" className={styles.noticeAction} onClick={() => setOverdueNoticeOpen(false)}>
+              OK
+            </Button>
+          )}
+        >
+          <p className={styles.noticeMessage}>
+            <strong>{job.siteName}</strong> Scheduled date has passed. Please contact your Team Lead to reschedule this job.
+          </p>
+        </Modal>
+      )}
     </Card>
   );
 }

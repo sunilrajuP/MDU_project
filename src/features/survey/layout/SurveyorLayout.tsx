@@ -7,6 +7,7 @@ import { selectAuth } from '@/features/auth/authSlice';
 import { useSignOut } from '@/features/auth/useSignOut';
 import { PATHS } from '@/app/paths';
 import { useJobRef } from '@/app/useJobRef';
+import { TOOLBAR_SLOT_ID } from '../jobs/MyJobsPage';
 import { NetworkToggle } from './NetworkToggle';
 import styles from './SurveyorLayout.module.scss';
 
@@ -72,6 +73,7 @@ export function SurveyorLayout() {
                 <ArrowLeft size={22} aria-hidden="true" />
               </Link>
             )}
+            <div id={TOOLBAR_SLOT_ID} className={styles.slot} />
             <NetworkToggle />
           </div>
           <Outlet />

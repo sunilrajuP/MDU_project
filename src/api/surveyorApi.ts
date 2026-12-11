@@ -51,15 +51,37 @@ interface SiteInformationDto {
   contactRole?: string | null;
   buildingName?: string | null;
   buildingType?: string | null;
+  buildingTypeId?: number | null;
   ground?: string | null;
+  groundClassId?: number | null;
   surveyProgress?: number | null;
   /** Pinned site location (set by dragging the map marker). */
   latitude?: number | null;
   longitude?: number | null;
 }
 
-const BUILDING_TYPE_OPTIONS = ['Vertical', 'Horizontal'];
-const GROUND_OPTIONS = ['Green field', 'Brown field'];
+// Like ground, the building type is stored by id; a save must send the id or the old one is kept.
+// [TBC] Confirm these ids with the backend lookup table.
+const BUILDING_TYPES = [
+  { id: 1, label: 'Vertical' },
+  { id: 2, label: 'Horizontal' },
+];
+const BUILDING_TYPE_OPTIONS = BUILDING_TYPES.map((entry) => entry.label);
+// The backend stores the ground class by id and derives the `ground` label from it, so a save must send the id.
+// [TBC] Confirm these ids with the backend lookup table.
+const GROUND_CLASSES = [
+  { id: 1, label: 'Green field' },
+  { id: 2, label: 'Brown field' },
+];
+const GROUND_OPTIONS = GROUND_CLASSES.map((entry) => entry.label);
+const lookupKey = (value: string) => value.replaceAll(/[\s_-]/g, '').toLowerCase();
+
+/** Maps a backend value (label in any spacing/case, or the class id) onto one of the form's options. */
+function lookupLabel(table: { id: number; label: string }[], label?: string | null, id?: number | null): string {
+  const byLabel = label ? table.find((entry) => lookupKey(entry.label) === lookupKey(label)) : undefined;
+  const byId = id == null ? undefined : table.find((entry) => entry.id === id);
+  return (byLabel ?? byId)?.label ?? label ?? '';
+}
 
 // Response of POST /api/jobs/{jobId}/survey-start.
 export interface SurveyMediaDto {
@@ -284,8 +306,8 @@ function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
     },
     building: {
       name: dto.buildingName ?? '',
-      type: dto.buildingType ?? '',
-      ground: dto.ground ?? '',
+      type: lookupLabel(BUILDING_TYPES, dto.buildingType, dto.buildingTypeId),
+      ground: lookupLabel(GROUND_CLASSES, dto.ground, dto.groundClassId),
     },
     surveyProgress: dto.surveyProgress ?? undefined,
     rev: 0, // backend has no revision
@@ -304,7 +326,9 @@ function toSiteInformationDto(info: Omit<SiteInfo, 'rev'>): SiteInformationDto {
     contactRole: info.stakeholder.role.value,
     buildingName: info.building.name,
     buildingType: info.building.type,
+    buildingTypeId: BUILDING_TYPES.find((entry) => entry.label === info.building.type)?.id ?? null,
     ground: info.building.ground,
+    groundClassId: GROUND_CLASSES.find((entry) => entry.label === info.building.ground)?.id ?? null,
     surveyProgress: info.surveyProgress, // keep the stored progress when the form saves
   };
 }

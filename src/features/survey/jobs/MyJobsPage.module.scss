@@ -12,11 +12,64 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: $space-3;
 }
 
 .filter {
   margin-left: auto;
+  flex-shrink: 0;
+}
+
+.searchBox {
+  @include touch-target;
+  display: flex;
+  flex: 1 1 100%; // mobile: one card per row, so the search is full width
+  align-items: center;
+  gap: $space-2;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 $space-3;
+  border: 1px solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-secondary;
+
+  // Exactly one job card wide: the grid is 2 columns on tablet, 3 on desktop (see .list).
+  @include tablet-up {
+    flex: 0 0 calc((100% - #{$space-3}) / 2);
+    max-width: calc((100% - #{$space-3}) / 2);
+  }
+
+  @include desktop-up {
+    flex-basis: calc((100% - 2 * #{$space-2}) / 3);
+    max-width: calc((100% - 2 * #{$space-2}) / 3);
+  }
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: $color-text-secondary;
+  font-size: $font-size-base;
+}
+
+.clearSearchButton {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
 }
 
 .summary {
