@@ -35,6 +35,7 @@ export const backendSurveyRepo = {
         id, survey, pending: existing?.survey.sessionId === survey.sessionId ? existing.pending : {},
         localUnitDraft: existing?.localUnitDraft,
         archivedUnitDrafts: existing?.archivedUnitDrafts,
+        pendingFloorConfiguration: existing?.pendingFloorConfiguration,
       };
       if (record.localUnitDraft?.sessionId !== survey.sessionId) {
         const restored = record.archivedUnitDrafts?.find((draft) => draft.sessionId === survey.sessionId);
@@ -56,15 +57,42 @@ export const backendSurveyRepo = {
     });
   },
 
-  async saveLocalUnits(userId: string, jobRef: string, draft: LocalUnitDraft): Promise<BackendSurveyRecord> {
+  async saveLocalUnits(
+    userId: string, jobRef: string, draft: LocalUnitDraft,
+    pendingFloorConfiguration?: BackendSurveyRecord['pendingFloorConfiguration'],
+  ): Promise<BackendSurveyRecord> {
     const db = getDb();
     return db.transaction('rw', db.backendSurveys, async () => {
       const record = await db.backendSurveys.get(recordId(userId, jobRef));
       if (!record) throw new Error('The survey is not saved on this device.');
       if (record.survey.sessionId !== draft.sessionId) throw new Error('The survey session changed. Local unit drafts have been retained.');
       const updated = withLocalUnitDraft(record, draft);
+      if (pendingFloorConfiguration) updated.pendingFloorConfiguration = pendingFloorConfiguration;
       await db.backendSurveys.put(updated);
       return updated;
+    });
+  },
+
+  async acknowledgeFloorConfiguration(userId: string, jobRef: string, revision: string): Promise<BackendSurveyRecord> {
+    const db = getDb();
+    return db.transaction('rw', db.backendSurveys, async () => {
+      const record = await db.backendSurveys.get(recordId(userId, jobRef));
+      if (!record) throw new Error('The survey is not saved on this device.');
+      if (record.pendingFloorConfiguration?.revision === revision) delete record.pendingFloorConfiguration;
+      await db.backendSurveys.put(record);
+      return record;
+    });
+  },
+
+  async failFloorConfiguration(
+    userId: string, jobRef: string, revision: string, failure: { status: number; message: string },
+  ): Promise<void> {
+    const db = getDb();
+    await db.transaction('rw', db.backendSurveys, async () => {
+      const record = await db.backendSurveys.get(recordId(userId, jobRef));
+      if (record?.pendingFloorConfiguration?.revision !== revision) return;
+      record.pendingFloorConfiguration.failure = failure;
+      await db.backendSurveys.put(record);
     });
   },
 

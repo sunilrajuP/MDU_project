@@ -5,6 +5,7 @@ import type { Job, Team, User } from '@/types/domain';
 import type { JobSyncEntry } from '@/types/jobSync';
 import type { MarkupData, MediaContext, MediaKind, SectionKey } from '@/types/surveyor';
 import type { BackendSurvey, LocalUnitDraft, SurveyAnswer } from '@/types/backendSurvey';
+import type { SaveFloorConfigurationRequest } from '@/types/api';
 
 export interface AuthSessionRecord {
   id: 'current';
@@ -70,6 +71,12 @@ export interface BackendSurveyRecord {
   pending: Record<string, SurveyAnswer>;
   localUnitDraft?: LocalUnitDraft;
   archivedUnitDrafts?: LocalUnitDraft[];
+  /** Embedded outbox; no new stores/indexes. Retained until this exact revision is acknowledged. */
+  pendingFloorConfiguration?: {
+    revision: string;
+    request: SaveFloorConfigurationRequest;
+    failure?: { status: number; message: string };
+  };
 }
 
 export class MduDatabase extends Dexie {

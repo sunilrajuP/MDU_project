@@ -571,6 +571,21 @@ describe('job editing persistence', () => {
 });
 
 describe('edit job UI', () => {
+  it.each([
+    { assignedSurveyor: undefined, latestSurveyorName: 'Surveyor' },
+    { assignedSurveyor: { userId: '9', role: 'Surveyor' as const }, latestSurveyorName: undefined },
+  ])('disables Team Lead reassignment when a Surveyor is assigned', async (surveyorAssignment) => {
+    const assigned = { ...original, status: 'assigned_surveyor' as const, ...surveyorAssignment };
+    await jobsRepo.upsert(assigned);
+    store.dispatch(jobsHydrated([assigned]));
+    renderForm();
+
+    const assignee = screen.getByRole('combobox', { name: 'Reassign Team Lead' });
+    await waitFor(() => expect((assignee as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(assignee);
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
   it('visually distinguishes job metadata labels from their values', () => {
     render(
       <MemoryRouter>

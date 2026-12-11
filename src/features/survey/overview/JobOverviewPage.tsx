@@ -112,7 +112,7 @@ export function JobOverviewPage() {
           <h3 className={styles.panelTitle}>Contacts &amp; access</h3>
           {contact ? (
             <p className={styles.summary}>
-              {contact.name.value} · {contact.role.value}
+              {contact.name.value}  {contact.role.value}
               <br />
               {contact.phone.value}
             </p>

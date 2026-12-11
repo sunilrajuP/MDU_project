@@ -225,6 +225,8 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
   ];
   const assigneeRoleLabel = actor?.role === 'Manager' ? 'Team Lead' : 'Surveyor';
   const assigneeLabel = `${job && assignee ? 'Reassign' : 'Assign'} ${assigneeRoleLabel}`;
+  const assigneeDisabled = assignment.isLoading
+    || (actor?.role === 'Manager' && Boolean(job?.assignedSurveyor || job?.latestSurveyorName?.trim()));
   const [notes, setNotes] = useState(job?.siteDetails.notes ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -386,7 +388,7 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
               <AssigneeDropdown
                 value={assignee}
                 options={assigneeOptions}
-                disabled={assignment.isLoading}
+                disabled={assigneeDisabled}
                 emptyLabel={job && actor?.role === 'TeamLead' ? 'Unassigned' : 'Select assignee'}
                 onChange={setAssignee}
               />

@@ -85,6 +85,14 @@ export interface GetJobSiteInformationResponse extends SiteInformation {
   jobId: number;
 }
 
+/** Floor configuration sent to PUT /api/jobs/{jobid}/site-information. */
+export interface SaveFloorConfigurationRequest {
+  jobid: number;
+  basementLevels: number;
+  /** Levels above GF; the dialog's ground-floor counter is separate. */
+  floorsAboveGround: number;
+}
+
 // 4. GET /api/users/team
 export interface ApiRosterUser {
   id: number;

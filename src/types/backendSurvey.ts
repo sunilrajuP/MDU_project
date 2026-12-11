@@ -38,6 +38,11 @@ export interface SurveyItemOption {
   required: boolean;
 }
 
+export interface SurveyChoiceOption {
+  value: string;
+  label: string;
+}
+
 /** Parses the API's `options` into sub-fields; anything that is not a non-empty list of {key,label} means a plain question. */
 export function parseItemOptions(value: unknown): SurveyItemOption[] | null {
   if (!Array.isArray(value)) return null;
@@ -48,6 +53,23 @@ export function parseItemOptions(value: unknown): SurveyItemOption[] | null {
     label: typeof entry.label === 'string' ? entry.label : (entry.key as string),
     required: entry.required !== false,
   }));
+  return options.length ? options : null;
+}
+
+/** Parses choices from the API's string or {key|value,label} option formats. */
+export function parseChoiceOptions(value: unknown): SurveyChoiceOption[] | null {
+  if (!Array.isArray(value)) return null;
+  const options = value.flatMap((entry): SurveyChoiceOption[] => {
+    if (typeof entry === 'string') return entry.trim() ? [{ value: entry, label: entry }] : [];
+    if (!entry || typeof entry !== 'object') return [];
+    const option = entry as Record<string, unknown>;
+    const choiceValue = typeof option.value === 'string' ? option.value
+      : typeof option.key === 'string' ? option.key : '';
+    return choiceValue ? [{
+      value: choiceValue,
+      label: typeof option.label === 'string' ? option.label : choiceValue,
+    }] : [];
+  });
   return options.length ? options : null;
 }
 
@@ -77,6 +99,8 @@ export interface SurveyItem {
   isRequired: boolean;
   /** Sub-fields for questions answered with several values (see parseItemOptions). */
   options?: SurveyItemOption[] | null;
+  /** Choices for single-value choice questions such as DROPDOWN. */
+  choiceOptions?: SurveyChoiceOption[] | null;
   minPhotos: number;
   flagOn: string | null;
   sortOrder: number;
@@ -135,6 +159,9 @@ export function parseBackendSurvey(value: unknown): BackendSurvey | undefined {
             if (!answer || typeof answer !== 'object') return answer;
             return {
               ...answer,
+              ...('floorId' in answer && typeof answer.floorId === 'string' &&
+                !('floorCode' in answer && typeof answer.floorCode === 'string')
+                ? { floorCode: answer.floorId } : {}),
               ...('unitId' in answer && answer.unitId === null ? { unitId: undefined } : {}),
               ...('value' in answer && answer.value === null ? { value: '' } : {}),
             };
@@ -175,7 +202,7 @@ export function isBackendSurvey(value: unknown): value is BackendSurvey {
       return Number.isInteger(a.itemId) && typeof a.value === 'string' &&
         typeof a.isFlagged === 'boolean' && typeof a.note === 'string' &&
         (a.floorCode === undefined || typeof a.floorCode === 'string') &&
-        (a.unitId === undefined || (typeof a.unitId === 'string' && typeof a.floorCode === 'string'));
+        (a.unitId === undefined || typeof a.unitId === 'string');
     };
     return s.items.every(isItem) &&
       (s.unitItems === undefined || (Array.isArray(s.unitItems) && s.unitItems.every(isItem))) &&
