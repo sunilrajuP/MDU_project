@@ -79,7 +79,7 @@ export function AddressAutocomplete({ label, value, selected, required, onChange
     <div className={field.field} ref={rootRef}>
       <label className={field.label} htmlFor={id}>
         {label}
-        {required && <span className={field.required} aria-hidden="true" style={{ color: '#ff787f' }}>*</span>}
+        {required && <span className={field.required} aria-hidden="true" style={{ color: '#ff767f' }}>*</span>}
       </label>
       <div className={field.wrap}>
         <input

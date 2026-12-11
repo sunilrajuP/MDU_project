@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDate } from '@/utils/date';
 import field from './FormField.module.scss';
 import styles from './DatePicker.module.scss';
+import { PickerPopover } from './PickerPopover';
 
 interface DatePickerProps {
   id: string;
@@ -80,14 +81,6 @@ export function DatePicker({
   const today = toDateOnly(new Date());
   const calendarDays = getCalendarDays(visibleMonth);
 
-  useEffect(() => {
-    const handleOutsidePointer = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutsidePointer);
-    return () => document.removeEventListener('mousedown', handleOutsidePointer);
-  }, []);
-
   function showCalendar() {
     setVisibleMonth(monthStart(selectedDate ?? new Date()));
     setOpen(true);
@@ -132,17 +125,11 @@ export function DatePicker({
         <CalendarDays size={18} />
       </span>
       {open && (
-        <section
+        <PickerPopover
           id={dialogId}
-          className={styles.calendar}
-          role="dialog"
-          aria-label={`Choose ${label.toLowerCase()}`}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setOpen(false);
-              inputRef.current?.focus();
-            }
-          }}
+          label={label}
+          anchorRef={rootRef}
+          onClose={() => setOpen(false)}
         >
           <div className={styles.header}>
             <button
@@ -216,7 +203,7 @@ export function DatePicker({
               Today
             </button>
           </div>
-        </section>
+        </PickerPopover>
       )}
     </div>
   );

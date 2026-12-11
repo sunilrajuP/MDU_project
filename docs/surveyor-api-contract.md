@@ -43,6 +43,14 @@ locally. Submission updates the server's survey status but does not transfer tho
 the runbook retains them on the device and warns the surveyor before submission. Background answer
 sync and retry behavior remain enabled.
 
+WHS Check and BFD Selection Wizard must be fully answered before submission. The runbook
+checks the latest local answers (including required sub-fields) rather than trusting stale
+server completion flags. An incomplete card blocks submission and opens a warning listing
+the cards to finish. Other cards remain non-blocking under the temporary submission behavior.
+Submit stays enabled during local autosaves and background sync to avoid flickering while
+entering answers; it waits for local writes after validation and is disabled during submission,
+when offline, when read-only, or when local storage has failed.
+
 When online, Start and Continue call `POST /api/jobs/{jobId}/survey-start` with the numeric job ID as the
 JSON body, then load `GET /api/jobs/{jobId}/survey`. The survey response may identify its
 session with either a numeric ID or a string ID; the client normalizes it to a string.
