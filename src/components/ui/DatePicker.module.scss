@@ -15,12 +15,15 @@
 }
 
 .calendar {
-  position: absolute;
-  z-index: $z-index-dropdown;
-  top: calc(100% + $space-1);
-  left: 0;
+  --picker-viewport-margin: #{$space-3};
+  --picker-gap: #{$space-1};
+
+  position: fixed;
+  z-index: $z-index-dialog + 10;
   box-sizing: border-box;
-  width: min(100%, $calendar-max-width);
+  max-width: $calendar-max-width;
+  max-height: calc(100dvh - #{$space-3 * 2});
+  overflow-y: auto;
   padding: $space-3;
   color: $color-text-primary;
   background: $color-surface;

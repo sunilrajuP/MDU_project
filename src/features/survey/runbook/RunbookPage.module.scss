@@ -56,6 +56,12 @@
   gap: $space-2;
 }
 
+.requiredIndicator {
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+}
+
 .questions {
   display: flex;
   flex-direction: column;

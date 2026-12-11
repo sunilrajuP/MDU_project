@@ -116,8 +116,6 @@ export function NbnSection() {
       </Card>
 
       <Card className={styles.group}>
-        <h3 className={styles.groupTitle}>Relevant plan uploads</h3>
-        <p className={styles.note}>Use the same floor-plan records. No duplicate upload is required.</p>
         <Callout tone={ready === floors.length ? 'success' : 'warning'}>
           {totalSheets === 0 ? 'No plans uploaded' : `${ready}/${floors.length} plans ready`} · {floors.length} configured floors require plan evidence.
         </Callout>

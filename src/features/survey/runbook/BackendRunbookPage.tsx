@@ -9,6 +9,7 @@ import { Callout } from '@/components/ui/Callout';
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Input } from '@/components/ui/Input';
+import { Modal } from '@/components/ui/Modal';
 import inputStyles from '@/components/ui/Input.module.scss';
 import { TimePicker } from '@/components/ui/TimePicker';
 import { StatusChip } from '@/components/ui/StatusChip';
@@ -279,6 +280,10 @@ function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
 const pickerKind = (prompt: string): 'date' | 'time' | undefined =>
   /\bdate\b/i.test(prompt) ? 'date' : /\btime\b/i.test(prompt) ? 'time' : undefined;
 
+function RequiredIndicator({ required }: Readonly<{ required: boolean }>) {
+  return required ? <span className={styles.requiredIndicator}> · Required</span> : null;
+}
+
 function Question({
   item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker,
 }: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time' }>) {
@@ -286,33 +291,34 @@ function Question({
     if (photoTarget) {
       return (
         <div className={styles.question}>
-          <p>{item.prompt}{item.isRequired ? ' *' : ''}</p>
+          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
           {showNote && <Input id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`} label={`Note: ${item.prompt}`}
             value={answer.note} disabled={disabled} onChange={(event) => onChange({ ...answer, note: event.target.value, photo: true })} />}
           <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />
         </div>
       );
     }
-    return <Callout tone="warning">{item.prompt}: photo upload is not available yet.</Callout>;
+    return <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: photo upload is not available yet.</Callout>;
   }
   if (item.answerType === 'DROPDOWN' && !item.choiceOptions?.length) {
-    return <Callout tone="warning">{item.prompt}: no options are configured for this field.</Callout>;
+    return <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: no options are configured for this field.</Callout>;
   }
   if (!['TEXT', 'YES_NO', 'YES_NO_NA', 'DROPDOWN'].includes(item.answerType)) {
-    return <Callout tone="warning">{item.prompt}: unsupported answer type {item.answerType}.</Callout>;
+    return <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: unsupported answer type {item.answerType}.</Callout>;
   }
   return (
     <div className={styles.question}>
       {item.answerType === 'TEXT' && item.options?.length ? (
         <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}>
-          <legend>{item.prompt}{item.isRequired ? ' *' : ''}</legend>
+          <legend>{item.prompt}<RequiredIndicator required={item.isRequired} /></legend>
           {item.options.map((option) => {
             const values = optionValues(answer.value);
             return (
               <Input
                 key={option.key}
                 label={option.label}
-                tag={option.required ? 'Required' : undefined}
+                labelSuffix={<RequiredIndicator required={option.required} />}
+                aria-required={option.required || undefined}
                 inputMode={option.type === 'NUMBER' ? 'numeric' : undefined}
                 value={values[option.key] ?? ''}
                 disabled={disabled}
@@ -329,7 +335,7 @@ function Question({
         <div className={inputStyles.field}>
           <label htmlFor={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={inputStyles.label}>
             {item.prompt}
-            {(item.isRequired || showRequiredTag) && <span className={inputStyles.tag}> · Required</span>}
+            <RequiredIndicator required={item.isRequired || showRequiredTag} />
           </label>
           {picker === 'date' ? (
             <DatePicker
@@ -355,16 +361,18 @@ function Question({
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
-          tag={item.isRequired || showRequiredTag ? 'Required' : undefined}
+          labelSuffix={<RequiredIndicator required={item.isRequired || showRequiredTag} />}
+          aria-required={item.isRequired || undefined}
           value={answer.value}
           disabled={disabled}
           onChange={(event) => onChange({ ...answer, value: event.target.value })}
         />
       ) : item.answerType === 'YES_NO' || item.answerType === 'YES_NO_NA' ? (
         <>
-          <p>{item.prompt}{item.isRequired ? ' *' : ''}</p>
+          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
           <ChoiceGroup
             label={item.prompt}
+            required={item.isRequired}
             options={item.answerType === 'YES_NO'
               ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
               : [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }, { value: 'N/A', label: 'N/A' }]}
@@ -375,9 +383,10 @@ function Question({
         </>
       ) : (
         <>
-          <p>{item.prompt}{item.isRequired ? ' *' : ''}</p>
+          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
           <ChoiceGroup
             label={item.prompt}
+            required={item.isRequired}
             options={item.choiceOptions!.map(({ value, label }) => ({ value, label }))}
             value={answer.value || null}
             disabled={disabled}
@@ -425,7 +434,7 @@ function InternalQuestion(props: Readonly<{
         <span className={[styles.internalQuestionIcon, answered ? styles.answered : ''].filter(Boolean).join(' ')} aria-hidden="true">
           {answered ? <Check size={14} /> : '!'}
         </span>
-        <h3>{props.item.prompt}{props.item.isRequired ? ' *' : ''}</h3>
+        <h3>{props.item.prompt}<RequiredIndicator required={props.item.isRequired} /></h3>
         <StatusChip tone={answered ? 'success' : 'warning'}>{answered ? 'Captured' : props.item.isRequired ? 'Missing' : 'Pending'}</StatusChip>
         <button
           type="button"
@@ -478,13 +487,15 @@ function floorAnswersFor(record: BackendSurveyRecord, section: SurveySection): R
 
 function sectionProgress(record: BackendSurveyRecord, section: SurveySection, photoKeys: Set<string>) {
   const key = SECTION_KEYS[section.code];
+  const mandatoryCard = key === 'whs' || key === 'bfd';
   const photoAnswered = (item: SurveyItem, floorCode?: string, unitId?: string) =>
     photoKeys.has(`${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}`);
   const progressItems = key === 'nbnDesign' ? section.items.filter((item) => item.answerType !== 'PHOTO') : section.items;
   const serverCount = progressItems.filter((item) => {
     const draft = pendingAnswer(record, section.id, item.id);
     return draft ? isItemValueComplete(item, draft.value)
-      : item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered;
+      : item.options?.length || (mandatoryCard && item.answerType !== 'PHOTO')
+        ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered;
   }).length;
   const floors = section.repeatPerFloor ? floorsFor(record, section) : [];
   const units = key === 'internal'
@@ -536,6 +547,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const sentProgress = useRef<number | null>(null);
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState('');
+  const [incompleteCards, setIncompleteCards] = useState<string[]>([]);
   const [record, setRecord] = useState<BackendSurveyRecord>();
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
@@ -827,10 +839,19 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     }
   }, [jobRef, saveAnswers, saveFloorConfiguration, setCurrent, storageError, userId]);
 
-  // Submit is allowed even when answers remain pending locally.
+  // Background saves do not disable Submit; wait for local writes after validating the mandatory cards.
   const submit = async () => {
     const current = recordRef.current;
-    if (!current || !userId || submitting) return;
+    if (!current || !userId || submitting || preparingSubmit) return;
+    const incomplete = current.survey.sections
+      .filter((section) => section.code === 'WHS' || section.code === 'BFD_WIZARD')
+      .filter((section) => !sectionProgress(current, section, photoKeys).done)
+      .sort((left, right) => left.sortOrder - right.sortOrder);
+    if (incomplete.length) {
+      setSubmitError('');
+      setIncompleteCards(incomplete.map((section) => section.title));
+      return;
+    }
     setPreparingSubmit(true);
     setSubmitError('');
     try {
@@ -967,7 +988,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       let target = targetIds.map((id) => document.getElementById(id)).find(Boolean) ?? null;
       if (!target && root) {
         target = Array.from(root.querySelectorAll<HTMLElement>('p, label, h4'))
-          .find((el) => (el.textContent ?? '').replace(/\s*\*$/, '').trim() === prompt) ?? null;
+          .find((el) => (el.textContent ?? '').replace(/\s*(?:\*|· Required)$/, '').trim() === prompt) ?? null;
       }
       (target ?? root)?.scrollIntoView?.({ behavior: 'smooth', block: target ? 'center' : 'start' });
       const field = target?.matches('input, textarea, button')
@@ -1057,8 +1078,19 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     <RunbookShell
       jobRef={jobRef}
       onContinue={() => void submit()}
-      continueDisabled={readOnly || submitting || preparingSubmit || busy || writing || !online || !!storageError}
+      continueDisabled={readOnly || submitting || preparingSubmit || !online || !!storageError}
     >
+      {incompleteCards.length > 0 && (
+        <Modal
+          size="sm"
+          title="Complete mandatory sections"
+          onClose={() => setIncompleteCards([])}
+          footer={<Button type="button" onClick={() => setIncompleteCards([])}>OK</Button>}
+        >
+          <p>Please complete all answers in the mandatory sections before submitting:</p>
+          <ul>{incompleteCards.map((title) => <li key={title}>{title}</li>)}</ul>
+        </Modal>
+      )}
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
       {pendingCount > 0 && <Callout tone="warning">
         Some survey changes are still saved only on this device. Submit will not include those unsynced changes; they will remain stored locally.
@@ -1080,7 +1112,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         : 'Unit and floor drafts from an earlier survey session remain on this device and are not sent with this survey.'}</Callout>}
       {!!record.archivedUnitDrafts?.length && <Callout tone="warning">Floor and unit drafts from earlier survey sessions remain on this device.</Callout>}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
-      {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>}
+      {/* {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>} */}
       {!online && <Callout tone="warning">{browserOnline
         ? 'Network sync is paused: answers are saved on this device and will sync when Network is on.'
         : 'Offline: answers are saved on this device and will sync when connected.'}</Callout>}

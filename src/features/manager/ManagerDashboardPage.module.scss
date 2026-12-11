@@ -158,14 +158,21 @@
 .tooltip {
   position: absolute;
   z-index: 1;
-  transform: translate(-50%, calc(-100% - 8px));
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
   padding: $space-1 $space-2;
   border: 1px solid $color-border;
   border-radius: $radius-sm;
   background: $color-surface-muted;
   color: $color-text-primary;
   font-size: $font-size-xs;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: center;
   pointer-events: none;
 }
 

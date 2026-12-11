@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { Clock } from 'lucide-react';
 import field from './FormField.module.scss';
 import dateStyles from './DatePicker.module.scss';
 import styles from './TimePicker.module.scss';
+import { PickerPopover } from './PickerPopover';
 
 interface TimePickerProps {
   id: string;
@@ -48,14 +49,6 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
   const parts = parseTime(value);
   const current: Parts = parts ?? { hour: 12, minute: 0, period: 'AM' };
   const dialogId = `${id}-time`;
-
-  useEffect(() => {
-    const handleOutsidePointer = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutsidePointer);
-    return () => document.removeEventListener('mousedown', handleOutsidePointer);
-  }, []);
 
   const set = (patch: Partial<Parts>) => onChange(toValue({ ...current, ...patch }));
 
@@ -113,17 +106,12 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
       />
       <span className={field.icon} aria-hidden="true"><Clock size={18} /></span>
       {open && (
-        <section
+        <PickerPopover
           id={dialogId}
-          className={`${dateStyles.calendar} ${styles.popover}`}
-          role="dialog"
-          aria-label={`Choose ${label.toLowerCase()}`}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setOpen(false);
-              inputRef.current?.focus();
-            }
-          }}
+          className={styles.popover}
+          label={label}
+          anchorRef={rootRef}
+          onClose={() => setOpen(false)}
         >
           <div className={styles.columns}>
             <div className={styles.column} role="group" aria-label="Hour">
@@ -145,7 +133,7 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
               Done
             </button>
           </div>
-        </section>
+        </PickerPopover>
       )}
     </div>
   );

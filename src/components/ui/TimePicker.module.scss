@@ -34,6 +34,10 @@
     background: $color-purple-accent;
     outline: none;
   }
+
+  &:not(:disabled):not(:focus-visible):hover {
+    outline: none;
+  }
 }
 
 .selected {
