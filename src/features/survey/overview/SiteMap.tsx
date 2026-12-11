@@ -1,7 +1,38 @@
+import { useEffect, useState } from 'react';
 import { ArrowUp, LocateFixed } from 'lucide-react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import styles from './SiteMap.module.scss';
 
 export type Basemap = 'terrain' | 'satellite';
+
+// Free tile sources, no API key: OpenStreetMap for the street map, Esri World Imagery for satellite.
+const TILES: Record<Basemap, { url: string; attribution: string; maxZoom: number }> = {
+  terrain: {
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19,
+  },
+  satellite: {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 19,
+  },
+};
+
+// Bundlers rewrite asset URLs, so Leaflet's default icon must be pointed at the imported files.
+const PIN_ICON = L.icon({
+  iconUrl: markerIcon,
+  iconRetinaUrl: markerIcon2x,
+  shadowUrl: markerShadow,
+  iconSize: [25, 41],
+  iconAnchor: [12, 41],
+  shadowSize: [41, 41],
+});
 
 interface SiteMapProps {
   jobRef: string;
@@ -12,6 +43,8 @@ interface SiteMapProps {
   onLocate?: () => void;
   /** Job coordinates from the backend; when given, a live map centred on them replaces the illustration. */
   location?: { latitude: number; longitude: number };
+  /** When given, the pin on the live map is draggable and this receives the new position. */
+  onLocationChange?: (location: { latitude: number; longitude: number }) => void;
 }
 
 // Illustration coordinates (the Figma map frame, 716 wide). The pin sits on Bourke Street.
@@ -33,17 +66,66 @@ const STREET_LABELS: { text: string; x: number; y: number; strong?: boolean }[] 
   { text: 'Spring St', x: 407, y: 570 },
 ];
 
+/** Re-centres the map when the saved location changes (MapContainer only reads `center` once). */
+function Recenter({ position }: Readonly<{ position: [number, number] }>) {
+  const map = useMap();
+  useEffect(() => {
+    map.setView(position);
+  }, [map, position]);
+  return null;
+}
+
+/** Live Leaflet / OpenStreetMap map with a draggable marker; reports the dropped position through `onChange`. */
+function DraggableMap({ jobRef, basemap, location, onChange }: Readonly<{
+  jobRef: string;
+  basemap: Basemap;
+  location: { latitude: number; longitude: number };
+  onChange: (location: { latitude: number; longitude: number }) => void;
+}>) {
+  const [position, setPosition] = useState<[number, number]>([location.latitude, location.longitude]);
+  // Follow the saved location (e.g. after a refetch) without fighting the marker while it is being dragged.
+  useEffect(() => {
+    setPosition([location.latitude, location.longitude]);
+  }, [location.latitude, location.longitude]);
+  const tiles = TILES[basemap];
+
+  return (
+    // `isolate` keeps Leaflet's internal z-indexes below the basemap toggle, compass and dialogs.
+    <section className={styles.svg} style={{ isolation: 'isolate' }} aria-label={`Map of the site for ${jobRef}`}>
+      <MapContainer center={position} zoom={17} scrollWheelZoom style={{ width: '100%', height: '100%' }}>
+        <TileLayer key={basemap} url={tiles.url} attribution={tiles.attribution} maxZoom={tiles.maxZoom} />
+        <Recenter position={position} />
+        <Marker
+          position={position}
+          icon={PIN_ICON}
+          draggable
+          title="Drag to move the site location"
+          eventHandlers={{
+            dragend: (event) => {
+              const { lat, lng } = (event.target as L.Marker).getLatLng();
+              setPosition([lat, lng]);
+              onChange({ latitude: lat, longitude: lng });
+            },
+          }}
+        />
+      </MapContainer>
+    </section>
+  );
+}
+
 /**
- * Stylised site map (matches the Figma illustration). It is a static drawing, not a live map:
- * a real tile map is tracked in docs/surveyor-backlog.md.
+ * Site map. With coordinates and an `onLocationChange` it is a live, draggable Leaflet map; with coordinates only it
+ * is a read-only embed; otherwise a stylised static illustration (matches the Figma frame).
  */
-export function SiteMap({ jobRef, variant, basemap, onBasemapChange, onLocate, location }: Readonly<SiteMapProps>) {
+export function SiteMap({ jobRef, variant, basemap, onBasemapChange, onLocate, location, onLocationChange }: Readonly<SiteMapProps>) {
   const isPreview = variant === 'preview';
   const pinWidth = 40 + jobRef.length * 7.6;
 
   return (
     <div className={[styles.map, styles[basemap], isPreview ? styles.preview : styles.full].join(' ')}>
-      {location ? (
+      {location && onLocationChange ? (
+        <DraggableMap jobRef={jobRef} basemap={basemap} location={location} onChange={onLocationChange} />
+      ) : location ? (
         <iframe
           className={styles.svg}
           title={`Map of the site for ${jobRef}`}
