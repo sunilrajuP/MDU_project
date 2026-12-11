@@ -38,6 +38,11 @@ The existing section-answer scope contract below is otherwise unchanged.
 
 ## Active survey answer save (backend coordination required)
 
+**Temporary submission behavior:** The runbook may submit while answer or floor changes remain pending
+locally. Submission updates the server's survey status but does not transfer those pending changes;
+the runbook retains them on the device and warns the surveyor before submission. Background answer
+sync and retry behavior remain enabled.
+
 When online, Start and Continue call `POST /api/jobs/{jobId}/survey-start` with the numeric job ID as the
 JSON body, then load `GET /api/jobs/{jobId}/survey`. The survey response may identify its
 session with either a numeric ID or a string ID; the client normalizes it to a string.
@@ -93,8 +98,9 @@ For example, the Internal Network section may contain:
 The backend must accept these scope keys, save the included answers, and return each saved answer
 with matching `itemId`, `floorCode`, and `unitId` (where applicable) in `sections[].savedAnswers`
 or `GET .../responses`. The reserved floor-configuration answer must also be echoed. The client
-confirms every sent value before clearing pending answers or allowing submit. Failed or unconfirmed
-answers remain on the device for retry. Photos attached to local units or floor questions remain
+confirms every sent value before clearing pending answers. Failed or unconfirmed answers remain on
+the device for retry; under the temporary behavior above, they do not block status submission.
+Photos attached to local units or floor questions remain
 device-local and are not uploaded against an unrelated server item.
 
 The Internal Network questionnaire section separates `questions`, `unitQuestions`, and `floorQuestions`.
