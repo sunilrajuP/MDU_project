@@ -70,14 +70,19 @@ export function toSiteInfo(values: SiteInfoValues, original: SiteInfo): Omit<Sit
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE = /^\+?[\d\s().-]+$/;
+export const CONTACT_NAME_MAX_LENGTH = 100;
+export const CONTACT_PHONE_MAX_LENGTH = 25;
 
 /** Contact name and phone are required (the site must be reachable); email must be well formed when given. */
 export function validate(values: SiteInfoValues): SiteInfoErrors {
   const errors: SiteInfoErrors = {};
   if (!values.name.trim()) errors.name = 'Enter the contact name.';
+  else if (values.name.length > CONTACT_NAME_MAX_LENGTH) errors.name = 'Contact name must be 100 characters or fewer.';
   const digits = values.phone.replaceAll(/\D/g, '');
   if (!values.phone.trim()) errors.phone = 'Enter the contact phone number.';
-  else if (digits.length < 8) errors.phone = 'Enter a valid phone number.';
+  else if (values.phone.length > CONTACT_PHONE_MAX_LENGTH) errors.phone = 'Contact phone must be 25 characters or fewer.';
+  else if (!PHONE.test(values.phone.trim()) || digits.length < 8 || digits.length > 15) errors.phone = 'Enter a valid phone number.';
   if (values.email.trim() && !EMAIL.test(values.email.trim())) errors.email = 'Enter a valid email address.';
   return errors;
 }

@@ -51,6 +51,8 @@ Notes:
 
 Each card has a status chip (Missing, Required, Photo pending, Captured), a collapse chevron, and **Confirm item complete** (disabled until valid). The unit header has a "Unit evidence is independent. Missing: …" warning and **Draft · 2/8**.
 
+In the backend runbook, the entire sub-question header toggles the card, including the title, status and chevron. Headers also support Enter and Space. The prompt appears once in the heading; answer controls retain accessible question names, and regular and photo questions both use **Note (Optional)**.
+
 ## B. Floor-level checklist (18, per floor)
 
 | # | Check | Fields |

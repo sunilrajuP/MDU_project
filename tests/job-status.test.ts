@@ -64,7 +64,6 @@ describe('isJobOverdue', () => {
     'assigned_teamlead',
     'assigned_surveyor',
     'in_progress',
-    'pending_qc',
     'returned',
     'approved',
   ] as const)('marks past-due %s jobs overdue', (status) => {
@@ -74,11 +73,11 @@ describe('isJobOverdue', () => {
     expect(isJobOverdue(makeJob(status, '2026-11-18'))).toBe(true);
   });
 
-  it('does not mark submitted jobs overdue', () => {
+  it.each(['submitted', 'pending_qc'] as const)('does not mark past-due %s jobs overdue', (status) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 19, 12));
 
-    expect(isJobOverdue(makeJob('submitted', '2026-11-18'))).toBe(false);
+    expect(isJobOverdue(makeJob(status, '2026-11-18'))).toBe(false);
   });
 
   it.each(['2026-11-19', '2026-11-20', undefined])(

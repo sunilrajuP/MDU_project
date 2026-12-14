@@ -104,6 +104,37 @@ describe('site information start gate', () => {
     expect(screen.getByRole('button', { name: 'Start Survey' })).toHaveProperty('disabled', true);
   });
 
+  it('limits contact fields and rejects oversized or malformed values before saving', async () => {
+    renderFlow();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit contacts & access' }));
+    const name = await screen.findByLabelText('Contact name');
+    const phone = screen.getByLabelText('Contact phone');
+    expect(name).toHaveProperty('maxLength', 100);
+    expect(phone).toHaveProperty('maxLength', 25);
+
+    fireEvent.change(name, { target: { value: 'A'.repeat(101) } });
+    fireEvent.change(phone, { target: { value: '1'.repeat(26) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Contact name must be 100 characters or fewer.')).toBeTruthy();
+    expect(screen.getByText('Contact phone must be 25 characters or fewer.')).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: 'A'.repeat(100) } });
+    fireEvent.change(phone, { target: { value: '12345678abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    fireEvent.change(phone, { target: { value: '1234567890123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    fireEvent.change(phone, { target: { value: '+61 (412) 680-144' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  });
+
   it.each([
     ['in_progress', true, 'Continue Survey'],
     ['returned', false, 'Rework'],

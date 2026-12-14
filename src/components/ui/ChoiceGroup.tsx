@@ -11,6 +11,8 @@ interface BaseProps {
   options: ChoiceOption[];
   disabled?: boolean;
   required?: boolean;
+  error?: string;
+  errorId?: string;
   /** Colour of the selected chip; `warning` is used for "Absent-photo" style states in Figma. */
   selectedTone?: 'brand' | 'warning';
   className?: string;
@@ -33,7 +35,7 @@ interface MultiProps extends BaseProps {
  * Single mode behaves like a radio group; multi mode like a set of toggles.
  */
 export function ChoiceGroup(props: Readonly<SingleProps | MultiProps>) {
-  const { label, options, disabled, required, selectedTone = 'brand', className } = props;
+  const { label, options, disabled, required, error, errorId, selectedTone = 'brand', className } = props;
   const selected = props.multiple ? props.value : props.value ? [props.value] : [];
 
   function toggle(value: string) {
@@ -50,6 +52,8 @@ export function ChoiceGroup(props: Readonly<SingleProps | MultiProps>) {
       role={props.multiple ? 'group' : 'radiogroup'}
       aria-label={label}
       aria-required={!props.multiple && required ? true : undefined}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? errorId : undefined}
     >
       {options.map((option) => {
         const isSelected = selected.includes(option.value);

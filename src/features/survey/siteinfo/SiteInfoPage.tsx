@@ -14,7 +14,7 @@ import {
 import { PATHS } from '@/app/paths';
 import type { GetSiteInfoResponse, SurveyorJobDetail } from '@/types/surveyor';
 import { formatShortDate } from '../format';
-import { markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
+import { CONTACT_NAME_MAX_LENGTH, CONTACT_PHONE_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
 import styles from './SiteInfoPage.module.scss';
 
 interface SiteInfoFormProps {
@@ -87,6 +87,10 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
             tag={tagFor(original.stakeholder.name.fromManager)}
             value={values.name}
             error={errors.name}
+            errorId="contact-name-error"
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? 'contact-name-error' : undefined}
+            maxLength={CONTACT_NAME_MAX_LENGTH}
             onChange={(event) => set('name')(event.target.value)}
             autoComplete="name"
           />
@@ -98,6 +102,10 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
               inputMode="tel"
               value={values.phone}
               error={errors.phone}
+              errorId="contact-phone-error"
+              aria-invalid={!!errors.phone}
+              aria-describedby={errors.phone ? 'contact-phone-error' : undefined}
+              maxLength={CONTACT_PHONE_MAX_LENGTH}
               onChange={(event) => set('phone')(event.target.value)}
               autoComplete="tel"
             />

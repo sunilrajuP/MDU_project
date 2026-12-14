@@ -1,7 +1,7 @@
 import type { AssignmentActor, Job, JobCounts, JobDisplayStatus } from '@/types/domain';
 
 export function isJobOverdue(job: Job): boolean {
-  if (job.status === 'submitted') return false;
+  if (job.status === 'submitted' || job.status === 'pending_qc') return false;
   return isScheduledDatePast(job.scheduledDate);
 }
 
