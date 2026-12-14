@@ -63,12 +63,12 @@ export function JobOverviewPage() {
         </div>
         <h2 className={styles.title}>{job.siteName}</h2>
         <p className={styles.address}>{job.address}</p>
-        <p className={styles.address}>
+        {/* <p className={styles.address}>
           Assigned to {job.assignedTo} ·{' '}
           <span className={styles.sync}>
             <Check size={12} aria-hidden="true" /> Synced {formatClock(job.sync.lastSyncedAt)}
           </span>
-        </p>
+        </p> */}
       </Card>
 
       <div className={styles.columns}>
