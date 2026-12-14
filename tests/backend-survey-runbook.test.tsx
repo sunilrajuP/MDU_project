@@ -127,6 +127,119 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
+  it.each(['unit', 'floor', 'section', 'other-floor'])('toggles full %s question headers and shows prompts once', async (scope) => {
+    const data = survey();
+    const section = data.sections[1];
+    const textItem = { ...section.items[0], prompt: 'Unit Identifier' };
+    const photoItem: SurveyItem = {
+      ...textItem, id: 42, code: 'ENTRY_PHOTO', prompt: 'Representative entry photo',
+      answerType: 'PHOTO', minPhotos: 1, sortOrder: 2,
+    };
+    if (scope === 'floor' || scope === 'other-floor') {
+      section.items = [];
+      section.unitItems = [];
+      section.floorItems = [textItem, photoItem];
+    } else {
+      section.items = [textItem, photoItem];
+    }
+    if (scope === 'section') section.repeatPerFloor = false;
+    if (scope === 'other-floor') {
+      section.code = 'EXTERNAL_NETWORK';
+      section.title = 'External Network';
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    if (scope !== 'section') configureFloor('GF');
+
+    for (const item of [textItem, photoItem]) {
+      const card = within(screen.getByRole('region', { name: item.prompt }));
+      const heading = card.getByRole('heading', { level: 3 });
+      const toggle = card.getByRole('button', { name: `Collapse ${item.prompt}` });
+      expect(toggle.contains(heading) || heading.contains(toggle)).toBe(true);
+      expect(card.getAllByText(item.prompt)).toHaveLength(1);
+      expect(card.getByRole('textbox', { name: 'Note (Optional)' })).toBeTruthy();
+      const bodyId = toggle.getAttribute('aria-controls');
+      expect(bodyId).toBeTruthy();
+      expect(document.getElementById(bodyId!)).not.toBeNull();
+      fireEvent.click(card.getByText(item.prompt));
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(card.queryByRole('textbox', { name: 'Note (Optional)' })).toBeNull();
+      expect(document.getElementById(bodyId!)).toBeNull();
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      const note = card.getByRole('textbox', { name: 'Note (Optional)' });
+      fireEvent.change(note, { target: { value: 'Retained note' } });
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      fireEvent.click(toggle.querySelector('svg')!);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(toggle);
+      expect(card.getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', 'Retained note');
+      if (item.answerType === 'TEXT') expect(card.getByRole('textbox', { name: item.prompt })).toBeTruthy();
+    }
+  });
+
+  it('shows missing field errors on save for WHS and BFD and advances when completed', async () => {
+    const data = survey();
+    data.sections[0].items = [
+      data.sections[0].items[0],
+      { ...data.sections[0].items[0], id: 13, prompt: 'Site details', answerType: 'TEXT', sortOrder: 2 },
+    ];
+    data.sections[0].items[0].isRequired = false;
+    data.sections[1].sortOrder = 3;
+    data.sections.push({
+      ...data.sections[0], id: 2, code: 'BFD_WIZARD', title: 'BFD Selection Wizard', sortOrder: 2,
+      items: [{
+        ...data.sections[0].items[0], id: 21, sectionId: 2, prompt: 'Unit counts', answerType: 'TEXT',
+        options: [
+          { key: 'residential', label: 'Residential', type: 'NUMBER', required: true },
+          { key: 'commercial', label: 'Commercial', type: 'NUMBER', required: false },
+        ],
+      }],
+    });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        acceptCards(data, JSON.parse(String(init.body)) as SurveyCardAnswers[]);
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    setSimulatedOffline(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const ppe = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
+    expect(ppe.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getAllByText('Please answer this question.')).toHaveLength(2);
+    expect(screen.getByRole('textbox', { name: /Site details/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('button', { name: /WHS Check/, expanded: true })).toBeTruthy();
+    fireEvent.click(within(ppe).getByRole('radio', { name: 'No' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: '  ' } });
+    expect(screen.getAllByText('Please answer this question.')).toHaveLength(1);
+    fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: 'Checked' } });
+    expect(screen.queryByText('Please answer this question.')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: true })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Please complete this field.')).toHaveLength(2);
+    fireEvent.change(screen.getByRole('textbox', { name: /Residential/ }), { target: { value: '0' } });
+    await waitFor(async () => {
+      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(saved?.pending['2:21']?.value).toContain('"residential":"0"');
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('textbox', { name: /Residential/ }).getAttribute('aria-invalid')).toBeNull();
+    expect(screen.getByRole('textbox', { name: /Commercial/ }).getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Please complete this field.')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: /Commercial/ }), { target: { value: '2' } });
+    expect(screen.queryByText('Please complete this field.')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: /Internal Network/, expanded: true })).toBeTruthy();
+  });
+
   it.each(['WHS', 'BFD_WIZARD', 'both'])('blocks submit with a warning when %s is incomplete', async (code) => {
     const data = survey();
     data.sections[0].items = [data.sections[0].items[0]];
@@ -225,7 +338,7 @@ describe('backend survey runbook', () => {
     expect(submit).toHaveProperty('disabled', false);
   });
 
-  it('counts NBN questions separately from the photo evidence blocker', async () => {
+  it('includes the NBN plan photo in the card count', async () => {
     const data = survey();
     data.sections.push({
       id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
@@ -238,22 +351,114 @@ describe('backend survey runbook', () => {
         })),
         {
           id: 73, sectionId: 6, code: 'NBN-PLAN-PHOTO', prompt: 'Relevant plan uploads',
-          answerType: 'PHOTO', isRequired: true, minPhotos: 1, flagOn: null, sortOrder: 14,
+          answerType: 'PHOTO', isRequired: false, minPhotos: 1, flagOn: null, sortOrder: 14,
           responseValue: null, isAnswered: false, isFlagged: false, note: null,
         },
       ],
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
-    renderPage(makeStore());
+    const store = makeStore();
+    const page = renderPage(store);
 
     const card = await screen.findByRole('button', { name: /NBN Design Inputs/ });
-    expect(await screen.findByText('13 of 13 answered')).toBeTruthy();
-    expect(card.closest('section')?.getAttribute('data-status')).toBe('complete');
-    expect(within(card.closest('section')!).getByText('Completed')).toBeTruthy();
+    expect(await screen.findByText('13 of 14 answered')).toBeTruthy();
+    expect(card.closest('section')?.getAttribute('data-status')).toBe('in_progress');
 
     fireEvent.click(screen.getByRole('button', { name: /Pre-flight Validation/ }));
     fireEvent.click(within(screen.getByRole('region', { name: 'NBN Design Inputs outstanding items' })).getByRole('button'));
     expect(await screen.findByText(/NBN Design Inputs · Photo/)).toBeTruthy();
+
+    await mediaRepo.addOriginal({
+      id: 'nbn-plan', jobRef: job.jobRef!, kind: 'photo', mimeType: 'image/jpeg',
+      context: { sectionKey: 'nbnDesign', itemCode: 'item-73' },
+      capturedAt: '2026-01-01T00:00:00Z', capturedBy: 'Surveyor', durationSec: null,
+      originalBlob: new Blob(['plan'], { type: 'image/jpeg' }),
+    });
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    expect(await screen.findByText('14 of 14 answered')).toBeTruthy();
+  });
+
+  it('captures and reloads NBN plan photos using the survey media endpoint', async () => {
+    const data = survey();
+    data.sections.push({
+      id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
+      repeatPerFloor: false, isCompleted: false,
+      items: [
+        { id: 118, sectionId: 6, code: 'DESIGN', prompt: 'Design notes', answerType: 'TEXT',
+          isRequired: false, minPhotos: 0, flagOn: null, sortOrder: 1,
+          responseValue: 'Recorded', isAnswered: true, isFlagged: false, note: null },
+        { id: 119, sectionId: 6, code: 'RELEVANT_PLAN_UPLOADS', prompt: 'Relevant plan uploads', answerType: 'PHOTO',
+          isRequired: false, minPhotos: 1, flagOn: null, sortOrder: 14,
+          responseValue: null, isAnswered: false, isFlagged: false, note: null },
+      ],
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    window.URL.createObjectURL = URL.createObjectURL;
+    window.URL.revokeObjectURL = URL.revokeObjectURL;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(imageUtils, 'loadImage').mockResolvedValue({
+      element: document.createElement('img'), width: 1200, height: 800, dispose: vi.fn(),
+    });
+    const uploads: { url: string; body: FormData }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/media') && init?.method === 'POST' && init.body instanceof FormData) {
+        uploads.push({ url, body: init.body });
+        return Response.json({ id: 1 });
+      }
+      return Response.json(data);
+    }));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    expect(screen.getByText('1 of 2 answered')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Pre-flight Validation3 items outstanding/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add photo for Design notes' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add photo for Relevant plan uploads' }));
+    fireEvent.change(screen.getByLabelText('Choose photo file'), {
+      target: { files: [new File(['plan'], 'plan.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
+    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
+    expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
+    expect(await screen.findByText('2 of 2 answered')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Pre-flight Validation2 items outstanding/ })).toBeTruthy();
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0].url).toContain('/api/jobs/6/survey-sessions/session-1/media');
+    expect(uploads[0].body.get('itemId')).toBe('119');
+    const [photo] = await mediaRepo.forItem(job.jobRef!, { sectionKey: 'nbnDesign', itemCode: 'item-119' });
+    expect(photo.context.tag).toBe('NBN Design Inputs · RELEVANT_PLAN_UPLOADS');
+
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
+    expect(await screen.findByText('2 of 2 answered')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo for Relevant plan uploads' }));
+    expect(await screen.findByText('1 of 2 answered')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Pre-flight Validation3 items outstanding/ })).toBeTruthy();
+  });
+
+  it('disables NBN plan photo capture on a submitted survey', async () => {
+    const data = survey();
+    data.status = 'Submitted';
+    data.sections.push({
+      id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
+      repeatPerFloor: false, isCompleted: false,
+      items: [{
+        id: 119, sectionId: 6, code: 'RELEVANT_PLAN_UPLOADS', prompt: 'Relevant plan uploads', answerType: 'PHOTO',
+        isRequired: false, minPhotos: 1, flagOn: null, sortOrder: 14,
+        responseValue: null, isAnswered: false, isFlagged: false, note: null,
+      }],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    expect(screen.getByRole('button', { name: 'Add photo for Relevant plan uploads' })).toHaveProperty('disabled', true);
   });
 
   it('marks a fully answered card complete even when the server completion flag is stale', async () => {
@@ -412,7 +617,7 @@ describe('backend survey runbook', () => {
     store.dispatch(surveyorApi.util.resetApiState());
   });
 
-  it('shows Required for the BFD business P2P prompt without changing its required semantics', async () => {
+  it('shows an asterisk for required BFD fields', async () => {
     const data = survey();
     data.sections.push({
       id: 2, code: 'BFD_WIZARD', title: 'BFD Selection Wizard', sortOrder: 2,
@@ -430,8 +635,8 @@ describe('backend survey runbook', () => {
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: false }));
 
-    expect(screen.getByRole('textbox', { name: /^Potential business \(P2P\) locations\?\s*· Required$/ }).getAttribute('aria-required')).not.toBe('true');
-    expect(screen.getByRole('textbox', { name: 'Optional field' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /^Potential business \(P2P\) locations\?\s*\*$/ }).getAttribute('aria-required')).toBe('true');
+    expect(screen.getByRole('textbox', { name: /^Optional field\s*\*$/ }).getAttribute('aria-required')).toBe('true');
   });
 
   it('labels required text, choices and photos consistently while excluding optional questions', async () => {
@@ -459,19 +664,19 @@ describe('backend survey runbook', () => {
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /External Network/, expanded: false }));
 
-    const requiredText = screen.getByRole('textbox', { name: /^Required text\s*· Required$/ });
+    const requiredText = screen.getByRole('textbox', { name: /^Required text\s*\*$/ });
     const optionalText = screen.getByRole('textbox', { name: 'Optional text' });
     expect(requiredText.getAttribute('aria-required')).toBe('true');
     expect(optionalText.getAttribute('aria-required')).not.toBe('true');
     for (const kind of ['yes no', 'yes no na', 'dropdown']) {
       const requiredGroup = screen.getByRole('radiogroup', { name: `Required ${kind}` });
       const optionalGroup = screen.getByRole('radiogroup', { name: `Optional ${kind}` });
-      expect(requiredGroup.previousElementSibling?.textContent).toBe(`Required ${kind} · Required`);
+      expect(requiredGroup.previousElementSibling?.textContent).toBe(`Required ${kind} *`);
       expect(optionalGroup.previousElementSibling?.textContent).toBe(`Optional ${kind}`);
       expect(requiredGroup.getAttribute('aria-required')).toBe('true');
       expect(optionalGroup.getAttribute('aria-required')).not.toBe('true');
     }
-    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Required photo · Required')).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Required photo *')).toBeTruthy();
     expect(screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === 'Optional photo')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add photo for Required photo' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add photo for Optional photo' })).toBeTruthy();
@@ -479,6 +684,8 @@ describe('backend survey runbook', () => {
 
   it('marks required text subfields independently of optional subfields', async () => {
     const data = survey();
+    data.sections[0].code = 'EXTERNAL_NETWORK';
+    data.sections[0].title = 'External Network';
     data.sections[0].items = [{
       ...data.sections[0].items[0], prompt: 'Counts', answerType: 'TEXT', options: [
         { key: 'residential', label: 'Residential', type: 'NUMBER', required: true },
@@ -487,10 +694,10 @@ describe('backend survey runbook', () => {
     }];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    fireEvent.click(await screen.findByRole('button', { name: /External Network/, expanded: false }));
 
-    expect(screen.getByRole('group', { name: /^Counts\s*· Required$/ })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: /^Residential\s*· Required$/ }).getAttribute('aria-required')).toBe('true');
+    expect(screen.getByRole('group', { name: /^Counts\s*\*$/ })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /^Residential\s*\*$/ }).getAttribute('aria-required')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Commercial' }).getAttribute('aria-required')).not.toBe('true');
   });
 
@@ -507,7 +714,7 @@ describe('backend survey runbook', () => {
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /Sign off/, expanded: false }));
 
-    expect(screen.getByRole('textbox', { name: /^Survey date\s*· Required$/ }).getAttribute('aria-required')).toBe('true');
+    expect(screen.getByRole('textbox', { name: /^Survey date\s*\*$/ }).getAttribute('aria-required')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Survey time' }).getAttribute('aria-required')).toBe('false');
   });
 
@@ -523,7 +730,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fix: Pathway choice' }));
     const choice = screen.getByRole('radiogroup', { name: 'Pathway choice' });
     const prompt = choice.previousElementSibling as HTMLElement;
-    expect(prompt.textContent).toBe('Pathway choice · Required');
+    expect(prompt.textContent).toBe('Pathway choice *');
     const scroll = vi.fn();
     prompt.scrollIntoView = scroll;
     await waitFor(() => expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' }));
@@ -547,16 +754,16 @@ describe('backend survey runbook', () => {
       for (const required of [true, false]) {
         const prompt = `${scope} ${required ? 'required' : 'optional'}`;
         const question = screen.getByRole('region', { name: prompt });
-        const label = required ? new RegExp(`^${prompt}\\s*· Required$`) : prompt;
+        const label = required ? new RegExp(`^${prompt}\\s*\\*$`) : prompt;
         expect(within(question).getByRole('heading', { name: label })).toBeTruthy();
-        const input = within(question).getByRole('textbox', { name: label });
+        const input = within(question).getByRole('textbox', { name: prompt });
         expect(input.getAttribute('aria-required') === 'true').toBe(required);
         const toggle = within(question).getByRole('button', { name: `Collapse ${prompt}` });
         fireEvent.click(toggle);
         expect(within(question).getByRole('heading', { name: label })).toBeTruthy();
-        expect(within(question).queryByRole('textbox', { name: label })).toBeNull();
+        expect(within(question).queryByRole('textbox', { name: prompt })).toBeNull();
         fireEvent.click(within(question).getByRole('button', { name: `Expand ${prompt}` }));
-        expect(within(question).getByRole('textbox', { name: label })).toBeTruthy();
+        expect(within(question).getByRole('textbox', { name: prompt })).toBeTruthy();
       }
     }
   });
@@ -1196,7 +1403,7 @@ describe('backend survey runbook', () => {
     renderPage(store);
     fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
     expect(screen.getAllByRole('note').some((note) =>
-      note.textContent === 'Site photo · Required: photo upload is not available yet.')).toBe(true);
+      note.textContent === 'Site photo *: photo upload is not available yet.')).toBe(true);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     await waitFor(() => expect(requests.some((request) => request.method === 'PUT')).toBe(true), { timeout: 5000 });
     expect(requests[0]).toMatchObject({ url: '/api/jobs/6/survey', method: 'GET' });
@@ -1376,12 +1583,12 @@ describe('backend survey runbook', () => {
     configureFloor('B1');
     const first = screen.getByRole('region', { name: 'Unit B1-01' });
     fireEvent.change(within(first).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'First answer' } });
-    fireEvent.change(within(first).getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'First note' } });
+    fireEvent.change(within(within(first).getByRole('region', { name: 'Floor entry' })).getByRole('textbox', { name: 'Note (Optional)' }), { target: { value: 'First note' } });
     fireEvent.click(within(within(first).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }));
     fireEvent.click(screen.getByRole('button', { name: /Add Unit/ }));
     const second = screen.getByRole('region', { name: 'Unit B1-02' });
     expect(within(second).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
-    expect(within(second).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', '');
+    expect(within(within(second).getByRole('region', { name: 'Floor entry' })).getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', '');
     expect(within(within(second).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
     fireEvent.change(within(second).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Second answer' } });
     fireEvent.click(screen.getByRole('button', { name: /Add Unit/ }));
@@ -1396,7 +1603,7 @@ describe('backend survey runbook', () => {
     renderPage(store);
     fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
     expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'First answer');
-    expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', 'First note');
+    expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('region', { name: 'Floor entry' })).getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', 'First note');
     expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
     expect(within(screen.getByRole('region', { name: 'Unit B1-02' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Second answer');
     expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
@@ -1419,7 +1626,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
     const unit = screen.getByRole('region', { name: 'Unit L1-01' });
     fireEvent.change(within(unit).getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Fifth floor' } });
-    fireEvent.change(within(unit).getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'Optional note' } });
+    fireEvent.change(within(unit).getByRole('textbox', { name: 'Note (Optional)' }), { target: { value: 'Optional note' } });
     expect(within(unit).getByRole('button', { name: 'Add photo for Floor entry' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     dialog = screen.getByRole('dialog', { name: 'Configure floors' });
@@ -1441,7 +1648,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('tab', { name: /L1/ }));
     const restored = screen.getByRole('region', { name: 'Unit L1-01' });
     expect(within(restored).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Fifth floor');
-    expect(within(restored).getByRole('textbox', { name: 'Note: Floor entry' })).toHaveProperty('value', 'Optional note');
+    expect(within(restored).getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', 'Optional note');
     expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
   });
 
@@ -1482,7 +1689,7 @@ describe('backend survey runbook', () => {
     }));
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Note: Floor entry' }), { target: { value: 'Photo note' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note (Optional)' }), { target: { value: 'Photo note' } });
     await waitFor(async () => {
       const saved = await backendSurveyRepo.get('7', 'MDU-000006');
       expect(saved?.survey.sections[1].items[0].note).toBe('Photo note');

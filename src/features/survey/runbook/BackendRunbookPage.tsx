@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Check, ChevronDown, ChevronUp, Settings } from 'lucide-react';
 import { useJobRef } from '@/app/useJobRef';
@@ -184,7 +184,8 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
     itemCode: target.localOnly ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
     floorCode: target.floorCode,
     unitId: target.unitId,
-    tag: `${target.sectionKey === 'internal' ? target.floorCode ?? 'Internal' : 'External'} · ${item.code}`,
+    tag: `${target.sectionKey === 'internal' ? target.floorCode ?? 'Internal'
+      : target.sectionKey === 'nbnDesign' ? 'NBN Design Inputs' : 'External'} · ${item.code}`,
   };
   const [media, setMedia] = useState<MediaAttachment[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -276,24 +277,35 @@ const pickerKind = (prompt: string): 'date' | 'time' | undefined =>
   /\bdate\b/i.test(prompt) ? 'date' : /\btime\b/i.test(prompt) ? 'time' : undefined;
 
 function RequiredIndicator({ required }: Readonly<{ required: boolean }>) {
-  return required ? <span className={styles.requiredIndicator}> · Required</span> : null;
+  return required ? <span className={styles.requiredIndicator}> *</span> : null;
+}
+
+function mandatoryItemComplete(item: SurveyItem, value: string): boolean {
+  if (!item.options?.length) return isItemValueComplete(item, value);
+  const values = optionValues(value);
+  return item.options.every((option) => (values[option.key] ?? '').trim() !== '');
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time' }>) {
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time'; mandatory?: boolean; validate?: boolean; promptInHeader?: boolean }>) {
+  const missing = validate && !mandatoryItemComplete(item, answer.value);
+  const errorId = `survey-error-${item.sectionId}-${item.id}${idSuffix}`;
   if (item.answerType === 'PHOTO') {
     if (photoTarget) {
       return (
-        <div className={styles.question}>
-          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
-          {showNote && <Input id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`} label={`Note: ${item.prompt}`}
+        <div id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.question}>
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>}
+          {showNote && <Input id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`} label="Note (Optional)"
             value={answer.note} disabled={disabled} onChange={(event) => onChange({ ...answer, note: event.target.value, photo: true })} />}
           <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />
         </div>
       );
     }
-    return <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: photo upload is not available yet.</Callout>;
+    return <>
+      <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} />: photo upload is not available yet.</Callout>
+      {validate && !item.isAnswered && <span className={inputStyles.error} role="alert">Please add a photo.</span>}
+    </>;
   }
   if (item.answerType === 'DROPDOWN' && !item.choiceOptions?.length) {
     return <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: no options are configured for this field.</Callout>;
@@ -304,16 +316,24 @@ function Question({
   return (
     <div className={styles.question}>
       {item.answerType === 'TEXT' && item.options?.length ? (
-        <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}>
-          <legend>{item.prompt}<RequiredIndicator required={item.isRequired} /></legend>
-          {item.options.map((option) => {
+        <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}
+          aria-label={promptInHeader ? item.prompt : undefined}>
+          {!promptInHeader && <legend>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></legend>}
+          {item.options.map((option, index) => {
             const values = optionValues(answer.value);
+            const optionMissing = validate && !(values[option.key] ?? '').trim();
+            const optionErrorId = `${errorId}-${index}`;
             return (
               <Input
                 key={option.key}
+                id={`survey-item-${item.sectionId}-${item.id}${idSuffix}-${index}`}
                 label={option.label}
-                labelSuffix={<RequiredIndicator required={option.required} />}
-                aria-required={option.required || undefined}
+                labelSuffix={<RequiredIndicator required={option.required || mandatory} />}
+                aria-required={option.required || mandatory || undefined}
+                aria-invalid={optionMissing || undefined}
+                aria-describedby={optionMissing ? optionErrorId : undefined}
+                error={optionMissing ? 'Please complete this field.' : undefined}
+                errorId={optionErrorId}
                 inputMode={option.type === 'NUMBER' ? 'numeric' : undefined}
                 value={values[option.key] ?? ''}
                 disabled={disabled}
@@ -328,10 +348,10 @@ function Question({
         </fieldset>
       ) : item.answerType === 'TEXT' && picker ? (
         <div className={inputStyles.field}>
-          <label htmlFor={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={inputStyles.label}>
+          {!promptInHeader && <label htmlFor={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={inputStyles.label}>
             {item.prompt}
             <RequiredIndicator required={item.isRequired || showRequiredTag} />
-          </label>
+          </label>}
           {picker === 'date' ? (
             <DatePicker
               id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
@@ -356,18 +376,25 @@ function Question({
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
-          labelSuffix={<RequiredIndicator required={item.isRequired || showRequiredTag} />}
-          aria-required={item.isRequired || undefined}
+          hideLabel={promptInHeader}
+          labelSuffix={<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} />}
+          aria-required={item.isRequired || mandatory || undefined}
+          aria-invalid={missing || undefined}
+          aria-describedby={missing ? errorId : undefined}
+          error={missing ? 'Field is required.' : undefined}
+          errorId={errorId}
           value={answer.value}
           disabled={disabled}
           onChange={(event) => onChange({ ...answer, value: event.target.value })}
         />
       ) : item.answerType === 'YES_NO' || item.answerType === 'YES_NO_NA' ? (
         <>
-          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
           <ChoiceGroup
             label={item.prompt}
-            required={item.isRequired}
+            required={item.isRequired || mandatory}
+            error={missing ? 'Field is required.' : undefined}
+            errorId={errorId}
             options={item.answerType === 'YES_NO'
               ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]
               : [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }, { value: 'N/A', label: 'N/A' }]}
@@ -375,18 +402,22 @@ function Question({
             disabled={disabled}
             onChange={(value) => onChange({ ...answer, value })}
           />
+          {missing && <span id={errorId} className={inputStyles.error} role="alert">Field is required.</span>}
         </>
       ) : (
         <>
-          <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
           <ChoiceGroup
             label={item.prompt}
-            required={item.isRequired}
+            required={item.isRequired || mandatory}
+            error={missing ? 'Field is required.' : undefined}
+            errorId={errorId}
             options={item.choiceOptions!.map(({ value, label }) => ({ value, label }))}
             value={answer.value || null}
             disabled={disabled}
             onChange={(value) => onChange({ ...answer, value })}
           />
+          {missing && <span id={errorId} className={inputStyles.error} role="alert">Field is required.</span>}
         </>
       )}
       
@@ -399,9 +430,7 @@ function Question({
     {showNote && (
         <Input
           id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`}
-          // label={`Note: ${item.prompt}`}
-                    label="Note (Optional)"
-
+          label="Note (Optional)"
           value={answer.note}
           disabled={disabled}
           onChange={(event) => onChange({ ...answer, note: event.target.value })}
@@ -422,27 +451,33 @@ function InternalQuestion(props: Readonly<{
 }>) {
   const [expanded, setExpanded] = useState(true);
   const [photoCount, setPhotoCount] = useState(0);
+  const headerId = useId();
+  const bodyId = `${headerId}-body`;
   const answered = props.item.answerType === 'PHOTO' ? photoCount > 0 || (!props.local && props.item.isAnswered) : props.answer.value.trim() !== '';
   return (
     <section className={styles.internalQuestion} aria-label={props.item.prompt}>
-      <div className={styles.internalQuestionHeader}>
-        <span className={[styles.internalQuestionIcon, answered ? styles.answered : ''].filter(Boolean).join(' ')} aria-hidden="true">
-          {answered ? <Check size={14} /> : '!'}
-        </span>
-        <h3>{props.item.prompt}<RequiredIndicator required={props.item.isRequired} /></h3>
-        <StatusChip tone={answered ? 'success' : 'warning'}>{answered ? 'Captured' : props.item.isRequired ? 'Missing' : 'Pending'}</StatusChip>
+      <h3 className={styles.internalQuestionHeading} aria-labelledby={`${headerId}-title`}>
         <button
           type="button"
-          className={styles.internalQuestionToggle}
+          id={headerId}
+          className={styles.internalQuestionHeader}
           aria-expanded={expanded}
+          aria-controls={bodyId}
           aria-label={`${expanded ? 'Collapse' : 'Expand'} ${props.item.prompt}`}
           onClick={() => setExpanded((open) => !open)}
         >
-          {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          <span className={[styles.internalQuestionIcon, answered ? styles.answered : ''].filter(Boolean).join(' ')} aria-hidden="true">
+            {answered ? <Check size={14} /> : '!'}
+          </span>
+          <span id={`${headerId}-title`} className={styles.internalQuestionTitle}>{props.item.prompt}<RequiredIndicator required={props.item.isRequired} /></span>
+          <StatusChip tone={answered ? 'success' : 'warning'}>{answered ? 'Captured' : props.item.isRequired ? 'Missing' : 'Pending'}</StatusChip>
+          <span className={styles.internalQuestionToggle} aria-hidden="true">
+            {expanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          </span>
         </button>
-      </div>
-      {expanded && <div className={styles.internalQuestionBody}><Question {...props}
-        photoTarget={props.photoTarget && { ...props.photoTarget, disabled: props.disabled ?? props.photoTarget.disabled, onPhotoCount: setPhotoCount }} showNote /></div>}
+      </h3>
+      {expanded && <div id={bodyId} aria-labelledby={headerId} className={styles.internalQuestionBody}><Question {...props}
+        photoTarget={props.photoTarget && { ...props.photoTarget, disabled: props.disabled ?? props.photoTarget.disabled, onPhotoCount: setPhotoCount }} showNote promptInHeader /></div>}
     </section>
   );
 }
@@ -485,12 +520,14 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
   const mandatoryCard = key === 'whs' || key === 'bfd';
   const photoAnswered = (item: SurveyItem, floorCode?: string, unitId?: string) =>
     photoKeys.has(`${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}`);
-  const progressItems = key === 'nbnDesign' ? section.items.filter((item) => item.answerType !== 'PHOTO') : section.items;
+  const progressItems = section.items;
   const serverCount = progressItems.filter((item) => {
+    if (key === 'nbnDesign' && item.answerType === 'PHOTO') return item.isAnswered || photoAnswered(item);
     const draft = pendingAnswer(record, section.id, item.id);
-    return draft ? isItemValueComplete(item, draft.value)
+    const completeValue = mandatoryCard ? mandatoryItemComplete : isItemValueComplete;
+    return draft ? completeValue(item, draft.value)
       : item.options?.length || (mandatoryCard && item.answerType !== 'PHOTO')
-        ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered;
+        ? completeValue(item, item.responseValue ?? '') : item.isAnswered;
   }).length;
   const floors = section.repeatPerFloor ? floorsFor(record, section) : [];
   const units = key === 'internal'
@@ -543,6 +580,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState('');
   const [incompleteCards, setIncompleteCards] = useState<string[]>([]);
+  const [validatedCards, setValidatedCards] = useState<number[]>([]);
   const [record, setRecord] = useState<BackendSurveyRecord>();
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
@@ -1231,6 +1269,10 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                   type="button"
                   disabled={busy || !!storageError}
                   onClick={() => {
+                    if (!readOnly && (key === 'whs' || key === 'bfd')) {
+                      setValidatedCards((cards) => cards.includes(section.id) ? cards : [...cards, section.id]);
+                      if (!sectionProgress(recordRef.current ?? record, section, photoKeys).done) return;
+                    }
                     if (!readOnly) void sync(section.id);
                     setExpanded(SECTION_KEYS[following.code]);
                     window.requestAnimationFrame(() => document.getElementById(`runbook-${SECTION_KEYS[following.code]}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
@@ -1334,9 +1376,15 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                         <Question
                           key={item.id}
                           item={item}
+                          mandatory={key === 'whs' || key === 'bfd'}
+                          validate={validatedCards.includes(section.id)}
                           showRequiredTag={key === 'bfd' && item.prompt === 'Potential business (P2P) locations?'}
                           showNote={NOTE_SECTIONS.has(key)}
-                          photoTarget={PHOTO_SECTIONS.has(key) ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly } : undefined}
+                          photoTarget={PHOTO_SECTIONS.has(key) || (key === 'nbnDesign' && item.answerType === 'PHOTO')
+                            ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
+                                disabled: readOnly, onLocalChange: key === 'nbnDesign'
+                                  ? () => setFloorPhotoRevision((revision) => revision + 1) : undefined }
+                            : undefined}
                           disabled={readOnly}
                           picker={key === 'signoff' ? pickerKind(item.prompt) : undefined}
                           answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />

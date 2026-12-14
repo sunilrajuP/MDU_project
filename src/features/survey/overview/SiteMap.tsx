@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, Maximize, Minimize, Minus, Plus } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
@@ -12,7 +12,7 @@ export type Basemap = 'terrain' | 'satellite';
 
 // Free tile sources, no API key: OpenStreetMap for the street map, Esri World Imagery for satellite.
 const TILES: Record<Basemap, { url: string; attribution: string; maxZoom: number }> = {
-  terrain: {
+terrain: {
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://www.opentopomap.org/copyright">OpenTopoMap</a> contributors',
     maxZoom: 19,
@@ -73,12 +73,13 @@ function Recenter({ position }: Readonly<{ position: [number, number] }>) {
   return null;
 }
 
-/** Live Leaflet / OpenStreetMap map with a draggable marker; reports the dropped position through `onChange`. */
-function DraggableMap({ jobRef, basemap, location, onChange }: Readonly<{
+/** Live map with an optional draggable marker. */
+function LiveMap({ jobRef, basemap, location, onChange, mapRef }: Readonly<{
   jobRef: string;
   basemap: Basemap;
   location: { latitude: number; longitude: number };
-  onChange: (location: { latitude: number; longitude: number }) => void;
+  onChange?: (location: { latitude: number; longitude: number }) => void;
+  mapRef: React.RefObject<L.Map | null>;
 }>) {
   const [position, setPosition] = useState<[number, number]>([location.latitude, location.longitude]);
   // Follow the saved location (e.g. after a refetch) without fighting the marker while it is being dragged.
@@ -88,21 +89,20 @@ function DraggableMap({ jobRef, basemap, location, onChange }: Readonly<{
   const tiles = TILES[basemap];
 
   return (
-    // `isolate` keeps Leaflet's internal z-indexes below the basemap toggle, compass and dialogs.
-    <section className={styles.svg} style={{ isolation: 'isolate' }} aria-label={`Map of the site for ${jobRef}`}>
-      <MapContainer center={position} zoom={17} scrollWheelZoom style={{ width: '100%', height: '100%' }}>
+    <section className={styles.mapSurface} aria-label={`Map of the site for ${jobRef}`}>
+      <MapContainer ref={mapRef} center={position} zoom={17} zoomControl={false} scrollWheelZoom style={{ width: '100%', height: '100%' }}>
         <TileLayer key={basemap} url={tiles.url} attribution={tiles.attribution} maxZoom={tiles.maxZoom} />
         <Recenter position={position} />
         <Marker
           position={position}
           icon={PIN_ICON}
-          draggable
-          title="Drag to move the site location"
+          draggable={!!onChange}
+          title={onChange ? 'Drag to move the site location' : 'Site location'}
           eventHandlers={{
             dragend: (event) => {
               const { lat, lng } = (event.target as L.Marker).getLatLng();
               setPosition([lat, lng]);
-              onChange({ latitude: lat, longitude: lng });
+              onChange?.({ latitude: lat, longitude: lng });
             },
           }}
         />
@@ -112,25 +112,42 @@ function DraggableMap({ jobRef, basemap, location, onChange }: Readonly<{
 }
 
 /**
- * Site map. With coordinates and an `onLocationChange` it is a live, draggable Leaflet map; with coordinates only it
- * is a read-only embed; otherwise a stylised static illustration (matches the Figma frame).
+ * Site map. Coordinates show a live map, with a draggable marker when `onLocationChange` is supplied.
+ * Without coordinates, show a stylised static illustration.
  */
 export function SiteMap({ jobRef, variant, basemap, onBasemapChange, location, onLocationChange }: Readonly<SiteMapProps>) {
   const isPreview = variant === 'preview';
   const pinWidth = 40 + jobRef.length * 7.6;
+  const mapRef = useRef<L.Map>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState(false);
+
+  useEffect(() => {
+    function handleFullscreenChange() {
+      setFullscreen(document.fullscreenElement === containerRef.current);
+      mapRef.current?.invalidateSize();
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    const container = containerRef.current;
+    if (!container) return;
+    setFullscreenError(false);
+    try {
+      if (document.fullscreenElement === container) await document.exitFullscreen();
+      else await container.requestFullscreen();
+    } catch {
+      setFullscreenError(true);
+    }
+  }
 
   return (
-    <div className={[styles.map, styles[basemap], isPreview ? styles.preview : styles.full].join(' ')}>
-      {location && onLocationChange ? (
-        <DraggableMap jobRef={jobRef} basemap={basemap} location={location} onChange={onLocationChange} />
-      ) : location ? (
-        <iframe
-          className={styles.svg}
-          title={`Map of the site for ${jobRef}`}
-          src={`https://maps.google.com/maps?q=${location.latitude},${location.longitude}&z=17&t=${basemap === 'satellite' ? 'k' : 'm'}&output=embed`}
-          loading="lazy"
-          referrerPolicy="no-referrer-when-downgrade"
-        />
+    <div ref={containerRef} className={[styles.map, styles[basemap], isPreview ? styles.preview : styles.full].join(' ')}>
+      {location ? (
+        <LiveMap jobRef={jobRef} basemap={basemap} location={location} onChange={onLocationChange} mapRef={mapRef} />
       ) : (
       <svg
         className={styles.svg}
@@ -213,6 +230,19 @@ export function SiteMap({ jobRef, variant, basemap, onBasemapChange, location, o
           </button>
         ))}
       </div>
+
+      {location && (
+        <div className={styles.controls} role="group" aria-label="Map controls">
+          <button type="button" aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}><Plus size={20} aria-hidden="true" /></button>
+          <button type="button" aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}><Minus size={20} aria-hidden="true" /></button>
+          {document.fullscreenEnabled && (
+            <button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={() => void toggleFullscreen()}>
+              {fullscreen ? <Minimize size={20} aria-hidden="true" /> : <Maximize size={20} aria-hidden="true" />}
+            </button>
+          )}
+        </div>
+      )}
+      {fullscreenError && <p className={styles.mapError} role="alert">Fullscreen is unavailable. Please try again.</p>}
 
       {!isPreview && (
         <div className={styles.compass} aria-hidden="true">

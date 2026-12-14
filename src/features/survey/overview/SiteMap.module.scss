@@ -6,6 +6,13 @@
   overflow: hidden;
   background: $color-surface;
   border-radius: $radius-sm;
+
+  &:fullscreen {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
 }
 
 .preview {
@@ -24,6 +31,43 @@
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.mapSurface {
+  @extend .svg;
+  isolation: isolate;
+}
+
+.controls {
+  position: absolute;
+  top: $space-3;
+  right: $space-3;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+
+  button {
+    @include touch-target;
+    @include focus-visible-ring;
+    display: grid;
+    place-items: center;
+    border: $border-width-default solid $color-border;
+    border-radius: $radius-sm;
+    background: $color-surface-muted;
+    color: $color-text-primary;
+    cursor: pointer;
+  }
+}
+
+.mapError {
+  position: absolute;
+  top: $space-10 + $space-3;
+  left: $space-3;
+  margin: 0;
+  padding: $space-2;
+  border-radius: $radius-sm;
+  background: $color-surface-muted;
+  color: $color-danger;
 }
 
 .block {
@@ -160,8 +204,8 @@
 
 .compass {
   position: absolute;
-  top: $space-3;
-  right: $space-3;
+  bottom: $space-3;
+  left: $space-3;
   display: flex;
   flex-direction: column;
   align-items: center;
