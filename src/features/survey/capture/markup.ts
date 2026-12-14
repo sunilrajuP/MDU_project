@@ -62,6 +62,35 @@ function strokeLine(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: n
   ctx.stroke();
 }
 
+/** Wraps on explicit newlines and spaces; a single word wider than the box is broken by character. */
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const out: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(' ')) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        line = candidate;
+        continue;
+      }
+      if (line) out.push(line);
+      line = '';
+      for (const char of word) {
+        if (line && ctx.measureText(line + char).width > maxWidth) {
+          out.push(line);
+          line = '';
+        }
+        line += char;
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** Fraction of the image width a text label may occupy before wrapping (shared with the on-screen editor). */
+export const TEXT_MAX_FRACTION = 0.5;
+
 function drawLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -70,6 +99,7 @@ function drawLabel(
   color: string,
   scale: number,
   anchor: 'center' | 'start',
+  maxWidth?: number,
 ) {
   const fontSize = 15 * scale;
   ctx.save();
@@ -78,8 +108,10 @@ function drawLabel(
   ctx.textBaseline = 'middle';
   const padX = 10 * scale;
   const padY = 7 * scale;
-  const width = ctx.measureText(text).width + padX * 2;
-  const height = fontSize + padY * 2;
+  const lines = maxWidth ? wrapText(ctx, text, maxWidth - padX * 2) : [text];
+  const lineHeight = fontSize * 1.25;
+  const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + padX * 2;
+  const height = lineHeight * lines.length - (lineHeight - fontSize) + padY * 2;
   const x = anchor === 'center' ? cx - width / 2 : cx;
   const y = cy - height / 2;
   ctx.fillStyle = 'rgba(26, 26, 36, 0.82)';
@@ -90,7 +122,8 @@ function drawLabel(
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = color;
-  ctx.fillText(text, x + padX, cy);
+  const firstLineY = cy - height / 2 + padY + fontSize / 2;
+  lines.forEach((line, index) => ctx.fillText(line, x + padX, firstLineY + index * lineHeight));
   ctx.restore();
 }
 
@@ -116,7 +149,7 @@ export function drawObject(
   ctx.setLineDash(DASH[object.style.lineStyle].map((segment) => segment * scale));
 
   if (object.kind === 'text' || object.kind === 'callout') {
-    drawLabel(ctx, object.text ?? '', x1, y1, color, scale, 'start');
+    drawLabel(ctx, object.text ?? '', x1, y1, color, scale, 'start', Math.max(60 * scale, Math.min(width * TEXT_MAX_FRACTION, width - x1)));
     ctx.restore();
     return;
   }

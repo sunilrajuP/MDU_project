@@ -193,7 +193,7 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
     void mediaRepo.forItem(target.jobRef, context).then((records) => {
       if (active) {
         const photos = records.filter((record) => record.kind === 'photo')
-          .map((record) => ({ id: record.id, kind: record.kind, capturedAt: record.capturedAt, hasMarkup: !!record.markedBlob }));
+          .map((record) => mediaRepo.toAttachment(record));
         setMedia(photos);
         target.onPhotoCount?.(photos.length);
       }
@@ -244,12 +244,7 @@ function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
       tag: `${floorCode} · floor plan`,
     }).then((records) => {
       if (active) {
-        setMedia(records.map((record) => ({
-          id: record.id,
-          kind: record.kind,
-          capturedAt: record.capturedAt,
-          hasMarkup: !!record.markedBlob,
-        })));
+        setMedia(records.map((record) => mediaRepo.toAttachment(record)));
       }
     }).catch((reason: unknown) => {
       if (active) setLoadError(message(reason));

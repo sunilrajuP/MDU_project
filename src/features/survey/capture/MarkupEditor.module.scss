@@ -36,6 +36,93 @@
   cursor: crosshair;
 }
 
+.textLayer {
+  position: absolute;
+  pointer-events: none; // the canvas underneath still receives taps; only the box is interactive
+}
+
+.textBox {
+  position: absolute;
+  transform: translate(0, -50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 4px;
+  border-radius: $radius-xs;
+  background: rgba(26, 26, 36, 0.82);
+  border: 2px dashed var(--markup-white);
+  color: var(--markup-white);
+  pointer-events: auto;
+
+  &[data-color='red'] { color: var(--markup-red); border-color: var(--markup-red); }
+  &[data-color='yellow'] { color: var(--markup-yellow); border-color: var(--markup-yellow); }
+  &[data-color='green'] { color: var(--markup-green); border-color: var(--markup-green); }
+  &[data-color='blue'] { color: var(--markup-blue); border-color: var(--markup-blue); }
+  &[data-color='purple'] { color: var(--markup-purple); border-color: var(--markup-purple); }
+}
+
+.textGrip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 32px;
+  cursor: grab;
+  touch-action: none; // dragging the box must not scroll the modal
+  user-select: none;
+
+  &:active { cursor: grabbing; }
+}
+
+.textField {
+  display: grid;
+  min-width: 0;
+
+  // Hidden mirror sizes the grid cell so the textarea grows with its wrapped content.
+  &::after {
+    content: attr(data-value);
+    grid-area: 1 / 1;
+    visibility: hidden;
+    padding: 2px 4px;
+    font: 700 1em Inter, system-ui, sans-serif;
+    font-size: max(16px, 1em);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.textInput {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  resize: none;
+  overflow: hidden;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: 700 1em Inter, system-ui, sans-serif; // 16px+ is not required: font is >=13px, scaled by the box
+  font-size: max(16px, 1em); // keeps iOS from zooming on focus
+}
+
+.textAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
 .previewTag,
 .stamp {
   position: absolute;

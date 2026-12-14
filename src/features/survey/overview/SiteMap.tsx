@@ -13,8 +13,8 @@ export type Basemap = 'terrain' | 'satellite';
 // Free tile sources, no API key: OpenStreetMap for the street map, Esri World Imagery for satellite.
 const TILES: Record<Basemap, { url: string; attribution: string; maxZoom: number }> = {
   terrain: {
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    attribution: '&copy; <a href="https://www.opentopomap.org/copyright">OpenTopoMap</a> contributors',
     maxZoom: 19,
   },
   satellite: {

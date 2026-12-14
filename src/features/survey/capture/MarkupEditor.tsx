@@ -1,15 +1,18 @@
-import { useEffect, useReducer, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent } from 'react';
 import {
+  Check,
+  GripVertical,
+  Circle,
   Minus,
   MoveUpRight,
   Palette as PaletteIcon,
   Redo2,
   Ruler,
-  Shapes,
   Square,
   Trash2,
   Type,
   Undo2,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -21,6 +24,7 @@ import {
   COLOR_LABEL,
   MARKUP_COLORS,
   MIN_DRAG,
+  TEXT_MAX_FRACTION,
   clamp01,
   commitHistory,
   dragLength,
@@ -57,16 +61,32 @@ const TOOLS: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'line', label: 'Line', icon: Minus },
   { tool: 'arrow', label: 'Arrow', icon: MoveUpRight },
   { tool: 'rect', label: 'Rectangle', icon: Square },
-  { tool: 'shape', label: 'Shape', icon: Shapes },
+  { tool: 'shape', label: 'Circle', icon: Circle },
   { tool: 'dimension', label: 'Dimension', icon: Ruler },
 ];
 
 const STROKE_PX = 4;
+/** Width taken by the grip and the ✓/✗ buttons next to the text field. */
+const TEXT_CONTROLS_PX = 110;
 /** Longest edge of the on-screen canvas backing store. */
 const PREVIEW_EDGE = 1600;
 
+/** Editable, draggable text box shown on the image until the user confirms it. */
+interface TextDraft {
+  point: [number, number];
+  text: string;
+  color: MarkupColor;
+}
+
+interface CanvasBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 interface PendingLabel {
-  kind: 'text' | 'dimension';
+  kind: 'dimension';
   object: MarkupObject;
 }
 
@@ -106,8 +126,12 @@ export function MarkupEditor({
   const [drag, setDrag] = useState<{ start: [number, number]; end: [number, number] } | null>(null);
   const [pending, setPending] = useState<PendingLabel | null>(null);
   const [labelText, setLabelText] = useState('');
+  const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
+  const [canvasBox, setCanvasBox] = useState<CanvasBox | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const textInputRef = useRef<HTMLTextAreaElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [note, setNote] = useState(initialNote);
+  const note = initialNote; // the free-text markup note was removed from the editor; any existing value is preserved
 
   const canvasSize = fitSize(image.width, image.height, PREVIEW_EDGE);
   const objects = history.present;
@@ -134,6 +158,68 @@ export function MarkupEditor({
     }
   }, [image, canvasSize.width, canvasSize.height, objects, drag, pending, tool, color]);
 
+  // The canvas can be letterboxed inside its wrapper, so the text layer tracks the canvas's real rectangle.
+  useLayoutEffect(() => {
+    if (!textDraft) return undefined;
+    const measure = () => {
+      const canvas = canvasRef.current;
+      const wrap = wrapRef.current;
+      if (!canvas || !wrap) return;
+      const c = canvas.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      setCanvasBox({ left: c.left - w.left, top: c.top - w.top, width: c.width, height: c.height });
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (canvasRef.current) observer?.observe(canvasRef.current);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [textDraft !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the Text tool keeps whatever was typed instead of silently dropping it.
+  useEffect(() => {
+    if (tool !== 'text' && textDraft) commitTextDraft();
+  }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function textObject(draft: TextDraft): MarkupObject | null {
+    const text = draft.text.trim();
+    if (!text) return null;
+    return {
+      id: newObjectId(),
+      kind: 'text',
+      points: [draft.point],
+      style: { color: draft.color, widthPx: STROKE_PX, lineStyle: 'solid' },
+      text,
+    };
+  }
+
+  function commitTextDraft() {
+    if (!textDraft) return;
+    const object = textObject(textDraft);
+    setTextDraft(null);
+    if (!object) return;
+    dispatch({ type: 'commit', objects: [...objects, object] });
+    setSelectedId(object.id);
+  }
+
+  function startTextDrag(event: PointerEvent<HTMLElement>) {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveTextDrag(event: PointerEvent<HTMLElement>) {
+    if (!event.currentTarget.hasPointerCapture(event.pointerId) || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const point: [number, number] = [
+      clamp01((event.clientX - rect.left) / rect.width),
+      clamp01((event.clientY - rect.top) / rect.height),
+    ];
+    setTextDraft((current) => (current ? { ...current, point } : current));
+  }
+
   function pointFromEvent(event: PointerEvent<HTMLCanvasElement>): [number, number] {
     const rect = event.currentTarget.getBoundingClientRect();
     return [clamp01((event.clientX - rect.left) / rect.width), clamp01((event.clientY - rect.top) / rect.height)];
@@ -143,11 +229,9 @@ export function MarkupEditor({
     if (pending || saving) return;
     const point = pointFromEvent(event);
     if (tool === 'text') {
-      setPending({
-        kind: 'text',
-        object: { id: newObjectId(), kind: 'text', points: [point], style: { color, widthPx: STROKE_PX, lineStyle: 'solid' } },
-      });
-      setLabelText('');
+      // Tapping the image places the box there; tapping again while editing just moves it.
+      setTextDraft((current) => ({ point, text: current?.text ?? '', color: current?.color ?? color }));
+      requestAnimationFrame(() => textInputRef.current?.focus());
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -186,7 +270,6 @@ export function MarkupEditor({
     const text = labelText.trim();
     setPending(null);
     setLabelText('');
-    if (pending.kind === 'text' && !text) return;
     const object = { ...pending.object, text: withLabel && text ? text : undefined };
     dispatch({ type: 'commit', objects: [...objects, object] });
     setSelectedId(object.id);
@@ -207,7 +290,7 @@ export function MarkupEditor({
     >
       <Callout tone="info">Original photo is always kept</Callout>
 
-      <div className={styles.canvasWrap}>
+      <div ref={wrapRef} className={styles.canvasWrap}>
         <canvas
           ref={canvasRef}
           className={styles.canvas}
@@ -221,6 +304,68 @@ export function MarkupEditor({
         <span className={styles.previewTag}>MARKUP PREVIEW · ORIGINAL PRESERVED</span>
         <span className={styles.stamp}>{stamp}</span>
         <span className={styles.colorDot} data-color={color} aria-hidden="true" />
+        {textDraft && canvasBox && (
+          <div
+            className={styles.textLayer}
+            style={{ left: canvasBox.left, top: canvasBox.top, width: canvasBox.width, height: canvasBox.height }}
+          >
+            <div
+              className={styles.textBox}
+              data-color={textDraft.color}
+              style={{
+                left: `${textDraft.point[0] * 100}%`,
+                top: `${textDraft.point[1] * 100}%`,
+                // Same proportion the exported canvas label uses (15px at 800px wide), kept legible on phones.
+                fontSize: `max(13px, ${(15 * canvasBox.width) / 800}px)`,
+              }}
+            >
+              <span
+                className={styles.textGrip}
+                role="button"
+                aria-label="Drag to move text"
+                onPointerDown={startTextDrag}
+                onPointerMove={moveTextDrag}
+              >
+                <GripVertical size={16} aria-hidden="true" />
+              </span>
+              <div
+                className={styles.textField}
+                data-value={`${textDraft.text || 'Type text'} `}
+                style={{
+                  maxWidth: Math.max(
+                    80,
+                    Math.min(canvasBox.width * TEXT_MAX_FRACTION, canvasBox.width * (1 - textDraft.point[0]) - TEXT_CONTROLS_PX),
+                  ),
+                }}
+              >
+                <textarea
+                  ref={textInputRef}
+                  className={styles.textInput}
+                  value={textDraft.text}
+                  placeholder="Type text"
+                  aria-label="Text label"
+                  rows={1}
+                  autoFocus
+                  onChange={(event) => setTextDraft({ ...textDraft, text: event.target.value })}
+                  onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    commitTextDraft();
+                  } else if (event.key === 'Escape') {
+                    setTextDraft(null);
+                  }
+                }}
+                />
+              </div>
+              <button type="button" className={styles.textAction} aria-label="Place text" onClick={commitTextDraft}>
+                <Check size={16} aria-hidden="true" />
+              </button>
+              <button type="button" className={styles.textAction} aria-label="Discard text" onClick={() => setTextDraft(null)}>
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className={styles.toolbar} role="toolbar" aria-label="Markup tools">
@@ -286,7 +431,7 @@ export function MarkupEditor({
           }}
         >
           <Input
-            label={pending.kind === 'dimension' ? 'Dimension label (optional)' : 'Text label'}
+            label="Dimension label (optional)"
             value={labelText}
             onChange={(event) => setLabelText(event.target.value)}
             autoFocus
@@ -295,7 +440,7 @@ export function MarkupEditor({
             Add
           </Button>
           <Button type="button" variant="ghost" onClick={() => commitPending(false)}>
-            {pending.kind === 'dimension' ? 'Skip label' : 'Cancel'}
+            Skip label
           </Button>
         </form>
       )}
@@ -318,7 +463,6 @@ export function MarkupEditor({
         </div>
       </div>
 
-      <Input label="Markup note" value={note} onChange={(event) => setNote(event.target.value)} />
       <p className={styles.help}>
         Original and marked-up versions will remain separate evidence files. Draft has not been added to the survey.
       </p>
@@ -329,7 +473,11 @@ export function MarkupEditor({
       )}
 
       <footer className={styles.footer}>
-        <Button type="button" disabled={saving} onClick={() => onSave({ objects, note, palette: readPalette(rootRef.current) })}>
+        <Button type="button" disabled={saving} onClick={() => {
+          // A text box still being positioned is included rather than lost.
+          const draftObject = textDraft ? textObject(textDraft) : null;
+          onSave({ objects: draftObject ? [...objects, draftObject] : objects, note, palette: readPalette(rootRef.current) });
+        }}>
           {saving ? 'Saving…' : 'Save markup & Use Photo'}
         </Button>
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
