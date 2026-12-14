@@ -66,6 +66,8 @@ interface BurnInText {
   stamp: string;
   /** e.g. "B1 · unit.entryPhoto" (top-left); included in marked copies only. */
   tag?: string;
+  /** Sequential photo number, burned into the top-left corner of the marked-up copy. */
+  photoNumber?: number;
 }
 
 function burnLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number) {
@@ -85,6 +87,28 @@ function burnLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: nu
   ctx.restore();
 }
 
+/** Photo-number badge; returns its width so the tag can sit beside it. */
+function burnNumber(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, scale: number): number {
+  const fontSize = 20 * scale;
+  ctx.save();
+  ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  const padX = 12 * scale;
+  const height = fontSize + 14 * scale;
+  const width = ctx.measureText(text).width + padX * 2;
+  ctx.fillStyle = 'rgba(26, 26, 36, 0.9)';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2 * scale;
+  ctx.beginPath();
+  ctx.roundRect(x, y, width, height, 8 * scale);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x + padX, y + height / 2);
+  ctx.restore();
+  return width;
+}
+
 /** Draws the (immutable) original plus markup and burned-in stamp/tag onto a fresh canvas. */
 export async function renderMarkedBlob(
   image: LoadedImage,
@@ -102,6 +126,10 @@ export async function renderMarkedBlob(
   drawObjects(ctx, objects, width, height, palette);
   const scale = width / 800;
   burnLabel(ctx, burn.stamp, 16 * scale, height - 16 * scale - (14 * scale + 12 * scale), scale);
-  if (burn.tag) burnLabel(ctx, burn.tag, 16 * scale, 16 * scale, scale);
+  let tagX = 16 * scale;
+  if (burn.photoNumber) {
+    tagX += burnNumber(ctx, `#${burn.photoNumber}`, 16 * scale, 16 * scale, scale) + 8 * scale;
+  }
+  if (burn.tag) burnLabel(ctx, burn.tag, tagX, 16 * scale, scale);
   return canvasToBlob(canvas);
 }

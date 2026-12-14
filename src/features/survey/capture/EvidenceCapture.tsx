@@ -54,7 +54,8 @@ function Thumb({
   const { blob } = useMediaBlob(attachment.id, attachment.hasMarkup);
   const url = useObjectUrl(blob);
   const isPhoto = attachment.kind === 'photo';
-  const label = isPhoto ? (attachment.hasMarkup ? 'Marked-up photo' : 'Original photo · RAW') : 'Video';
+  const number = attachment.photoNumber ? `Photo #${attachment.photoNumber}` : 'Photo';
+  const label = isPhoto ? `${number} · ${attachment.hasMarkup ? 'Marked-up' : 'Original'}` : 'Video';
   return (
     <li className={styles.thumb}>
       <div className={styles.thumbMedia}>

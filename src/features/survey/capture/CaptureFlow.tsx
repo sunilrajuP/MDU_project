@@ -10,6 +10,7 @@ import { CameraStep } from './CameraStep';
 import { PreviewStep } from './PreviewStep';
 import { MarkupEditor, type MarkupResult } from './MarkupEditor';
 import { formatCaptureStamp } from './captureFormat';
+import { FALLBACK_PALETTE } from './markup';
 import { loadImage, renderMarkedBlob, type LoadedImage } from './imageUtils';
 
 export interface CaptureFlowProps {
@@ -64,6 +65,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
   const [step, setStep] = useState<Step>(editMediaId ? 'loading' : 'capture');
   const [captured, setCaptured] = useState<Captured | null>(null);
   const [mediaId, setMediaId] = useState<string | null>(editMediaId ?? null);
+  const [photoNumber, setPhotoNumber] = useState<number>();
   const [capturedAt, setCapturedAt] = useState<string>(() => new Date().toISOString());
   const [image, setImage] = useState<LoadedImage | null>(null);
   const [initialMarkup, setInitialMarkup] = useState<{ objects: MarkupObject[]; note: string }>({ objects: [], note: '' });
@@ -88,6 +90,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
         loaded.dispose();
         return;
       }
+      setPhotoNumber(record.photoNumber ?? await mediaRepo.ensurePhotoNumber(record.id));
       setCapturedAt(record.capturedAt);
       setInitialMarkup({ objects: record.markup?.objects ?? [], note: record.markup?.note ?? '' });
       setImage(loaded);
@@ -101,7 +104,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
   }, [editMediaId, onClose]);
 
   const stamp = formatCaptureStamp(capturedAt, surveyorName);
-  const attachment = (id: string, hasMarkup: boolean): MediaAttachment => ({ id, kind, capturedAt, hasMarkup });
+  const attachment = (id: string, hasMarkup: boolean): MediaAttachment => ({ id, kind, capturedAt, hasMarkup, photoNumber });
 
   function handleCaptured(blob: Blob, durationSec: number | null) {
     setCaptured({ blob, durationSec, capturedAt: new Date().toISOString() });
@@ -115,10 +118,11 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
     setBusy(true);
     setError(undefined);
     const id = mediaId ?? crypto.randomUUID();
+    let newPhotoNumber: number | undefined;
     try {
       // Persist before confirming success; on failure the capture stays in memory for retry.
       if (!mediaId) {
-        await mediaRepo.addOriginal({
+        const stored = await mediaRepo.addOriginal({
           id,
           jobRef,
           kind,
@@ -130,6 +134,8 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
           originalBlob: captured.blob,
         });
         setMediaId(id);
+        newPhotoNumber = stored.photoNumber;
+        setPhotoNumber(newPhotoNumber);
         if (!localOnly && backendUpload) {
           void loadImage(captured.blob)
             .then((loaded) => {
@@ -165,6 +171,16 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
         return;
       }
       const loaded = await loadImage(captured.blob);
+      // Second stored version: numbered copy without annotations. The original blob above is never touched;
+      // a failure here must not lose the capture, and annotating later replaces this copy.
+      if (!mediaId) {
+        try {
+          const numbered = await renderMarkedBlob(loaded, [], FALLBACK_PALETTE, { stamp, tag: context.tag, photoNumber: newPhotoNumber });
+          await mediaRepo.saveMarkedCopy(id, numbered);
+        } catch {
+          /* the numbered copy is regenerated when the photo is next opened or marked up */
+        }
+      }
       setImage(loaded);
       setStep('markup');
     } catch {
@@ -183,12 +199,12 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
     setBusy(true);
     setError(undefined);
     try {
-      const markedBlob = await renderMarkedBlob(image, objects, palette, { stamp, tag: context.tag });
+      const markedBlob = await renderMarkedBlob(image, objects, palette, { stamp, tag: context.tag, photoNumber });
       const markup = { objects, note, updatedAt: new Date().toISOString() };
       await mediaRepo.saveMarkup(mediaId, markedBlob, markup);
       if (!localOnly && backendUpload) {
         // The media API has no markup endpoint: the marked-up copy is uploaded as its own photo, the original stays.
-        void uploadSurveyMedia({ ...backendUpload, file: markedBlob, metadata: { capturedAt: markup.updatedAt, width: image.width, height: image.height } })
+        void uploadSurveyMedia({ ...backendUpload, kind: 'MARKUP', file: markedBlob, metadata: { capturedAt: markup.updatedAt, width: image.width, height: image.height } })
           .unwrap()
           .then(() => mediaRepo.markSynced(mediaId))
           .catch(() => mediaRepo.markFailed(mediaId));

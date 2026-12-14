@@ -262,6 +262,8 @@ export interface MediaAttachment {
   kind: MediaKind;
   capturedAt: string;
   hasMarkup: boolean;
+  /** Sequential photo number within the job (capture/upload order). */
+  photoNumber?: number;
 }
 
 export interface UploadMediaMeta {
