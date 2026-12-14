@@ -12,6 +12,7 @@ import { matchingAssignmentNames } from '@/features/jobs/assignmentName';
 import { canEditJob } from '@/config/rules/assignment';
 import type { Job } from '@/types/domain';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { useNotification } from '@/components/ui/notificationContext';
 import { PATHS } from '@/app/paths';
@@ -311,7 +312,10 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
     }
   }
 
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const isDirty = !job && Boolean(siteName || address || scheduledDate || selectedAssignee || notes);
   const goBack = () => navigate(PATHS.LOGIN === backPath ? '/' : backPath);
+  const handleCancel = () => (isDirty ? setConfirmCancel(true) : goBack());
 
   return (
     <div className={styles.page}>
@@ -418,11 +422,21 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
           <Button type="submit" form="create-job-form" disabled={submitting}>
             {job ? (submitting ? 'Updating...' : 'Update') : (submitting ? 'Creating…' : 'Create Job')}
           </Button>
-          <Button type="button" variant="outline" onClick={goBack} disabled={submitting}>
+          <Button type="button" variant="outline" onClick={handleCancel} disabled={submitting}>
             Cancel
           </Button>
         </div>
       </footer>
+      {confirmCancel && (
+        <ConfirmDialog
+          title="Cancel job creation?"
+          message="Are you sure you want to cancel? Your filled data will be lost."
+          confirmLabel="Yes"
+          cancelLabel="No"
+          onConfirm={goBack}
+          onCancel={() => setConfirmCancel(false)}
+        />
+      )}
     </div>
   );
 }
