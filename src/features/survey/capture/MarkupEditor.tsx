@@ -9,6 +9,7 @@ import {
   Redo2,
   Ruler,
   Square,
+  Triangle,
   Trash2,
   Type,
   Undo2,
@@ -18,12 +19,13 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Input } from '@/components/ui/Input';
-import type { MarkupColor, MarkupObject } from '@/types/surveyor';
+import type { MarkupBlockType, MarkupColor, MarkupObject, MarkupObjectColor } from '@/types/surveyor';
 import { fitSize, readPalette, type LoadedImage } from './imageUtils';
 import {
   COLOR_LABEL,
   MARKUP_COLORS,
   MIN_DRAG,
+  MARKUP_BLOCKS,
   TEXT_MAX_FRACTION,
   clamp01,
   commitHistory,
@@ -40,7 +42,7 @@ import {
 } from './markup';
 import styles from './MarkupEditor.module.scss';
 
-type Tool = DrawTool | 'text';
+type Tool = DrawTool | 'dimension' | 'text';
 type HistoryAction =
   | { type: 'commit'; objects: MarkupObject[] }
   | { type: 'undo' }
@@ -60,16 +62,81 @@ function historyReducer(state: MarkupHistory, action: HistoryAction): MarkupHist
 const TOOLS: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'line', label: 'Line', icon: Minus },
   { tool: 'arrow', label: 'Arrow', icon: MoveUpRight },
-  { tool: 'rect', label: 'Rectangle', icon: Square },
+  { tool: 'rect', label: 'Box', icon: Square },
   { tool: 'shape', label: 'Circle', icon: Circle },
-  { tool: 'dimension', label: 'Dimension', icon: Ruler },
+  { tool: 'triangle', label: 'Triangle', icon: Triangle },
 ];
+
+function BlockSymbol({ type, color }: Readonly<{ type: MarkupBlockType; color: MarkupObjectColor }>) {
+  const code = MARKUP_BLOCKS.find((block) => block.type === type)?.code ?? 'BFD';
+
+  return (
+    <svg className={styles.blockSymbol} data-color={color} data-block={type} viewBox="0 0 48 48" aria-hidden="true">
+      <text
+        x="24"
+        y="9"
+        textAnchor="middle"
+        fill="currentColor"
+        fontSize={type === 'bfd' ? '11' : '7'}
+        fontWeight="700"
+      >
+        {code}
+      </text>
+      {type === 'bfd' && (
+        <>
+          <rect x="8" y="12" width="32" height="31" fill="var(--markup-white)" stroke="currentColor" strokeWidth="2.8" />
+          <path d="M8 27 C20 27 33 33 33 43" fill="none" stroke="currentColor" strokeWidth="2.8" />
+        </>
+      )}
+      {type === 'sdt' && (
+        <>
+          <rect x="13" y="13" width="22" height="29" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
+          <path d="M15 15 33 40 M33 15 15 40" fill="none" stroke="currentColor" strokeWidth="1.7" />
+        </>
+      )}
+      {type === 'icd' && (
+        <>
+          <rect x="17" y="20" width="14" height="19" fill="currentColor" stroke="currentColor" />
+          <path d="M21.5 21v17 M26.5 21v17" fill="none" stroke="var(--markup-white)" strokeWidth="1.3" />
+        </>
+      )}
+      {type === 'ntd' && (
+        <>
+          <rect x="17" y="22" width="14" height="11" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
+          <rect x="22" y="26" width="4" height="3" fill="currentColor" />
+        </>
+      )}
+      {type === 'riser' && (
+        <>
+          <rect x="8" y="13" width="32" height="30" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
+          <path d="m8 22 9-9 M8 32 27 13 M13 43 40 16 M23 43 40 26 M33 43 40 36" fill="none" stroke="currentColor" strokeWidth="2" />
+        </>
+      )}
+      {type === 'conduit' && (
+        <path d="M8 28h31m-7-7 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" />
+      )}
+      {type === 'fire-seal' && (
+        <>
+          <circle cx="24" cy="29" r="8" fill="var(--markup-white)" stroke="currentColor" strokeWidth="2" />
+          <circle cx="24" cy="29" r="2.2" fill="currentColor" />
+        </>
+      )}
+      {type === 'north' && (
+        <>
+          <path d="m24 12-12 30 12-7 12 7z" fill="currentColor" />
+          <path d="m24 20-3 13 3-2 3 2z" fill="var(--markup-white)" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 const STROKE_PX = 4;
 /** Width taken by the grip and the ✓/✗ buttons next to the text field. */
 const TEXT_CONTROLS_PX = 110;
 /** Longest edge of the on-screen canvas backing store. */
 const PREVIEW_EDGE = 1600;
+const MAX_PREVIEW_EDGE = 3200;
 
 /** Editable, draggable text box shown on the image until the user confirms it. */
 interface TextDraft {
@@ -128,6 +195,9 @@ export function MarkupEditor({
   const [labelText, setLabelText] = useState('');
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [canvasBox, setCanvasBox] = useState<CanvasBox | null>(null);
+  const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
+  const [activePanel, setActivePanel] = useState<'draw' | 'blocks' | null>('draw');
+  const [selectedBlock, setSelectedBlock] = useState<MarkupBlockType | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -136,12 +206,32 @@ export function MarkupEditor({
   const canvasSize = fitSize(image.width, image.height, PREVIEW_EDGE);
   const objects = history.present;
 
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const measure = () => {
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(canvasSize.width, Math.ceil(rect.width * window.devicePixelRatio));
+      const next = fitSize(width, Math.round(width * canvasSize.height / canvasSize.width), MAX_PREVIEW_EDGE);
+      setPreviewSize((current) => current?.width === next.width && current.height === next.height ? current : next);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(canvas);
+    return () => {
+      window.removeEventListener('resize', measure);
+      observer?.disconnect();
+    };
+  }, [canvasSize.width, canvasSize.height]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.width = previewSize?.width ?? canvasSize.width;
+    canvas.height = previewSize?.height ?? canvasSize.height;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    canvas.width = canvasSize.width;
-    canvas.height = canvasSize.height;
+    if (!ctx) return;
     const palette = readPalette(rootRef.current);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image.element, 0, 0, canvas.width, canvas.height);
@@ -156,7 +246,7 @@ export function MarkupEditor({
         palette,
       );
     }
-  }, [image, canvasSize.width, canvasSize.height, objects, drag, pending, tool, color]);
+  }, [image, canvasSize.width, canvasSize.height, previewSize, objects, drag, pending, tool, color]);
 
   // The canvas can be letterboxed inside its wrapper, so the text layer tracks the canvas's real rectangle.
   useLayoutEffect(() => {
@@ -228,6 +318,22 @@ export function MarkupEditor({
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (pending || saving) return;
     const point = pointFromEvent(event);
+    if (activePanel === 'blocks') {
+      if (!selectedBlock) return;
+      const block = MARKUP_BLOCKS.find((entry) => entry.type === selectedBlock);
+      if (!block) return;
+      const object: MarkupObject = {
+        id: newObjectId(),
+        kind: 'block',
+        blockType: block.type,
+        points: [point],
+        style: { color: block.color, widthPx: STROKE_PX, lineStyle: 'solid' },
+        text: block.code,
+      };
+      dispatch({ type: 'commit', objects: [...objects, object] });
+      setSelectedId(object.id);
+      return;
+    }
     if (tool === 'text') {
       // Tapping the image places the box there; tapping again while editing just moves it.
       setTextDraft((current) => ({ point, text: current?.text ?? '', color: current?.color ?? color }));
@@ -303,7 +409,6 @@ export function MarkupEditor({
         />
         <span className={styles.previewTag}>MARKUP PREVIEW · ORIGINAL PRESERVED</span>
         <span className={styles.stamp}>{stamp}</span>
-        <span className={styles.colorDot} data-color={color} aria-hidden="true" />
         {textDraft && canvasBox && (
           <div
             className={styles.textLayer}
@@ -369,24 +474,42 @@ export function MarkupEditor({
       </div>
 
       <div className={styles.toolbar} role="toolbar" aria-label="Markup tools">
-        {TOOLS.map(({ tool: value, label, icon: Icon }) => (
-          <button
-            key={value}
-            type="button"
-            className={[styles.tool, tool === value ? styles.toolActive : ''].filter(Boolean).join(' ')}
-            aria-pressed={tool === value}
-            onClick={() => setTool(value)}
-          >
-            <Icon size={20} aria-hidden="true" />
-            <span>{label}</span>
-          </button>
-        ))}
+        <button
+          type="button"
+          className={[styles.tool, activePanel === 'draw' ? styles.toolActive : ''].filter(Boolean).join(' ')}
+          aria-pressed={activePanel === 'draw'}
+          onClick={() => {
+            setActivePanel('draw');
+            setSelectedBlock(null);
+            setTool((current) => (TOOLS.some(({ tool: value }) => value === current) ? current : 'arrow'));
+          }}
+        >
+          <Square size={20} aria-hidden="true" />
+          <span>Draw</span>
+        </button>
+        <button
+          type="button"
+          className={[styles.tool, tool === 'dimension' ? styles.toolActive : ''].filter(Boolean).join(' ')}
+          aria-pressed={tool === 'dimension'}
+          onClick={() => {
+            setActivePanel(null);
+            setSelectedBlock(null);
+            setTool('dimension');
+          }}
+        >
+          <Ruler size={20} aria-hidden="true" />
+          <span>Dimension</span>
+        </button>
         <button
           type="button"
           className={[styles.tool, paletteOpen ? styles.toolActive : ''].filter(Boolean).join(' ')}
           aria-pressed={paletteOpen}
           aria-expanded={paletteOpen}
-          onClick={() => setPaletteOpen((open) => !open)}
+          onClick={() => {
+            setActivePanel(null);
+            setSelectedBlock(null);
+            setPaletteOpen((open) => !open);
+          }}
         >
           <PaletteIcon size={20} aria-hidden="true" />
           <span>Color</span>
@@ -395,12 +518,64 @@ export function MarkupEditor({
           type="button"
           className={[styles.tool, tool === 'text' ? styles.toolActive : ''].filter(Boolean).join(' ')}
           aria-pressed={tool === 'text'}
-          onClick={() => setTool('text')}
+          onClick={() => {
+            setActivePanel(null);
+            setSelectedBlock(null);
+            setTool('text');
+          }}
         >
           <Type size={20} aria-hidden="true" />
           <span>Text</span>
         </button>
+        <button
+          type="button"
+          className={[styles.tool, activePanel === 'blocks' ? styles.toolActive : ''].filter(Boolean).join(' ')}
+          aria-pressed={activePanel === 'blocks'}
+          onClick={() => setActivePanel('blocks')}
+        >
+          <Square size={20} aria-hidden="true" />
+          <span>Blocks</span>
+        </button>
       </div>
+
+      {activePanel === 'draw' && (
+        <div className={styles.subtools} role="toolbar" aria-label="Draw shapes">
+          {TOOLS.map(({ tool: value, label, icon: Icon }) => (
+            <button
+              key={value}
+              type="button"
+              className={[styles.tool, tool === value ? styles.toolActive : ''].filter(Boolean).join(' ')}
+              aria-pressed={tool === value}
+              onClick={() => setTool(value)}
+            >
+              <Icon size={20} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {activePanel === 'blocks' && (
+        <div className={styles.blockPanel} role="group" aria-label="Equipment blocks">
+          <p className={styles.panelHelp}>
+            {selectedBlock ? 'Tap the photo to place the selected block.' : 'Choose a block, then tap the photo to place it.'}
+          </p>
+          <div className={styles.blockOptions}>
+            {MARKUP_BLOCKS.map(({ type: value, label, color: blockColor }) => (
+              <button
+                key={value}
+                type="button"
+                className={[styles.blockOption, selectedBlock === value ? styles.blockOptionActive : ''].filter(Boolean).join(' ')}
+                aria-pressed={selectedBlock === value}
+                onClick={() => setSelectedBlock(value)}
+              >
+                <BlockSymbol type={value} color={blockColor} />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {paletteOpen && (
         <div className={styles.palette} role="radiogroup" aria-label="Markup colour">
