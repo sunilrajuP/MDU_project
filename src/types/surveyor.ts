@@ -237,7 +237,9 @@ export interface MediaContext {
   tag?: string;
 }
 
-export type MarkupKind = 'line' | 'arrow' | 'rect' | 'shape' | 'dimension' | 'callout' | 'text';
+export type MarkupKind = 'line' | 'arrow' | 'rect' | 'shape' | 'triangle' | 'block' | 'dimension' | 'callout' | 'text';
+export type MarkupBlockType = 'bfd' | 'sdt' | 'icd' | 'ntd' | 'riser' | 'conduit' | 'fire-seal' | 'north';
+export type MarkupObjectColor = MarkupColor | 'cyan' | 'orange' | 'navy';
 export type LineStyle = 'solid' | 'dashed' | 'dotted' | 'dashDot' | 'phantom';
 export type MarkupColor = 'red' | 'yellow' | 'green' | 'blue' | 'white' | 'purple';
 
@@ -246,8 +248,9 @@ export interface MarkupObject {
   kind: MarkupKind;
   /** Normalised 0–1 coordinates relative to the image. */
   points: [number, number][];
-  style: { color: MarkupColor; widthPx: number; lineStyle: LineStyle };
+  style: { color: MarkupObjectColor; widthPx: number; lineStyle: LineStyle };
   text?: string;
+  blockType?: MarkupBlockType;
 }
 
 export interface MarkupData {

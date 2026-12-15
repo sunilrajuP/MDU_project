@@ -1,9 +1,17 @@
 // Pure markup engine: vector objects (normalised 0–1 coordinates) -> canvas drawing. No React, no DOM state,
 // so it is unit-testable and the same code renders the live preview and the exported marked-up copy.
 
-import type { LineStyle, MarkupColor, MarkupKind, MarkupObject } from '@/types/surveyor';
+import type {
+  LineStyle,
+  MarkupBlockType,
+  MarkupColor,
+  MarkupKind,
+  MarkupObject,
+  MarkupObjectColor,
+} from '@/types/surveyor';
 
 export const MARKUP_COLORS: MarkupColor[] = ['red', 'yellow', 'green', 'blue', 'white', 'purple'];
+export const MARKUP_PALETTE_COLORS: (MarkupObjectColor | 'bfd')[] = [...MARKUP_COLORS, 'cyan', 'orange', 'navy', 'bfd'];
 
 export const COLOR_LABEL: Record<MarkupColor, string> = {
   red: 'Red',
@@ -15,16 +23,20 @@ export const COLOR_LABEL: Record<MarkupColor, string> = {
 };
 
 /** Fallback hex values; the editor overrides them from CSS custom properties (design tokens). */
-export const FALLBACK_PALETTE: Record<MarkupColor, string> = {
+export const FALLBACK_PALETTE: Palette = {
   red: '#ff767f',
   yellow: '#efc16b',
   green: '#57d69a',
   blue: '#7ab8ff',
   white: '#ffffff',
   purple: '#8a7fff',
+  cyan: '#00bfd0',
+  orange: '#ff6a1a',
+  navy: '#172d4a',
+  bfd: '#1769f5',
 };
 
-export type Palette = Record<MarkupColor, string>;
+export type Palette = Record<MarkupObjectColor | 'bfd', string>;
 
 /** Strokes are authored against this canvas width and scaled for other sizes. */
 const BASE_WIDTH = 800;
@@ -37,8 +49,25 @@ const DASH: Record<LineStyle, number[]> = {
   phantom: [18, 4, 3, 4, 3, 4],
 };
 
-export type DrawTool = Extract<MarkupKind, 'line' | 'arrow' | 'rect' | 'shape' | 'dimension'>;
-export const DRAW_TOOLS: DrawTool[] = ['line', 'arrow', 'rect', 'shape', 'dimension'];
+export type DrawTool = Extract<MarkupKind, 'line' | 'arrow' | 'rect' | 'shape' | 'triangle'>;
+export const DRAW_TOOLS: DrawTool[] = ['line', 'arrow', 'rect', 'shape', 'triangle'];
+
+export const MARKUP_BLOCKS: {
+  type: MarkupBlockType;
+  label: string;
+  code: string;
+  color: MarkupObjectColor;
+  dimensions?: readonly [number, number];
+}[] = [
+  { type: 'bfd', label: 'BFD 450X600', code: 'BFD', color: 'blue', dimensions: [450, 600] },
+  { type: 'sdt', label: 'SDT 300X300', code: 'SDT', color: 'purple', dimensions: [300, 300] },
+  { type: 'icd', label: 'ICD 200X150', code: 'ICD', color: 'cyan', dimensions: [200, 150] },
+  { type: 'ntd', label: 'NTD 180X120', code: 'NTD', color: 'green', dimensions: [180, 120] },
+  { type: 'riser', label: 'Riser 600X450', code: 'RISER', color: 'orange', dimensions: [600, 450] },
+  { type: 'conduit', label: 'Conduit run', code: 'CND', color: 'orange' },
+  { type: 'fire-seal', label: 'Fire seal', code: 'FS', color: 'red' },
+  { type: 'north', label: 'N', code: 'N', color: 'navy' },
+];
 
 /** Drags shorter than this (normalised) are treated as taps and ignored. */
 export const MIN_DRAG = 0.01;
@@ -127,6 +156,138 @@ function drawLabel(
   ctx.restore();
 }
 
+function drawBlockSymbol(
+  ctx: CanvasRenderingContext2D,
+  type: MarkupBlockType,
+  cx: number,
+  cy: number,
+  scale: number,
+  color: string,
+  white: string,
+  code: string,
+  dimensions?: readonly [number, number],
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
+  ctx.setLineDash([]);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+
+  if (dimensions) {
+    // All equipment dimensions use the same visual scale; photos are not physically calibrated.
+    const width = dimensions[0] * 80 / 450;
+    const height = dimensions[1] * 80 / 450;
+    const left = -width / 2;
+    const top = -height / 2;
+    const bottom = height / 2;
+
+    ctx.font = '700 24px Inter, system-ui, sans-serif';
+    ctx.strokeStyle = white;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(code, 0, top - 5);
+    ctx.strokeStyle = color;
+    ctx.lineJoin = 'miter';
+    ctx.fillText(code, 0, top - 5);
+
+    ctx.lineWidth = type === 'bfd' ? 5 : 3;
+    ctx.fillStyle = type === 'icd' ? color : white;
+    ctx.fillRect(left, top, width, height);
+    ctx.strokeRect(left, top, width, height);
+    ctx.beginPath();
+    switch (type) {
+      case 'bfd':
+        ctx.moveTo(left, top + height * 0.5);
+        ctx.bezierCurveTo(left + width * 0.4, top + height * 0.5, left + width * 0.78, top + height * 0.7, left + width * 0.78, bottom);
+        ctx.stroke();
+        break;
+      case 'sdt':
+        ctx.moveTo(left, top);
+        ctx.lineTo(-left, bottom);
+        ctx.moveTo(-left, top);
+        ctx.lineTo(left, bottom);
+        ctx.stroke();
+        break;
+      case 'icd':
+        ctx.strokeStyle = white;
+        ctx.moveTo(left + width / 3, top);
+        ctx.lineTo(left + width / 3, bottom);
+        ctx.moveTo(left + width * 2 / 3, top);
+        ctx.lineTo(left + width * 2 / 3, bottom);
+        ctx.stroke();
+        break;
+      case 'ntd':
+        ctx.fillStyle = color;
+        ctx.fillRect(-width * 0.14, -height * 0.14, width * 0.28, height * 0.28);
+        break;
+      case 'riser':
+        ctx.save();
+        ctx.rect(left, top, width, height);
+        ctx.clip();
+        ctx.beginPath();
+        for (let offset = -height; offset <= width; offset += 14) {
+          ctx.moveTo(left + offset, bottom);
+          ctx.lineTo(left + offset + height, top);
+        }
+        ctx.stroke();
+        ctx.restore();
+        break;
+    }
+    ctx.restore();
+    return;
+  }
+
+  ctx.translate(-24, -24);
+  ctx.lineWidth = 1.6;
+  ctx.font = '700 9px Inter, system-ui, sans-serif';
+  ctx.fillText(code, 24, 9);
+  switch (type) {
+    case 'conduit':
+      ctx.beginPath();
+      ctx.moveTo(8, 28);
+      ctx.lineTo(39, 28);
+      ctx.moveTo(32, 21);
+      ctx.lineTo(39, 28);
+      ctx.lineTo(32, 35);
+      ctx.stroke();
+      break;
+    case 'fire-seal':
+      ctx.fillStyle = white;
+      ctx.beginPath();
+      ctx.arc(24, 29, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(24, 29, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    case 'north':
+      ctx.beginPath();
+      ctx.moveTo(24, 12);
+      ctx.lineTo(12, 42);
+      ctx.lineTo(24, 35);
+      ctx.lineTo(36, 42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = white;
+      ctx.beginPath();
+      ctx.moveTo(24, 20);
+      ctx.lineTo(21, 33);
+      ctx.lineTo(24, 31);
+      ctx.lineTo(27, 33);
+      ctx.closePath();
+      ctx.fill();
+      break;
+  }
+  ctx.restore();
+}
+
 export function drawObject(
   ctx: CanvasRenderingContext2D,
   object: MarkupObject,
@@ -150,6 +311,15 @@ export function drawObject(
 
   if (object.kind === 'text' || object.kind === 'callout') {
     drawLabel(ctx, object.text ?? '', x1, y1, color, scale, 'start', Math.max(60 * scale, Math.min(width * TEXT_MAX_FRACTION, width - x1)));
+    ctx.restore();
+    return;
+  }
+
+  if (object.kind === 'block') {
+    const block = MARKUP_BLOCKS.find((entry) => entry.type === object.blockType);
+    const blockColor = object.blockType === 'bfd' ? palette.bfd : color;
+    const code = block?.dimensions ? block.code : object.text ?? block?.code ?? 'BFD';
+    drawBlockSymbol(ctx, object.blockType ?? 'bfd', x1, y1, scale, blockColor, palette.white, code, block?.dimensions);
     ctx.restore();
     return;
   }
@@ -183,6 +353,14 @@ export function drawObject(
     case 'shape':
       ctx.beginPath();
       ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'triangle':
+      ctx.beginPath();
+      ctx.moveTo((x1 + x2) / 2, Math.min(y1, y2));
+      ctx.lineTo(Math.max(x1, x2), Math.max(y1, y2));
+      ctx.lineTo(Math.min(x1, x2), Math.max(y1, y2));
+      ctx.closePath();
       ctx.stroke();
       break;
     case 'dimension': {

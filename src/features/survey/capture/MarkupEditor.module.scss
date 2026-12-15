@@ -9,6 +9,10 @@
   --markup-blue: #{$color-pill-progress-text};
   --markup-white: #{$color-text-inverse};
   --markup-purple: #{$color-purple-500};
+  --markup-cyan: #{$color-equipment-cyan};
+  --markup-orange: #{$color-equipment-orange};
+  --markup-navy: #{$color-equipment-navy};
+  --markup-bfd: #{$color-equipment-bfd};
 
   display: flex;
   flex-direction: column;
@@ -178,12 +182,80 @@
 
 .toolbar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: $space-1;
   padding: $space-2;
   border-radius: $radius-md;
   background: $color-surface-muted;
   border: $border-width-default solid $color-border;
+}
+
+.subtools,
+.blockPanel {
+  display: grid;
+  gap: $space-2;
+  padding: $space-3;
+  border-radius: $radius-md;
+  background: $color-surface-muted;
+  border: $border-width-default solid $color-border;
+}
+
+.subtools {
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+}
+
+.blockPanel {
+  grid-template-columns: 1fr;
+}
+
+.panelHelp {
+  margin: 0;
+  font-size: $font-size-xs;
+  color: $color-text-faint;
+}
+
+.blockOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.blockOption {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  cursor: pointer;
+}
+
+.blockOptionActive {
+  border-color: $color-purple-500;
+  background: $color-purple-accent;
+  color: $color-purple-500;
+}
+
+.blockSymbol {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  color: var(--markup-white);
+
+  &[data-color='red'] { color: var(--markup-red); }
+  &[data-color='yellow'] { color: var(--markup-yellow); }
+  &[data-color='green'] { color: var(--markup-green); }
+  &[data-color='blue'] { color: var(--markup-blue); }
+  &[data-color='purple'] { color: var(--markup-purple); }
+  &[data-color='cyan'] { color: var(--markup-cyan); }
+  &[data-color='orange'] { color: var(--markup-orange); }
+  &[data-color='navy'] { color: var(--markup-navy); }
+  &[data-block='bfd'] { color: var(--markup-bfd); }
 }
 
 .tool {

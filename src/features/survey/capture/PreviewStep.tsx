@@ -31,7 +31,7 @@ export function PreviewStep({ blob, kind, stamp, busy, error, onRetake, onUse }:
       )}
       <footer className={styles.footer}>
         <Button type="button" onClick={onUse} disabled={busy}>
-          {busy ? 'Saving…' : kind === 'photo' ? 'Use Photo' : 'Use Video'}
+          {busy ? 'Saving…' : kind === 'photo' ? 'Save & Use Photo' : 'Use Video'}
         </Button>
         <Button type="button" variant="outline" onClick={onRetake} disabled={busy}>
           Retake
