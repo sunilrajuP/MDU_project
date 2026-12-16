@@ -57,6 +57,13 @@ function toSuggestion(f: PhotonFeature): AddressSuggestion | null {
   };
 }
 
+function matchesQuery(suggestion: AddressSuggestion, query: string) {
+  const normalize = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const text = normalize(suggestion.full);
+  return normalize(query).split(/\s+/).filter(Boolean).every((term) => text.includes(term));
+}
+
 async function query(q: string, australiaOnly: boolean, signal: AbortSignal) {
   const params = new URLSearchParams({ q, limit: '8', lang: 'en' });
   if (australiaOnly) {
@@ -73,7 +80,7 @@ async function query(q: string, australiaOnly: boolean, signal: AbortSignal) {
     .filter((f) => !australiaOnly || f.properties.countrycode === 'AU')
     .map(toSuggestion)
     .filter((s): s is AddressSuggestion => {
-      if (!s || seen.has(s.full)) return false;
+      if (!s || !matchesQuery(s, q) || seen.has(s.full)) return false;
       seen.add(s.full);
       return true;
     });

@@ -1,38 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Maximize, Minimize, Minus, Plus } from 'lucide-react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
+import { ArrowUp, MapPin, Maximize, Minimize, Minus, Plus } from 'lucide-react';
+import type { StyleSpecification } from 'maplibre-gl';
+import Map, { Marker, type MapRef } from 'react-map-gl/maplibre';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import styles from './SiteMap.module.scss';
 
 export type Basemap = 'terrain' | 'satellite';
 
 // Free tile sources, no API key: OpenStreetMap for the street map, Esri World Imagery for satellite.
-const TILES: Record<Basemap, { url: string; attribution: string; maxZoom: number }> = {
-terrain: {
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.opentopomap.org/copyright">OpenTopoMap</a> contributors',
-    maxZoom: 19,
+const TILES: Record<Basemap, StyleSpecification> = {
+  terrain: {
+    version: 8,
+    sources: {
+      terrain: {
+        type: 'raster',
+        tiles: ['a', 'b', 'c'].map((subdomain) => `https://${subdomain}.tile.opentopomap.org/{z}/{x}/{y}.png`),
+        tileSize: 256,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM, &copy; <a href="https://www.opentopomap.org/copyright">OpenTopoMap</a> (CC-BY-SA)',
+        maxzoom: 17,
+      },
+    },
+    layers: [{ id: 'terrain', type: 'raster', source: 'terrain' }],
   },
   satellite: {
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 19,
+    version: 8,
+    sources: {
+      satellite: {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        attribution: 'Tiles &copy; Esri',
+        maxzoom: 19,
+      },
+    },
+    layers: [{ id: 'satellite', type: 'raster', source: 'satellite' }],
   },
 };
-
-// Bundlers rewrite asset URLs, so Leaflet's default icon must be pointed at the imported files.
-const PIN_ICON = L.icon({
-  iconUrl: markerIcon,
-  iconRetinaUrl: markerIcon2x,
-  shadowUrl: markerShadow,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  shadowSize: [41, 41],
-});
 
 interface SiteMapProps {
   jobRef: string;
@@ -64,49 +68,68 @@ const STREET_LABELS: { text: string; x: number; y: number; strong?: boolean }[] 
   { text: 'Spring St', x: 407, y: 570 },
 ];
 
-/** Re-centres the map when the saved location changes (MapContainer only reads `center` once). */
-function Recenter({ position }: Readonly<{ position: [number, number] }>) {
-  const map = useMap();
-  useEffect(() => {
-    map.setView(position);
-  }, [map, position]);
-  return null;
-}
-
 /** Live map with an optional draggable marker. */
 function LiveMap({ jobRef, basemap, location, onChange, mapRef }: Readonly<{
   jobRef: string;
   basemap: Basemap;
   location: { latitude: number; longitude: number };
   onChange?: (location: { latitude: number; longitude: number }) => void;
-  mapRef: React.RefObject<L.Map | null>;
+  mapRef: React.RefObject<MapRef | null>;
 }>) {
-  const [position, setPosition] = useState<[number, number]>([location.latitude, location.longitude]);
+  const [pendingPosition, setPendingPosition] = useState<{
+    baseLatitude: number;
+    baseLongitude: number;
+    latitude: number;
+    longitude: number;
+  }>();
+  const position: [longitude: number, latitude: number] =
+    pendingPosition?.baseLatitude === location.latitude && pendingPosition.baseLongitude === location.longitude
+      ? [pendingPosition.longitude, pendingPosition.latitude]
+      : [location.longitude, location.latitude];
+
   // Follow the saved location (e.g. after a refetch) without fighting the marker while it is being dragged.
   useEffect(() => {
-    setPosition([location.latitude, location.longitude]);
-  }, [location.latitude, location.longitude]);
-  const tiles = TILES[basemap];
+    const nextPosition: [longitude: number, latitude: number] = [location.longitude, location.latitude];
+    mapRef.current?.flyTo({ center: nextPosition });
+  }, [location.latitude, location.longitude, mapRef]);
+
+  function updateLocation(longitude: number, latitude: number) {
+    setPendingPosition({
+      baseLatitude: location.latitude,
+      baseLongitude: location.longitude,
+      latitude,
+      longitude,
+    });
+    onChange?.({ latitude, longitude });
+  }
 
   return (
     <section className={styles.mapSurface} aria-label={`Map of the site for ${jobRef}`}>
-      <MapContainer ref={mapRef} center={position} zoom={17} zoomControl={false} scrollWheelZoom style={{ width: '100%', height: '100%' }}>
-        <TileLayer key={basemap} url={tiles.url} attribution={tiles.attribution} maxZoom={tiles.maxZoom} />
-        <Recenter position={position} />
+      <Map
+        ref={mapRef}
+        initialViewState={{ longitude: position[0], latitude: position[1], zoom: 17 }}
+        mapStyle={TILES[basemap]}
+        dragRotate={false}
+        scrollZoom
+        onClick={onChange ? (event) => updateLocation(event.lngLat.lng, event.lngLat.lat) : undefined}
+        style={{ width: '100%', height: '100%' }}
+      >
         <Marker
-          position={position}
-          icon={PIN_ICON}
-          draggable={!!onChange}
-          title={onChange ? 'Drag to move the site location' : 'Site location'}
-          eventHandlers={{
-            dragend: (event) => {
-              const { lat, lng } = (event.target as L.Marker).getLatLng();
-              setPosition([lat, lng]);
-              onChange?.({ latitude: lat, longitude: lng });
-            },
-          }}
-        />
-      </MapContainer>
+          longitude={position[0]}
+          latitude={position[1]}
+          anchor="bottom"
+          draggable={Boolean(onChange)}
+          onDragEnd={(event) => updateLocation(event.lngLat.lng, event.lngLat.lat)}
+        >
+          <span
+            className={styles.marker}
+            role="img"
+            aria-label={onChange ? 'Drag to move the site location' : 'Site location'}
+          >
+            <MapPin size={36} aria-hidden="true" />
+          </span>
+        </Marker>
+      </Map>
     </section>
   );
 }
@@ -118,7 +141,7 @@ function LiveMap({ jobRef, basemap, location, onChange, mapRef }: Readonly<{
 export function SiteMap({ jobRef, variant, basemap, onBasemapChange, location, onLocationChange }: Readonly<SiteMapProps>) {
   const isPreview = variant === 'preview';
   const pinWidth = 40 + jobRef.length * 7.6;
-  const mapRef = useRef<L.Map>(null);
+  const mapRef = useRef<MapRef | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState(false);
@@ -126,7 +149,7 @@ export function SiteMap({ jobRef, variant, basemap, onBasemapChange, location, o
   useEffect(() => {
     function handleFullscreenChange() {
       setFullscreen(document.fullscreenElement === containerRef.current);
-      mapRef.current?.invalidateSize();
+      mapRef.current?.getMap().resize();
     }
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);

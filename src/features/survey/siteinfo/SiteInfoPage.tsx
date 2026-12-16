@@ -14,7 +14,7 @@ import {
 import { PATHS } from '@/app/paths';
 import type { GetSiteInfoResponse, SurveyorJobDetail } from '@/types/surveyor';
 import { formatShortDate } from '../format';
-import { CONTACT_NAME_MAX_LENGTH, CONTACT_PHONE_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
+import { CONTACT_NAME_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
 import styles from './SiteInfoPage.module.scss';
 
 interface SiteInfoFormProps {
@@ -81,13 +81,15 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
       <Card className={styles.card}>
         <h2 className={styles.heading}>Stakeholder &amp; contact</h2>
         <div className={styles.grid}>
-          <Input
-            label="Stakeholder / role"
-            tag={tagFor(original.stakeholder.role.fromManager)}
-            value={values.role}
-            onChange={(event) => set('role')(event.target.value)}
-          />
-          <div>
+          <div className={styles.full}>
+            <Input
+              label="Stakeholder / role"
+              tag={tagFor(original.stakeholder.role.fromManager)}
+              value={values.role}
+              onChange={(event) => set('role')(event.target.value)}
+            />
+          </div>
+          <div className={styles.full}>
             <Input
               label="Contact name"
               tag={tagFor(original.stakeholder.name.fromManager)}
@@ -115,9 +117,6 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
               onChange={(event) => set('phone')(event.target.value)}
               autoComplete="tel"
             />
-            <p className={styles.hint} id="contact-phone-hint">
-              {values.phone.length} / {CONTACT_PHONE_MAX_LENGTH} Enter a valid phone number.
-            </p>
           </div>
           <div className={styles.full}>
             <Input

@@ -19,7 +19,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Input } from '@/components/ui/Input';
-import type { MarkupBlockType, MarkupColor, MarkupObject, MarkupObjectColor } from '@/types/surveyor';
+import type { MarkupBlockType, MarkupColor, MarkupObject } from '@/types/surveyor';
 import { fitSize, readPalette, type LoadedImage } from './imageUtils';
 import {
   COLOR_LABEL,
@@ -66,70 +66,6 @@ const TOOLS: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'shape', label: 'Circle', icon: Circle },
   { tool: 'triangle', label: 'Triangle', icon: Triangle },
 ];
-
-function BlockSymbol({ type, color }: Readonly<{ type: MarkupBlockType; color: MarkupObjectColor }>) {
-  const code = MARKUP_BLOCKS.find((block) => block.type === type)?.code ?? 'BFD';
-
-  return (
-    <svg className={styles.blockSymbol} data-color={color} data-block={type} viewBox="0 0 48 48" aria-hidden="true">
-      <text
-        x="24"
-        y="9"
-        textAnchor="middle"
-        fill="currentColor"
-        fontSize={type === 'bfd' ? '11' : '7'}
-        fontWeight="700"
-      >
-        {code}
-      </text>
-      {type === 'bfd' && (
-        <>
-          <rect x="8" y="12" width="32" height="31" fill="var(--markup-white)" stroke="currentColor" strokeWidth="2.8" />
-          <path d="M8 27 C20 27 33 33 33 43" fill="none" stroke="currentColor" strokeWidth="2.8" />
-        </>
-      )}
-      {type === 'sdt' && (
-        <>
-          <rect x="13" y="13" width="22" height="29" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
-          <path d="M15 15 33 40 M33 15 15 40" fill="none" stroke="currentColor" strokeWidth="1.7" />
-        </>
-      )}
-      {type === 'icd' && (
-        <>
-          <rect x="17" y="20" width="14" height="19" fill="currentColor" stroke="currentColor" />
-          <path d="M21.5 21v17 M26.5 21v17" fill="none" stroke="var(--markup-white)" strokeWidth="1.3" />
-        </>
-      )}
-      {type === 'ntd' && (
-        <>
-          <rect x="17" y="22" width="14" height="11" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
-          <rect x="22" y="26" width="4" height="3" fill="currentColor" />
-        </>
-      )}
-      {type === 'riser' && (
-        <>
-          <rect x="8" y="13" width="32" height="30" fill="var(--markup-white)" stroke="currentColor" strokeWidth="1.7" />
-          <path d="m8 22 9-9 M8 32 27 13 M13 43 40 16 M23 43 40 26 M33 43 40 36" fill="none" stroke="currentColor" strokeWidth="2" />
-        </>
-      )}
-      {type === 'conduit' && (
-        <path d="M8 28h31m-7-7 7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" />
-      )}
-      {type === 'fire-seal' && (
-        <>
-          <circle cx="24" cy="29" r="8" fill="var(--markup-white)" stroke="currentColor" strokeWidth="2" />
-          <circle cx="24" cy="29" r="2.2" fill="currentColor" />
-        </>
-      )}
-      {type === 'north' && (
-        <>
-          <path d="m24 12-12 30 12-7 12 7z" fill="currentColor" />
-          <path d="m24 20-3 13 3-2 3 2z" fill="var(--markup-white)" />
-        </>
-      )}
-    </svg>
-  );
-}
 
 const STROKE_PX = 4;
 /** Width taken by the grip and the ✓/✗ buttons next to the text field. */
@@ -561,7 +497,7 @@ export function MarkupEditor({
             {selectedBlock ? 'Tap the photo to place the selected block.' : 'Choose a block, then tap the photo to place it.'}
           </p>
           <div className={styles.blockOptions}>
-            {MARKUP_BLOCKS.map(({ type: value, label, color: blockColor }) => (
+            {MARKUP_BLOCKS.map(({ type: value, label }) => (
               <button
                 key={value}
                 type="button"
@@ -569,7 +505,6 @@ export function MarkupEditor({
                 aria-pressed={selectedBlock === value}
                 onClick={() => setSelectedBlock(value)}
               >
-                <BlockSymbol type={value} color={blockColor} />
                 {label}
               </button>
             ))}

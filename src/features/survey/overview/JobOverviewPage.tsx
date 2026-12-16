@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useJobRef } from '@/app/useJobRef';
-import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Card } from '@/components/ui/Card';
@@ -9,7 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { useGetSiteInfoQuery, useGetSurveyorJobQuery } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
-import { formatClock, formatCoordinates, formatShortDateUpper } from '../format';
+import { formatCoordinates, formatShortDateUpper } from '../format';
 import { DISPLAY_STATUS } from '../jobs/jobPresentation';
 import { hasSavedSiteInfo } from '../siteinfo/siteInfoForm';
 import { SiteMap, type Basemap } from './SiteMap';
@@ -111,7 +110,9 @@ export function JobOverviewPage() {
           <h3 className={styles.panelTitle}>Contacts &amp; access</h3>
           {contact ? (
             <p className={styles.summary}>
-              {contact.name.value}  {contact.role.value}
+              {contact.name.value}
+              <br />
+              {contact.role.value}
               <br />
               {contact.phone.value}
             </p>
