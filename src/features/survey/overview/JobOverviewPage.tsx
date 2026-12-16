@@ -85,9 +85,9 @@ export function JobOverviewPage() {
             location={job.location.latitude || job.location.longitude ? job.location : undefined}
           />
           <div className={styles.legend}>
-  <span className={styles.legendItem}>
+  {/* <span className={styles.legendItem}>
     <span className={styles.legendDot} aria-hidden="true" /> Current GPS
-  </span>
+  </span> */}
 </div>
           <p className={styles.coordinates}>
             {gps.fix ? 'GPS coordinates' : 'Site coordinates'}: {formatCoordinates(point.latitude, point.longitude)}
