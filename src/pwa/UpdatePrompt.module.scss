@@ -1,0 +1,32 @@
+@use '../styles/tokens' as *;
+@use '../styles/mixins' as *;
+
+.banner {
+  position: fixed;
+  left: $space-4;
+  bottom: $space-4;
+  z-index: $z-index-dialog;
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  width: calc(100% - #{$space-8});
+  max-width: 420px;
+  padding: $space-3 $space-4;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface;
+  color: $color-text-primary;
+  box-shadow: $shadow-md;
+  font-size: $font-size-md;
+  line-height: $line-height-compact;
+}
+
+.text {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: $space-2;
+}

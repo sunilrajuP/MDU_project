@@ -4,7 +4,10 @@ import { AppShell, type NavItem } from '@/layouts/AppShell';
 import { NotificationProvider } from '@/components/ui/NotificationProvider';
 import { useAppSelector } from '@/store/hooks';
 import { selectAuth } from '@/features/auth/authSlice';
-import { useSignOut } from '@/features/auth/useSignOut';
+import { useSurveyorSignOut } from '../sync/useSurveyorSignOut';
+import { MediaSyncLifecycle } from '../sync/MediaSyncLifecycle';
+import { SyncStatusPill } from '../sync/SyncStatusPill';
+import { ConflictBanner } from '../sync/ConflictBanner';
 import { PATHS } from '@/app/paths';
 import { useJobRef } from '@/app/useJobRef';
 import { TOOLBAR_SLOT_ID } from '../jobs/MyJobsPage';
@@ -25,7 +28,7 @@ const TITLES: { path: string; title: string }[] = [
 export function SurveyorLayout() {
   const { pathname } = useLocation();
   const auth = useAppSelector(selectAuth);
-  const { signOut, signingOut, signOutError } = useSignOut();
+  const { signOut, signingOut, signOutError, guardDialog } = useSurveyorSignOut();
 
   const jobRef = useJobRef();
 
@@ -53,6 +56,8 @@ export function SurveyorLayout() {
 
   return (
     <NotificationProvider>
+      <MediaSyncLifecycle />
+      {guardDialog}
       <AppShell
         title={title}
         // subtitle={subtitle}
@@ -63,9 +68,11 @@ export function SurveyorLayout() {
         sidebarDesktopOnly
         onSignOut={() => void signOut()}
         signingOut={signingOut}
+        connectionStatus={<SyncStatusPill />}
       >
         {signOutError && <p role="alert">{signOutError}</p>}
         <div className={styles.page}>
+          {jobRef && <ConflictBanner jobRef={jobRef} />}
           {/* Dev-only; renders nothing in production builds. */}
           <div className={styles.toolbar}>
             {backTo && (

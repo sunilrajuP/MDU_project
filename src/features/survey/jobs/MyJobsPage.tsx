@@ -33,6 +33,8 @@ export function MyJobsPage() {
   const surveyorName = data?.assignedTo.name ?? '';
   const [search, setSearch] = useState('');
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // The slot lives in the layout, which only exists in the DOM after this first render.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setSlot(document.getElementById(TOOLBAR_SLOT_ID)), []);
 
   const query = search.trim().toLowerCase();

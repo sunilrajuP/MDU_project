@@ -2,6 +2,13 @@ import { getDb } from '../db/getDb';
 import type { MediaRecord } from '../db/schema';
 import type { MarkupData, MediaAttachment, MediaContext } from '@/types/surveyor';
 
+/** IndexedDB refused the write because the device is out of space (Dexie wraps it as QuotaExceededError). */
+export function isStorageFullError(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  const inner = (error as { inner?: { name?: string } } | null)?.inner?.name;
+  return name === 'QuotaExceededError' || inner === 'QuotaExceededError';
+}
+
 export function mediaItemKey(context: MediaContext): string {
   return [context.sectionKey, context.itemCode, context.floorCode, context.unitId].filter(Boolean).join(':');
 }
@@ -35,6 +42,10 @@ export const mediaRepo = {
       await db.media.update(id, { photoNumber });
       return photoNumber;
     });
+  },
+
+  async saveThumb(id: string, thumbBlob: Blob): Promise<void> {
+    await getDb().media.update(id, { thumbBlob });
   },
 
   /** Stores the numbered, un-annotated copy. The original blob is untouched and vector markup is not set. */

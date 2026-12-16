@@ -21,20 +21,20 @@ export function SyncBadge({ state, lastSyncedAt, dataRetained }: Readonly<SyncBa
   if (state === 'pending') {
     return (
       <span className={[styles.badge, styles.pending].join(' ')}>
-        <Clock size={11} aria-hidden="true" /> Pending sync
+        <Clock size={11} aria-hidden="true" /> Saved offline
       </span>
     );
   }
-  // if (state === 'failed') {
-  //   return (
-  //     <span className={[styles.badge, styles.failed].join(' ')}>
-  //       <CircleAlert size={11} aria-hidden="true" /> Sync failed
-  //     </span>
-  //   );
-  // }
-  // return (
-  //   <span className={[styles.badge, styles.ok].join(' ')}>
-  //     <Check size={11} aria-hidden="true" /> Synced {formatClock(lastSyncedAt)}
-  //   </span>
-  // );
+  if (state === 'failed') {
+    return (
+      <span className={[styles.badge, styles.failed].join(' ')}>
+        <CircleAlert size={11} aria-hidden="true" /> Failed
+      </span>
+    );
+  }
+  return (
+    <span className={[styles.badge, styles.ok].join(' ')}>
+      <Check size={11} aria-hidden="true" /> Synced {formatClock(lastSyncedAt)}
+    </span>
+  );
 }

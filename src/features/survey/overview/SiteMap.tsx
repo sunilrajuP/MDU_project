@@ -84,6 +84,7 @@ function LiveMap({ jobRef, basemap, location, onChange, mapRef }: Readonly<{
   const [position, setPosition] = useState<[number, number]>([location.latitude, location.longitude]);
   // Follow the saved location (e.g. after a refetch) without fighting the marker while it is being dragged.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPosition([location.latitude, location.longitude]);
   }, [location.latitude, location.longitude]);
   const tiles = TILES[basemap];
@@ -91,7 +92,7 @@ function LiveMap({ jobRef, basemap, location, onChange, mapRef }: Readonly<{
   return (
     <section className={styles.mapSurface} aria-label={`Map of the site for ${jobRef}`}>
       <MapContainer ref={mapRef} center={position} zoom={17} zoomControl={false} scrollWheelZoom style={{ width: '100%', height: '100%' }}>
-        <TileLayer key={basemap} url={tiles.url} attribution={tiles.attribution} maxZoom={tiles.maxZoom} />
+        <TileLayer key={basemap} url={tiles.url} attribution={tiles.attribution} maxZoom={tiles.maxZoom} crossOrigin />
         <Recenter position={position} />
         <Marker
           position={position}

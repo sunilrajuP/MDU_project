@@ -1,0 +1,67 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+.pill {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: $radius-pill;
+  padding: $space-1 $space-3;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  cursor: pointer;
+  background: rgba($color-online, 0.12);
+  color: $color-online;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.offline,
+.held {
+  background: rgba($color-offline, 0.16);
+  color: $color-offline;
+}
+
+.syncing {
+  background: $color-pill-progress-bg;
+  color: $color-pill-progress-text;
+
+  .dot {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+}
+
+.failed,
+.paused {
+  background: $color-pill-returned-bg;
+  color: $color-pill-returned-text;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .syncing .dot {
+    animation: none;
+  }
+}

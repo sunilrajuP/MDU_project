@@ -1,5 +1,5 @@
 
-​// Surveyor RTK Query API. Same pattern as baseApi (fakeBaseQuery + queryFn), but all I/O goes through
+// Surveyor RTK Query API. Same pattern as baseApi (fakeBaseQuery + queryFn), but all I/O goes through
 // surveyorTransport so one flag swaps mock data for the real backend. Components only import the hooks below.
 
 import { createApi, fakeBaseQuery } from '@reduxjs/toolkit/query/react';
@@ -36,11 +36,14 @@ import { apiRequest, baseApi } from './baseApi';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
+import { metaRepo } from '@/data/repos/metaRepo';
+import { isNetworkAvailable } from '@/dev/devNetwork';
+import { siteInfoStore } from '@/features/survey/sync/siteInfoStore';
 import type { Job } from '@/types/domain';
 import { normalizeChoice, parseBackendSurvey, parseChoiceOptions, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
 
 // Backend site-information DTO (GET/PUT /api/jobs/{jobId}/site-information).
-interface SiteInformationDto {
+export interface SiteInformationDto {
   parkingAvailable?: boolean | null;
   accessWindow?: string | null;
   entryAccessInstructions?: string | null;
@@ -106,7 +109,7 @@ export interface UploadSurveyMediaRequest {
 }
 
 // Response of POST /api/jobs/{jobId}/survey-start.
-interface StartSurveyDto {
+export interface StartSurveyDto {
   jobId: number;
   status: string;
   sessionId: string | number;
@@ -115,7 +118,7 @@ interface StartSurveyDto {
 }
 
 // Response of GET /api/jobs/{jobId}/questionnaire (the job's question template; assumed same shape as GET /api/questionnaire).
-interface QuestionnaireDto {
+export interface QuestionnaireDto {
   sections: {
     id: number;
     code: string;
@@ -145,7 +148,7 @@ interface QuestionnaireQuestionDto {
 }
 
 // Builds the survey the runbook renders from questionnaire + session + saved responses.
-function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: QuestionnaireDto, dto: SessionResponsesDto): unknown {
+export function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: QuestionnaireDto, dto: SessionResponsesDto): unknown {
   const saved = new Map<string, NonNullable<SessionResponsesDto['responses']>[number]>();
   for (const response of dto.responses ?? []) {
     if (response.floorId == null && !response.floorCode && !response.unitId) {
@@ -206,7 +209,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
 }
 
 // Response of GET /api/jobs/{jobId}/survey-sessions/{sessionId}/responses (only the fields used here).
-interface SessionResponsesDto {
+export interface SessionResponsesDto {
   jobStatus?: string | null;
   submittedAt?: string | null;
   responses?: {
@@ -287,12 +290,12 @@ function confirmedLocally(jobRef: string): boolean {
 }
 
 // Surveyor screens address jobs by jobRef; the backend wants the numeric job id (Job.id in the local store).
-async function resolveJobId(jobRef: string): Promise<string> {
+export async function resolveJobId(jobRef: string): Promise<string> {
   const jobs = await jobsRepo.getAll();
   return encodeURIComponent(jobs.find((job) => job.jobRef === jobRef)?.id ?? jobRef);
 }
 
-function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
+export function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
   return {
     stakeholder: {
       role: { value: dto.contactRole ?? '' },
@@ -347,6 +350,16 @@ const SURVEYOR_STATUS: Record<Job['status'], SurveyorJobStatus> = {
   approved: 'submitted',
 };
 
+/** Badge state from the outbox: anything failed -> failed, anything waiting -> pending, otherwise synced. */
+async function outboxSyncState(job: Job, userId?: string): Promise<Job['syncStatus']> {
+  if (!userId) return job.syncStatus;
+  const { outboxRepo } = await import('@/data/repos/outboxRepo');
+  const records = await outboxRepo.forJob(userId, job.jobRef ?? job.id);
+  if (records.some((record) => record.status === 'failed')) return 'failed';
+  if (records.length) return 'pending';
+  return job.syncStatus === 'failed' ? 'failed' : 'synced';
+}
+
 async function toSurveyorJobSummary(job: Job, userId?: string): Promise<SurveyorJobSummary> {
   let status = SURVEYOR_STATUS[job.status];
   if (status === 'not_started' && userId) {
@@ -357,6 +370,7 @@ async function toSurveyorJobSummary(job: Job, userId?: string): Promise<Surveyor
       status = 'in_progress';
     }
   }
+  const lastSynced = await metaRepo.get<number>('sync:lastSyncedAt');
   return {
     jobRef: job.jobRef ?? job.id,
     siteName: job.siteName,
@@ -365,7 +379,7 @@ async function toSurveyorJobSummary(job: Job, userId?: string): Promise<Surveyor
     scheduledDate: job.scheduledDate ?? '',
     latestSurveyorAssignedAt: job.surveyorAssignedAt,
     progress: null,
-    sync: { state: job.syncStatus, lastSyncedAt: job.updatedAt },
+    sync: { state: await outboxSyncState(job, userId), lastSyncedAt: lastSynced ? new Date(lastSynced).toISOString() : job.updatedAt },
     returned: status === 'returned' ? { reason: job.comments ?? '', returnedAt: job.updatedAt, dataRetained: true } : null,
   };
 }
@@ -382,23 +396,40 @@ interface BackendSubmitResponse {
 
 const jobPath = (jobRef: string) => `/jobs/${encodeURIComponent(jobRef)}`;
 
+/** Outbox-only request options: `idempotencyKey` is sent as `Idempotency-Key` (and `clientRequestId` where the body is an object). */
+export interface OutboxRequestExtra {
+  idempotencyKey?: string;
+  preserveSession?: boolean;
+  /** Sees the record the server holds just before it is overwritten (used to detect changes made elsewhere). */
+  inspectCurrent?: (current: SiteInformationDto | undefined) => void;
+}
+
 // All site-information read/merge/write operations share a per-job lock, including progress and the form.
 // A GET failure must never fall back to an empty PUT, except when the resource genuinely does not exist.
 const siteInformationWrites = new Map<string, Promise<unknown>>();
-function updateSiteInformation(
+export function updateSiteInformation(
   jobId: string,
   dispatch: Parameters<typeof apiRequest>[1],
   changes: Record<string, unknown>,
   userId?: string,
+  extra: OutboxRequestExtra = {},
 ) {
   const previous = siteInformationWrites.get(jobId) ?? Promise.resolve();
   const operation = previous.catch(() => undefined).then(async () => {
     const path = `/api/jobs/${jobId}/site-information`;
-    const current = await apiRequest<SiteInformationDto>(path, dispatch, undefined, userId);
+    const current = await apiRequest<SiteInformationDto>(
+      path, dispatch, extra.preserveSession ? { method: 'GET', preserveSession: true } : undefined, userId,
+    );
     if ('error' in current && current.error.status !== 404) return current;
+    extra.inspectCurrent?.('error' in current ? undefined : current.data);
     const result = await apiRequest<SiteInformationDto>(path, dispatch, {
       method: 'PUT',
-      body: { ...('error' in current ? {} : current.data), ...changes },
+      body: {
+        ...('error' in current ? {} : current.data), ...changes,
+        ...(extra.idempotencyKey ? { clientRequestId: extra.idempotencyKey } : {}),
+      },
+      idempotencyKey: extra.idempotencyKey,
+      preserveSession: extra.preserveSession,
     }, userId);
     return 'error' in result ? result : { data: null };
   });
@@ -409,6 +440,153 @@ function updateSiteInformation(
   return operation;
 }
 
+export type SaveAnswersArgs = {
+  jobId: number;
+  userId: string;
+  sessionId: string;
+  sectionId: number;
+  cards: SurveyCardAnswers[];
+  /** The local survey: used to confirm the save against the session's stored responses when the PUT reply is unusable. */
+  base?: BackendSurvey;
+};
+
+/** PUT one section's answers and confirm the server stored them. Shared by the RTK mutation and the outbox. */
+export async function requestSaveBackendSurveyAnswers(
+  { jobId, userId, sessionId, sectionId, cards, base }: SaveAnswersArgs,
+  dispatch: Parameters<typeof apiRequest>[1],
+  extra: Pick<OutboxRequestExtra, 'idempotencyKey' | 'preserveSession'> = {},
+): Promise<{ data: BackendSurvey } | { error: ApiErrorShape }> {
+  const result = await apiRequest<unknown>(
+    `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/sections/${encodeURIComponent(String(sectionId))}/answers`,
+    dispatch,
+    {
+      method: 'PUT',
+      ...extra,
+      // The API wants every item of the section; unanswered photo items go as value = null.
+      body: cards.map((card) => ({
+        ...card,
+        answers: card.answers.map(({ photo, floorCode, ...answer }) => ({
+          ...answer,
+          ...(floorCode ? { floorId: floorCode } : {}),
+          ...(floorCode && !answer.unitId ? { unitId: null } : {}),
+          ...(photo ? { value: null } : {}),
+        })),
+      })),
+    }, userId,
+  );
+  if ('error' in result) return result;
+  let survey = parseBackendSurvey(result.data);
+  if (!survey || survey.jobId !== jobId || survey.sessionId !== sessionId) {
+    // The PUT succeeded but its reply is not the survey we expect (an idempotent replay, a trimmed reply, ...).
+    // With the local survey as the base, confirm against the session's stored responses instead of failing.
+    if (!base || base.jobId !== jobId || base.sessionId !== sessionId) {
+      return { error: { status: 422, message: 'The server returned an invalid or different survey after saving.' } };
+    }
+    survey = base;
+  }
+  const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
+    const section = current.sections.find((entry) => entry.id === card.sectionId);
+    return !section || card.answers.some((answer) => {
+      const scoped = section.savedAnswers?.find((savedAnswer) =>
+        savedAnswer.itemId === answer.itemId &&
+        savedAnswer.floorCode === answer.floorCode &&
+        savedAnswer.unitId === answer.unitId);
+      if (answer.floorCode || answer.unitId || (section.repeatPerFloor && answer.itemId === 4)) {
+        if (!scoped) return true;
+        const scopedItems = answer.unitId
+          ? section.unitItems ?? section.items
+          : section.code === 'INTERNAL_NETWORK'
+            ? section.floorItems ?? []
+            : section.floorItems ?? section.items;
+        const question = scopedItems.find((entry) => entry.id === answer.itemId);
+        const same = question?.answerType === 'YES_NO_NA' || question?.answerType === 'YES_NO'
+          ? normalizeChoice(scoped.value) === normalizeChoice(answer.value)
+          : scoped.value === answer.value;
+        return !same || scoped.isFlagged !== answer.isFlagged || scoped.note !== answer.note;
+      }
+      const item = section.items.find((entry) => entry.id === answer.itemId);
+      if (answer.photo) return !item || (item.note ?? '') !== answer.note;
+      // "YES" and 'true' are the same Yes/No answer, so compare those in their normalised form.
+      const same = item?.answerType === 'YES_NO_NA' || item?.answerType === 'YES_NO'
+        ? normalizeChoice(item.responseValue ?? '') === normalizeChoice(answer.value)
+        : (item?.responseValue ?? '') === answer.value;
+      return !item || !same || item.isFlagged !== answer.isFlagged ||
+        (item.note ?? '') !== answer.note;
+    });
+  });
+  // The save response can omit stored values (e.g. answers made by another surveyor), so confirm against
+  // the session's saved responses before treating the save as unconfirmed.
+  if (unconfirmed(survey)) {
+    const saved = await apiRequest<SessionResponsesDto>(
+      `/api/jobs/${survey.jobId}/survey-sessions/${encodeURIComponent(survey.sessionId)}/responses`,
+      dispatch, extra.preserveSession ? { method: 'GET', preserveSession: true } : undefined, userId,
+    );
+    if (!('error' in saved)) survey = mergeSessionResponses(survey, saved.data);
+  }
+  if (unconfirmed(survey)) {
+    return { error: { status: 422, message: 'The server did not confirm the saved answers.' } };
+  }
+  return { data: survey };
+}
+
+async function loadSurveyOnline(
+  jobRef: string, userId: string, dispatch: Parameters<typeof apiRequest>[1],
+): Promise<{ data: BackendSurvey } | { error: ApiErrorShape }> {
+    // The backend routes take the numeric job id, not the jobRef (a jobRef in the URL gives 404).
+    const jobId = await resolveJobId(jobRef);
+    const numericId = Number(jobId);
+    if (!/^\d+$/.test(jobId) || !Number.isSafeInteger(numericId) || numericId <= 0) {
+      return { error: { status: 422, message: 'A valid numeric job ID is required to load the survey.' } };
+    }
+    const result = await apiRequest<unknown>(`/api/jobs/${jobId}/questionnaire`, dispatch, undefined, userId);
+    if ('error' in result) return result;
+    let payload = result.data;
+    // GET /questionnaire returns the bare template (no session/answers): open the session and merge saved answers.
+    if (payload && typeof payload === 'object' && !('sessionId' in payload)) {
+      const started = await apiRequest<StartSurveyDto>(`/api/jobs/${jobId}/survey-start`, dispatch, {
+        method: 'POST',
+        body: numericId,
+      }, userId);
+      if ('error' in started) return started;
+      const saved = await apiRequest<SessionResponsesDto>(
+        `/api/jobs/${jobId}/survey-sessions/${encodeURIComponent(String(started.data.sessionId))}/responses`,
+        dispatch, undefined, userId,
+      );
+      payload = buildSurvey(jobRef, started.data, payload as QuestionnaireDto,
+        'error' in saved ? {} : saved.data ?? {});
+    }
+    const survey = parseBackendSurvey(payload);
+    if (!survey || survey.jobRef !== jobRef) {
+      return { error: { status: 422, message: 'The server returned an invalid survey or a different job.' } };
+    }
+    return { data: survey };
+}
+
+const isTempSession = (sessionId: string) => sessionId.startsWith('tmp:');
+
+/** The survey from this device: the saved record, or — for a job never opened online — one built from the downloaded template. */
+async function loadSurveyLocal(jobRef: string, userId: string): Promise<{ data: BackendSurvey } | { error: ApiErrorShape }> {
+  const saved = await backendSurveyRepo.get(userId, jobRef);
+  if (saved) return { data: saved.survey };
+  const jobId = decodeURIComponent(await resolveJobId(jobRef));
+  const template = await metaRepo.get<unknown>(`questionnaire:${jobId}`);
+  const parsed = template && typeof template === 'object' && !('sessionId' in template) ? (template as QuestionnaireDto) : undefined;
+  if (!parsed || !/^\d+$/.test(jobId)) {
+    return { error: { status: 0, message: 'This survey has not been downloaded yet. Open the app once with a connection, then it will work offline.' } };
+  }
+  // Started offline: a temporary session id stands in until the queued survey-start is sent (the id map then remaps it).
+  const tempSessionId = `tmp:${crypto.randomUUID()}`;
+  const survey = parseBackendSurvey(buildSurvey(jobRef, {
+    jobId: Number(jobId), status: 'InProgress', sessionId: tempSessionId, startedAt: new Date().toISOString(), resumed: false,
+  }, parsed, {}));
+  if (!survey) return { error: { status: 422, message: 'The downloaded survey template is not valid.' } };
+  await backendSurveyRepo.receive(userId, jobRef, survey);
+  const { queueSurveyStart, kickSync } = await import('@/features/survey/sync/outboxClient');
+  await queueSurveyStart(jobRef, tempSessionId);
+  kickSync(jobRef);
+  return { data: survey };
+}
+
 export const surveyorApi = createApi({
   reducerPath: 'surveyorApi',
   baseQuery: fakeBaseQuery<ApiErrorShape>(),
@@ -416,42 +594,35 @@ export const surveyorApi = createApi({
   endpoints: (builder) => ({
     getBackendSurvey: builder.query<BackendSurvey, { jobRef: string; userId: string }>({
       async queryFn({ jobRef, userId }, { dispatch }) {
-        // The backend routes take the numeric job id, not the jobRef (a jobRef in the URL gives 404).
-        const jobId = await resolveJobId(jobRef);
-        const numericId = Number(jobId);
-        if (!/^\d+$/.test(jobId) || !Number.isSafeInteger(numericId) || numericId <= 0) {
-          return { error: { status: 422, message: 'A valid numeric job ID is required to load the survey.' } };
+        const local = await backendSurveyRepo.get(userId, jobRef);
+        // A survey begun offline keeps its temporary session until the queued start is sent; asking the server to start
+        // another one now would orphan the answers already saved here.
+        if ((local && isTempSession(local.survey.sessionId)) || !isNetworkAvailable()) {
+          if (local && isTempSession(local.survey.sessionId) && isNetworkAvailable()) {
+            const { kickSync } = await import('@/features/survey/sync/outboxClient');
+            kickSync(jobRef);
+          }
+          return loadSurveyLocal(jobRef, userId);
         }
-        const result = await apiRequest<unknown>(`/api/jobs/${jobId}/questionnaire`, dispatch, undefined, userId);
-        if ('error' in result) return result;
-        let payload = result.data;
-        // GET /questionnaire returns the bare template (no session/answers): open the session and merge saved answers.
-        if (payload && typeof payload === 'object' && !('sessionId' in payload)) {
-          const started = await apiRequest<StartSurveyDto>(`/api/jobs/${jobId}/survey-start`, dispatch, {
-            method: 'POST',
-            body: numericId,
-          }, userId);
-          if ('error' in started) return started;
-          const saved = await apiRequest<SessionResponsesDto>(
-            `/api/jobs/${jobId}/survey-sessions/${encodeURIComponent(String(started.data.sessionId))}/responses`,
-            dispatch, undefined, userId,
-          );
-          payload = buildSurvey(jobRef, started.data, payload as QuestionnaireDto,
-            'error' in saved ? {} : saved.data ?? {});
-        }
-        const survey = parseBackendSurvey(payload);
-        if (!survey || survey.jobRef !== jobRef) {
-          return { error: { status: 422, message: 'The server returned an invalid survey or a different job.' } };
-        }
-        return { data: survey };
+        const online = await loadSurveyOnline(jobRef, userId, dispatch);
+        if ('error' in online && online.error.status === 0) return loadSurveyLocal(jobRef, userId);
+        return online;
       },
     }),
 
     // Saves the survey progress (%) into the job's site information (backend field `surveyProgress`) so Managers
     // and Team Leads can read it from GET /api/jobs/{jobId}/site-information. Best effort: callers ignore failures.
     saveSurveyProgress: builder.mutation<null, { jobRef: string; percent: number }>({
-      async queryFn({ jobRef, percent }, { dispatch }) {
-        return updateSiteInformation(await resolveJobId(jobRef), dispatch, { surveyProgress: percent });
+      // Local first: the percentage is stored and queued; it reaches the server whenever the outbox next runs.
+      async queryFn({ jobRef, percent }) {
+        const { queueProgress, kickSyncAndWait, trackQueueing } = await import('@/features/survey/sync/outboxClient');
+        await trackQueueing((async () => {
+          const jobId = decodeURIComponent(await resolveJobId(jobRef));
+          await siteInfoStore.applyLocal(jobId, { surveyProgress: percent });
+          await queueProgress(jobRef, percent);
+        })());
+        await kickSyncAndWait(jobRef);
+        return { data: null };
       },
     }),
 
@@ -480,73 +651,7 @@ export const surveyorApi = createApi({
       sectionId: number;
       cards: SurveyCardAnswers[];
     }>({
-      async queryFn({ jobId, userId, sessionId, sectionId, cards }, { dispatch }) {
-        const result = await apiRequest<unknown>(
-          `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/sections/${encodeURIComponent(String(sectionId))}/answers`,
-          dispatch,
-          {
-            method: 'PUT',
-            // The API wants every item of the section; unanswered photo items go as value = null.
-            body: cards.map((card) => ({
-              ...card,
-              answers: card.answers.map(({ photo, floorCode, ...answer }) => ({
-                ...answer,
-                ...(floorCode ? { floorId: floorCode } : {}),
-                ...(floorCode && !answer.unitId ? { unitId: null } : {}),
-                ...(photo ? { value: null } : {}),
-              })),
-            })),
-          }, userId,
-        );
-        if ('error' in result) return result;
-        let survey = parseBackendSurvey(result.data);
-        if (!survey || survey.jobId !== jobId || survey.sessionId !== sessionId) {
-          return { error: { status: 422, message: 'The server returned an invalid or different survey after saving.' } };
-        }
-        const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
-          const section = current.sections.find((entry) => entry.id === card.sectionId);
-          return !section || card.answers.some((answer) => {
-            const scoped = section.savedAnswers?.find((savedAnswer) =>
-              savedAnswer.itemId === answer.itemId &&
-              savedAnswer.floorCode === answer.floorCode &&
-              savedAnswer.unitId === answer.unitId);
-            if (answer.floorCode || answer.unitId || (section.repeatPerFloor && answer.itemId === 4)) {
-              if (!scoped) return true;
-              const scopedItems = answer.unitId
-                ? section.unitItems ?? section.items
-                : section.code === 'INTERNAL_NETWORK'
-                  ? section.floorItems ?? []
-                  : section.floorItems ?? section.items;
-              const question = scopedItems.find((entry) => entry.id === answer.itemId);
-              const same = question?.answerType === 'YES_NO_NA' || question?.answerType === 'YES_NO'
-                ? normalizeChoice(scoped.value) === normalizeChoice(answer.value)
-                : scoped.value === answer.value;
-              return !same || scoped.isFlagged !== answer.isFlagged || scoped.note !== answer.note;
-            }
-            const item = section.items.find((entry) => entry.id === answer.itemId);
-            if (answer.photo) return !item || (item.note ?? '') !== answer.note;
-            // "YES" and 'true' are the same Yes/No answer, so compare those in their normalised form.
-            const same = item?.answerType === 'YES_NO_NA' || item?.answerType === 'YES_NO'
-              ? normalizeChoice(item.responseValue ?? '') === normalizeChoice(answer.value)
-              : (item?.responseValue ?? '') === answer.value;
-            return !item || !same || item.isFlagged !== answer.isFlagged ||
-              (item.note ?? '') !== answer.note;
-          });
-        });
-        // The save response can omit stored values (e.g. answers made by another surveyor), so confirm against
-        // the session's saved responses before treating the save as unconfirmed.
-        if (unconfirmed(survey)) {
-          const saved = await apiRequest<SessionResponsesDto>(
-            `/api/jobs/${survey.jobId}/survey-sessions/${encodeURIComponent(survey.sessionId)}/responses`,
-            dispatch, undefined, userId,
-          );
-          if (!('error' in saved)) survey = mergeSessionResponses(survey, saved.data);
-        }
-        if (unconfirmed(survey)) {
-          return { error: { status: 422, message: 'The server did not confirm the saved answers.' } };
-        }
-        return { data: survey };
-      },
+      queryFn: (args, { dispatch }) => requestSaveBackendSurveyAnswers(args, dispatch),
     }),
 
     // POST /api/jobs/{jobId}/survey-sessions/{sessionId}/submit - hands the job over to the surveyor's team lead.
@@ -565,17 +670,26 @@ export const surveyorApi = createApi({
     getSurveyorJobs: builder.query<GetSurveyorJobsResponse, { status?: SurveyorJobStatus } | void>({
       // Reuses baseApi's getJobs (GET /api/jobs, auth, local merge) and maps its Jobs to the Surveyor shape.
       // The status filter is applied client-side by MyJobsPage, so no server-side status is sent.
+      // Offline (or when the server cannot be reached) the jobs already saved in Dexie are used instead.
       async queryFn(_arg, { dispatch }) {
-        const res = await dispatch(baseApi.endpoints.getJobs.initiate(undefined, { forceRefetch: true }));
-        if (res.error || !res.data) {
-          return { error: (res.error as ApiErrorShape) ?? { status: 0, message: 'Jobs could not be loaded.' } };
-        }
+        const res = isNetworkAvailable()
+          ? await dispatch(baseApi.endpoints.getJobs.initiate(undefined, { forceRefetch: true }))
+          : undefined;
+        const failure = res?.error as ApiErrorShape | undefined;
+        let jobs: Job[];
+        if (res?.data) jobs = res.data.jobs;
+        else if (!res || failure?.status === 0) {
+          jobs = await jobsRepo.getAll();
+          if (!jobs.length) {
+            return { error: { status: 0, message: 'No jobs have been downloaded to this device yet. Connect to the internet once to load your jobs.' } };
+          }
+        } else return { error: failure ?? { status: 0, message: 'Jobs could not be loaded.' } };
         const session = await authRepo.get();
         return {
           data: {
             assignedTo: { userId: session?.userId ?? '', name: session?.name ?? '' },
             // Submitted jobs are out of the surveyor's hands, regardless of the API's status spelling.
-            jobs: await Promise.all(res.data.jobs.filter((job) =>
+            jobs: await Promise.all(jobs.filter((job) =>
               job.status !== 'submitted' && job.status !== 'pending_qc' && job.status !== 'approved')
               .map((job) => toSurveyorJobSummary(job, session?.userId))),
           },
@@ -588,19 +702,27 @@ export const surveyorApi = createApi({
       // Reuses baseApi's getJob (GET /api/job/{id}) and maps the Job to the Surveyor detail shape.
       async queryFn(jobRef, { dispatch }) {
         const local = (await jobsRepo.getAll()).find((entry) => entry.jobRef === jobRef);
-        const res = await dispatch(baseApi.endpoints.getJob.initiate(local?.id ?? jobRef, { forceRefetch: true }));
-        if (res.error || !res.data) {
-          return { error: (res.error as ApiErrorShape) ?? { status: 404, message: 'Job not found.' } };
-        }
-        const job = res.data;
+        const res = isNetworkAvailable()
+          ? await dispatch(baseApi.endpoints.getJob.initiate(local?.id ?? jobRef, { forceRefetch: true }))
+          : undefined;
+        const failure = res?.error as ApiErrorShape | undefined;
+        let job: Job | undefined = res?.data;
+        if (!job && (!res || failure?.status === 0)) job = local;
+        if (!job) return { error: failure ?? { status: 404, message: 'Job not found.' } };
         const session = await authRepo.get();
         const summary = await toSurveyorJobSummary(job, session?.userId);
         // A location pinned on the map is stored in site information and wins over the job's original coordinates.
-        const pinned = await apiRequest<SiteInformationDto>(
-          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
-          dispatch,
-        );
-        const pinnedSite = 'error' in pinned ? undefined : pinned.data;
+        // The device copy comes first (it holds a pin that has not synced yet); the server only refreshes it.
+        const stored = await siteInfoStore.read(job.id);
+        let pinnedSite: SiteInformationDto | undefined = stored?.dto;
+        if (res?.data) {
+          const pinned = await apiRequest<SiteInformationDto>(
+            `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
+            dispatch,
+            { method: 'GET', preserveSession: true },
+          );
+          if (!('error' in pinned) && !stored) pinnedSite = pinned.data;
+        }
         const hasPin = typeof pinnedSite?.latitude === 'number' && typeof pinnedSite.longitude === 'number';
         return {
           data: {
@@ -641,29 +763,44 @@ export const surveyorApi = createApi({
     }),
 
     getSiteInfo: builder.query<GetSiteInfoResponse, string>({
-      // Real backend: GET /api/jobs/{jobId}/site-information (flat DTO mapped to the UI shape).
+      // Dexie is the source of truth: the form shows the device copy, and the server only refreshes it
+      // (a refresh never overwrites an edit that is still queued).
       async queryFn(jobRef, { dispatch }) {
-        const res = await apiRequest<SiteInformationDto>(
-          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
-          dispatch,
-        );
-        // 404 = nothing saved yet for this job: show an empty form for the surveyor to fill in.
-        if ('error' in res && res.error.status !== 404) return res;
-        const dto = 'error' in res ? {} : res.data;
-        return { data: { siteInfo: fromSiteInformationDto(dto), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
+        const jobId = decodeURIComponent(await resolveJobId(jobRef));
+        let stored = await siteInfoStore.read(jobId);
+        if (isNetworkAvailable()) {
+          const res = await apiRequest<SiteInformationDto>(
+            `/api/jobs/${encodeURIComponent(jobId)}/site-information`, dispatch, { method: 'GET', preserveSession: true },
+          );
+          if ('data' in res) {
+            const { outboxRepo } = await import('@/data/repos/outboxRepo');
+            const queued = (await authRepo.get().then((session) => (session ? outboxRepo.forJob(session.userId, jobRef) : [])))
+              .some((entry) => ['siteInfo', 'location', 'progress'].includes(entry.entityType));
+            stored = await siteInfoStore.saveFromServer(jobId, res.data, queued);
+          } else if (res.error.status !== 404 && res.error.status !== 0) return res;
+          else if (res.error.status === 0 && !stored) return res;
+        } else if (!stored) {
+          // 404 = nothing saved yet is also a valid state, but offline we cannot tell the two apart.
+          return { error: { status: 0, message: 'Contacts & access for this job have not been downloaded yet. Open it once with a connection.' } };
+        }
+        return { data: { siteInfo: fromSiteInformationDto(stored?.dto ?? {}), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
       },
       providesTags: (_r, _e, jobRef) => [{ type: 'SiteInfo', id: jobRef }],
     }),
 
     saveSiteInfo: builder.mutation<SaveSiteInfoResponse, SaveSiteInfoRequest>({
-      // Real backend: PUT /api/jobs/{jobId}/site-information.
-      async queryFn({ jobRef, siteInfo }, { dispatch }) {
-        const changes = toSiteInformationDto(siteInfo);
-        // Progress belongs to the live runbook, not to the form's potentially stale snapshot.
-        delete changes.surveyProgress;
-        // updateSiteInformation reads the stored record and merges, so the map-pinned latitude/longitude survive a form save.
-        const res = await updateSiteInformation(await resolveJobId(jobRef), dispatch, { ...changes });
-        if ('error' in res) return res;
+      // Local first: saved to the device and queued, so it never waits for (or fails because of) the network.
+      async queryFn({ jobRef, siteInfo }) {
+        const { queueSiteInfo, kickSyncAndWait, trackQueueing } = await import('@/features/survey/sync/outboxClient');
+        await trackQueueing((async () => {
+          const jobId = decodeURIComponent(await resolveJobId(jobRef));
+          const changes = toSiteInformationDto(siteInfo);
+          // Progress belongs to the live runbook, not to the form's potentially stale snapshot.
+          delete changes.surveyProgress;
+          await siteInfoStore.applyLocal(jobId, changes);
+          await queueSiteInfo(jobRef, jobId, { ...changes });
+        })());
+        await kickSyncAndWait(jobRef);
         return { data: { rev: 0, savedAt: new Date().toISOString() } };
       },
       invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SiteInfo', id: jobRef }],
@@ -671,26 +808,16 @@ export const surveyorApi = createApi({
 
     // Saves the marker position dragged on the map into site information (PUT /api/jobs/{jobId}/site-information).
     saveSiteLocation: builder.mutation<null, { jobRef: string; latitude: number; longitude: number }>({
-      async queryFn({ jobRef, latitude, longitude }, { dispatch }) {
-        const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
-        const current = await apiRequest<SiteInformationDto>(path, dispatch);
-        // 404 = nothing saved yet: the PUT then creates the record with only the location.
-        if ('error' in current && current.error.status !== 404) return current;
-        const dto = 'error' in current ? {} : current.data;
-        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
-          method: 'PUT',
-          body: { ...dto, latitude, longitude },
-        });
-        if ('error' in res) return res;
-        // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept): read back.
-        const saved = await apiRequest<SiteInformationDto>(path, dispatch);
-        if ('data' in saved && (typeof saved.data.latitude !== 'number' || typeof saved.data.longitude !== 'number' ||
-            Math.abs(saved.data.latitude - latitude) > 1e-6 || Math.abs(saved.data.longitude - longitude) > 1e-6)) {
-          return { error: { status: 422, message: 'The server accepted the request but did not store the new coordinates.' } };
-        }
+      // Local first, like site info. The queued request verifies the server stored the coordinates.
+      async queryFn({ jobRef, latitude, longitude }) {
+        const jobId = decodeURIComponent(await resolveJobId(jobRef));
+        await siteInfoStore.applyLocal(jobId, { latitude, longitude });
+        const { queueLocation, kickSync } = await import('@/features/survey/sync/outboxClient');
+        await queueLocation(jobRef, jobId, latitude, longitude);
+        kickSync(jobRef);
         return { data: null };
       },
-      // Show the new coordinates everywhere straight away; roll back if the save fails.
+      // Show the new coordinates everywhere straight away; roll back if the local save fails.
       async onQueryStarted({ jobRef, latitude, longitude }, { dispatch, queryFulfilled }) {
         const patch = dispatch(surveyorApi.util.updateQueryData('getSurveyorJob', jobRef, (job) => {
           job.location.latitude = latitude;

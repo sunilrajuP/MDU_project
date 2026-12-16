@@ -6,6 +6,7 @@ import { selectAuth } from '@/features/auth/authSlice';
 import { PATHS } from './paths';
 
 /** Convenience-only RBAC gating — the backend remains the authority. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function roleHome(role: Role | null): string {
   switch (role) {
     case 'Manager':

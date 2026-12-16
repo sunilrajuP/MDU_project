@@ -23,6 +23,8 @@ interface AppShellProps {
   signingOut?: boolean;
   /** Show the sidebar on desktop only; tablet and mobile use the bottom navigation. */
   sidebarDesktopOnly?: boolean;
+  /** Replaces the default connection pill (the surveyor passes its sync status pill). */
+  connectionStatus?: ReactNode;
 }
 
 export function AppShell({
@@ -35,6 +37,7 @@ export function AppShell({
   onSignOut,
   signingOut = false,
   sidebarDesktopOnly = false,
+  connectionStatus,
   children,
 }: PropsWithChildren<AppShellProps>) {
   return (
@@ -77,7 +80,7 @@ export function AppShell({
             {subtitle && <p className={styles.pageSubtitle}>{subtitle}</p>}
           </div>
           <div className={styles.appBarActions}>
-            <ConnectionPill />
+            {connectionStatus ?? <ConnectionPill />}
             <AccountControl userName={userName} roleLabel={roleLabel} onSignOut={onSignOut} signingOut={signingOut} />
           </div>
         </header>

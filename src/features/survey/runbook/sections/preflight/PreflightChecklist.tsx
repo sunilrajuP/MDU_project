@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react';
 import { Callout } from '@/components/ui/Callout';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -26,12 +26,12 @@ export function PreflightChecklist({ items, percent, openGroups, onOpenGroupsCha
   const groups = Array.from(new Set(items.map((item) => item.groupId)));
   // Only the group that was first when the list appeared starts open; it stays fixed so rows never jump open/closed
   // when earlier groups get resolved. Afterwards each group follows the surveyor's own toggles.
-  const firstGroup = useRef<string>();
-  if (!firstGroup.current && groups[0]) firstGroup.current = groups[0];
+  const [firstGroup, setFirstGroup] = useState<string | undefined>(undefined);
+  if (firstGroup === undefined && groups[0]) setFirstGroup(groups[0]);
   const [localToggled, setLocalToggled] = useState<Record<string, boolean>>({});
   const toggled = openGroups ?? localToggled;
   const setToggled = onOpenGroupsChange ?? setLocalToggled;
-  const isOpen = (id: string) => toggled[id] ?? id === firstGroup.current;
+  const isOpen = (id: string) => toggled[id] ?? id === firstGroup;
   const toggle = (id: string) => setToggled({ ...toggled, [id]: !isOpen(id) });
 
   return (

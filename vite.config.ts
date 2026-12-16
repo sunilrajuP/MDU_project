@@ -9,7 +9,12 @@ export default defineConfig({
     react(),
 
     VitePWA({
-      registerType: 'autoUpdate',
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      // 'prompt': a new worker waits until the surveyor accepts (see src/pwa). Registration is done in src/pwa, gated by VITE_DISABLE_SW.
+      registerType: 'prompt',
+      injectRegister: false,
 
       manifest: {
         name: 'MDU Fibre Survey',
@@ -34,23 +39,10 @@ export default defineConfig({
         ],
       },
 
-      workbox: {
-        navigateFallback: '/index.html',
-
-        globPatterns: [
-          '**/*.{js,css,html,ico,png,svg,woff2}',
-        ],
-
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\/(buildings|lookups)(\/|$)/,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'master-data',
-              networkTimeoutSeconds: 5,
-            },
-          },
-        ],
+      // Custom worker in src/sw.ts: precache + navigation fallback + tile and API runtime caching.
+      injectManifest: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,webmanifest}'],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
   ],

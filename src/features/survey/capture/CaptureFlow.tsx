@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { StatusChip } from '@/components/ui/StatusChip';
-import { useUploadMediaMutation, useUploadSurveyMediaMutation, useSaveMediaMarkupMutation } from '@/api/surveyorApi';
-import { mediaRepo } from '@/data/repos/mediaRepo';
+import { useUploadMediaMutation, useSaveMediaMarkupMutation } from '@/api/surveyorApi';
+import { isStorageFullError, mediaRepo } from '@/data/repos/mediaRepo';
+import { kickSync, queueMarkup, queueMediaUpload } from '../sync/outboxClient';
 import { useAppSelector } from '@/store/hooks';
 import { selectAuth } from '@/features/auth/authSlice';
 import type { MarkupObject, MediaAttachment, MediaContext, MediaKind } from '@/types/surveyor';
@@ -11,7 +12,7 @@ import { PreviewStep } from './PreviewStep';
 import { MarkupEditor, type MarkupResult } from './MarkupEditor';
 import { formatCaptureStamp } from './captureFormat';
 import { FALLBACK_PALETTE } from './markup';
-import { loadImage, renderMarkedBlob, type LoadedImage } from './imageUtils';
+import { loadImage, makeThumbnail, renderMarkedBlob, type LoadedImage } from './imageUtils';
 
 export interface CaptureFlowProps {
   jobRef: string;
@@ -50,6 +51,7 @@ function stepTitle(step: Step, kind: MediaKind): string {
 }
 
 const SAVE_ERROR = 'This could not be saved on the device. Free up storage and try again; your capture is still here.';
+const STORAGE_FULL_ERROR = 'This device is out of storage, so the photo could not be saved. Delete unused photos or apps, then tap Use again; your capture is still here.';
 
 /**
  * ONE reusable evidence flow used by every question:
@@ -59,7 +61,6 @@ const SAVE_ERROR = 'This could not be saved on the device. Free up storage and t
 export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, backendUpload, localOnly, onComplete, onClose }: Readonly<CaptureFlowProps>) {
   const surveyorName = useAppSelector(selectAuth).name;
   const [uploadMedia] = useUploadMediaMutation();
-  const [uploadSurveyMedia] = useUploadSurveyMediaMutation();
   const [saveMediaMarkup] = useSaveMediaMarkupMutation();
 
   const [step, setStep] = useState<Step>(editMediaId ? 'loading' : 'capture');
@@ -136,18 +137,14 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
         setMediaId(id);
         newPhotoNumber = stored.photoNumber;
         setPhotoNumber(newPhotoNumber);
+        if (kind === 'photo') {
+          // Small preview for lists; failure here never loses the capture.
+          void makeThumbnail(captured.blob).then((thumb) => mediaRepo.saveThumb(id, thumb)).catch(() => undefined);
+        }
         if (!localOnly && backendUpload) {
-          void loadImage(captured.blob)
-            .then((loaded) => {
-              const { width, height } = loaded;
-              loaded.dispose();
-              return { width, height };
-            })
-            .catch(() => ({ width: undefined, height: undefined }))
-            .then(({ width, height }) =>
-              uploadSurveyMedia({ ...backendUpload, file: captured.blob, metadata: { capturedAt, width, height } }).unwrap())
-            .then(() => mediaRepo.markSynced(id))
-            .catch(() => mediaRepo.markFailed(id));
+          // Saved on the device first; the outbox uploads it now if online, otherwise when connectivity returns.
+          await queueMediaUpload({ id, jobRef }, backendUpload);
+          kickSync(jobRef);
         } else if (!localOnly) void uploadMedia({
           jobRef,
           file: captured.blob,
@@ -183,8 +180,8 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
       }
       setImage(loaded);
       setStep('markup');
-    } catch {
-      setError(SAVE_ERROR);
+    } catch (failure) {
+      setError(isStorageFullError(failure) ? STORAGE_FULL_ERROR : SAVE_ERROR);
     } finally {
       setBusy(false);
     }
@@ -204,10 +201,8 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
       await mediaRepo.saveMarkup(mediaId, markedBlob, markup);
       if (!localOnly && backendUpload) {
         // The media API has no markup endpoint: the marked-up copy is uploaded as its own photo, the original stays.
-        void uploadSurveyMedia({ ...backendUpload, kind: 'MARKUP', file: markedBlob, metadata: { capturedAt: markup.updatedAt, width: image.width, height: image.height } })
-          .unwrap()
-          .then(() => mediaRepo.markSynced(mediaId))
-          .catch(() => mediaRepo.markFailed(mediaId));
+        await queueMarkup({ id: mediaId, jobRef }, backendUpload);
+        kickSync(jobRef);
       } else if (!localOnly) {
         void saveMediaMarkup({ jobRef, mediaId, clientRequestId: crypto.randomUUID(), markup, markedFile: markedBlob })
           .unwrap()
@@ -215,8 +210,8 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
           .catch(() => undefined);
       }
       onComplete(attachment(mediaId, objects.length > 0));
-    } catch {
-      setError(SAVE_ERROR);
+    } catch (failure) {
+      setError(isStorageFullError(failure) ? STORAGE_FULL_ERROR : SAVE_ERROR);
       setBusy(false);
     }
   }

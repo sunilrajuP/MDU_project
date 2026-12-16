@@ -133,3 +133,20 @@ export async function renderMarkedBlob(
   if (burn.tag) burnLabel(ctx, burn.tag, tagX, 16 * scale, scale);
   return canvasToBlob(canvas);
 }
+
+/** Small JPEG preview (longest edge `maxEdge`) so photo lists do not decode full camera frames. */
+export async function makeThumbnail(blob: Blob, maxEdge = 320): Promise<Blob> {
+  const loaded = await loadImage(blob);
+  try {
+    const { width, height } = fitSize(loaded.width, loaded.height, maxEdge);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('The preview could not be drawn.');
+    context.drawImage(loaded.element, 0, 0, width, height);
+    return await canvasToBlob(canvas, 'image/jpeg', 0.7);
+  } finally {
+    loaded.dispose();
+  }
+}

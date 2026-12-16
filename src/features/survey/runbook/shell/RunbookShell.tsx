@@ -2,9 +2,10 @@ import type { PropsWithChildren } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { ArrowLeft, BriefcaseBusiness, LogOut, Network, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ConnectionPill } from '@/components/ui/ConnectionPill';
 import { PATHS } from '@/app/paths';
-import { useSignOut } from '@/features/auth/useSignOut';
+import { useSurveyorSignOut } from '../../sync/useSurveyorSignOut';
+import { SyncStatusPill } from '../../sync/SyncStatusPill';
+import { ConflictBanner } from '../../sync/ConflictBanner';
 import { selectAuth } from '@/features/auth/authSlice';
 import { useAppSelector } from '@/store/hooks';
 import { AccountControl } from '@/layouts/AccountControl';
@@ -23,15 +24,16 @@ interface RunbookShellProps {
  * The runbook's own frame: back arrow, title, connection status and account header, content column,
  * anchored Continue button and the bottom bar. It deliberately does not use the AppShell app bar.
  */
-export function RunbookShell({ onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
+export function RunbookShell({ jobRef, onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
   const navigate = useNavigate();
   const { name } = useAppSelector(selectAuth);
-  const { signOut, signingOut, signOutError } = useSignOut();
+  const { signOut, signingOut, signOutError, guardDialog } = useSurveyorSignOut();
   const side = ({ isActive }: { isActive: boolean }) => [styles.sideItem, isActive ? styles.sideItemActive : ''].filter(Boolean).join(' ');
   const tab = ({ isActive }: { isActive: boolean }) => [styles.tab, isActive ? styles.tabActive : ''].filter(Boolean).join(' ');
 
   return (
     <div className={styles.page}>
+      {guardDialog}
       {/* Desktop only: left navigation replaces the bottom tab bar. */}
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
@@ -61,7 +63,7 @@ export function RunbookShell({ onContinue, continueDisabled, children }: Readonl
         </button>
         <h1 className={styles.title}>Survey Runbook</h1>
         <div className={styles.headerActions}>
-          <ConnectionPill />
+          <SyncStatusPill />
           <AccountControl userName={name ?? ''} roleLabel="Surveyor" onSignOut={() => void signOut()} signingOut={signingOut} />
         </div>
       </header>
@@ -71,6 +73,7 @@ export function RunbookShell({ onContinue, continueDisabled, children }: Readonl
         <div className={styles.toolbar}>
           <NetworkToggle />
         </div>
+        {jobRef && <ConflictBanner jobRef={jobRef} />}
         {children}
       </main>
 

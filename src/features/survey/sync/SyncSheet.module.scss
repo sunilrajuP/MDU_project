@@ -1,0 +1,67 @@
+@use '../../../styles/tokens' as *;
+
+.summary {
+  margin: 0 0 $space-3;
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  padding: $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-md;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.meta {
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+}
+
+.error {
+  font-size: $font-size-xs;
+  color: $color-pill-returned-text;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: $space-2;
+  flex-wrap: wrap;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: $space-2;
+  flex-wrap: wrap;
+}
+
+.warn {
+  color: $color-pill-neutral-text;
+}

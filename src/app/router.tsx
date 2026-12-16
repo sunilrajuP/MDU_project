@@ -5,6 +5,8 @@ import { ManagerDashboardPage } from '@/features/manager/ManagerDashboardPage';
 import { ManagerJobListPage } from '@/features/manager/ManagerJobListPage';
 import { CreateJobPage } from '@/features/createJob/CreateJobPage';
 import { JobDetailsPage } from '@/features/jobs/JobDetailsPage';
+import { NotificationProvider } from '@/components/ui/NotificationProvider';
+import { MediaSyncLifecycle } from '@/features/survey/sync/MediaSyncLifecycle';
 import { SurveyorLayout } from '@/features/survey/layout/SurveyorLayout';
 import { BackendRunbookPage } from '@/features/survey/runbook/BackendRunbookPage';
 import { MyJobsPage } from '@/features/survey/jobs/MyJobsPage';
@@ -54,7 +56,10 @@ export const router = createBrowserRouter([
     path: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE,
     element: (
       <RequireRole roles={['Surveyor']}>
-        <RequireJob fallback={PATHS.SURVEYOR_ROOT}><BackendRunbookPage /></RequireJob>
+        <NotificationProvider>
+          <MediaSyncLifecycle />
+          <RequireJob fallback={PATHS.SURVEYOR_ROOT}><BackendRunbookPage /></RequireJob>
+        </NotificationProvider>
       </RequireRole>
     ),
   },

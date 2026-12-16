@@ -43,6 +43,8 @@ export interface MediaRecord {
   /** Per-job sequential photo number in capture/upload order; burned into the marked-up copy. Never reused for another photo of the job unless the highest one is deleted. */
   photoNumber?: number;
   originalBlob: Blob;
+  /** Small preview (about 320px) so lists do not decode the full photo. */
+  thumbBlob?: Blob;
   markedBlob?: Blob;
   markup?: MarkupData;
   syncStatus: 'pending' | 'synced' | 'failed';
@@ -73,6 +75,8 @@ export interface BackendSurveyRecord {
   pending: Record<string, SurveyAnswer>;
   localUnitDraft?: LocalUnitDraft;
   archivedUnitDrafts?: LocalUnitDraft[];
+  /** `${sessionId}:${sectionId}` -> JSON of the last per-floor draft the server confirmed. */
+  syncedDrafts?: Record<string, string>;
   /** Embedded outbox; no new stores/indexes. Retained until this exact revision is acknowledged. */
   pendingFloorConfiguration?: {
     revision: string;
@@ -81,10 +85,62 @@ export interface BackendSurveyRecord {
   };
 }
 
+export type OutboxStatus = 'pending' | 'syncing' | 'failed' | 'done';
+export type OutboxEntityType =
+  | 'survey' | 'answers' | 'floorConfig' | 'siteInfo' | 'location' | 'progress' | 'media' | 'markup' | 'submit';
+export type OutboxOperation = 'create' | 'update' | 'delete';
+
+/**
+ * One queued surveyor mutation. `id` is a client-generated UUID that doubles as the idempotency key
+ * (`Idempotency-Key` header and the body `clientRequestId`), so a retry can never create a duplicate.
+ */
+export interface OutboxRecord {
+  /** Auto-increment: FIFO order across the whole queue. */
+  seq?: number;
+  id: string;
+  /** Owner. The engine only sends the signed-in user's records. */
+  userId: string;
+  entityType: OutboxEntityType;
+  /** Identity used for coalescing, e.g. the job id for site info, `${jobRef}:${sectionId}` for answers, the media id for media. */
+  entityId: string;
+  operation: OutboxOperation;
+  jobRef: string;
+  jobId: string;
+  payload: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+  attempts: number;
+  lastError?: string;
+  lastErrorStatus?: number;
+  status: OutboxStatus;
+  /** Earliest time the engine may try again (exponential backoff with jitter). */
+  nextAttemptAt: number;
+}
+
+/** Temp id (created offline) -> server id, so later queued requests address the real record. */
+export interface IdMapRecord {
+  /** `${entityType}:${tempId}` */
+  key: string;
+  entityType: string;
+  tempId: string;
+  serverId: string;
+  createdAt: number;
+}
+
+/** Small key/value store: offline-ready markers, last-synced time, cached lookups, conflict flags. */
+export interface MetaRecord {
+  key: string;
+  value: unknown;
+  updatedAt: number;
+}
+
 export class MduDatabase extends Dexie {
   backendSurveys!: EntityTable<BackendSurveyRecord, 'id'>;
   runbookDrafts!: EntityTable<RunbookDraftRecord, 'id'>;
   media!: EntityTable<MediaRecord, 'id'>;
+  outbox!: EntityTable<OutboxRecord, 'seq'>;
+  idMap!: EntityTable<IdMapRecord, 'key'>;
+  meta!: EntityTable<MetaRecord, 'key'>;
   jobs!: EntityTable<Job, 'id'>;
   users!: EntityTable<User, 'id'>;
   teams!: EntityTable<Team, 'teamLeadUserId'>;
@@ -147,6 +203,27 @@ export class MduDatabase extends Dexie {
 
     this.version(5).stores({
       backendSurveys: 'id',
+    });
+
+    // Version 6 — offline-first outbox. Additive: no existing table or index changes, so existing local data is kept.
+    // Records written before this version have no outbox row; the first edit after upgrade enqueues one.
+    this.version(6).stores({
+      outbox: '++seq, &id, status, userId, jobRef, [entityType+entityId], [userId+status]',
+      idMap: 'key, tempId',
+      meta: 'key',
+    }).upgrade(async (tx) => {
+      // Media captured before the outbox existed and not yet uploaded becomes a queued upload.
+      const session = await tx.table<AuthSessionRecord>('authSession').get('current');
+      if (!session) return;
+      const pending = await tx.table<MediaRecord>('media').where('syncStatus').equals('pending').toArray();
+      const now = Date.now();
+      for (const record of pending) {
+        await tx.table<OutboxRecord>('outbox').add({
+          id: crypto.randomUUID(), userId: session.userId, entityType: 'media', entityId: record.id,
+          operation: 'create', jobRef: record.jobRef, jobId: '', payload: { mediaId: record.id },
+          createdAt: now, updatedAt: now, attempts: 0, status: 'pending', nextAttemptAt: 0,
+        });
+      }
     });
   }
 }

@@ -202,6 +202,12 @@ type RequestOptions = {
   method: "GET" | "POST" | "PATCH" | "PUT";
   body?: unknown;
   idempotencyKey?: string;
+  /**
+   * Offline-first outbox only. When the token cannot be refreshed because the network is down or the server is
+   * unavailable (status 0 / 5xx), keep the saved session and return that error instead of signing the user out.
+   * A real rejection of the refresh token (4xx) still ends the session.
+   */
+  preserveSession?: boolean;
 };
 type Dispatch = BaseQueryApi["dispatch"];
 
@@ -308,9 +314,12 @@ let refreshInFlight: {
   promise: Promise<ApiResult<AuthSessionRecord>>;
 } | undefined;
 
+const isTransientFailure = (status: number) => status === 0 || status >= 500;
+
 async function refreshSession(
   expected: AuthSessionRecord,
   dispatch: Dispatch,
+  preserveSession = false,
 ): Promise<ApiResult<AuthSessionRecord>> {
   const current = await authRepo.get();
   if (!current || current.userId !== expected.userId) return sessionEnded();
@@ -320,7 +329,7 @@ async function refreshSession(
     const pending = refreshInFlight;
     const result = await pending.promise;
     if (isSameAuthSession(pending.session, expected)) return result;
-    return refreshSession(expected, dispatch);
+    return refreshSession(expected, dispatch, preserveSession);
   }
 
   const promise = (async (): Promise<ApiResult<AuthSessionRecord>> => {
@@ -328,6 +337,7 @@ async function refreshSession(
     const result = await requestJson<unknown>("/api/auth/refresh", {
       method: "POST", body: { refreshToken: expected.refreshToken },
     });
+    if ("error" in result && preserveSession && isTransientFailure(result.error.status)) return result;
     if ("error" in result || !validTokenResponse(result.data)) return endSession(expected, dispatch);
     const expiry = tokenExpiry(result.data.accessToken, result.data.expiry);
     if (expiry === undefined || expiry <= Date.now()) return endSession(expected, dispatch);
@@ -370,7 +380,7 @@ export async function apiRequest<T>(
   let refreshed = false;
   const expiry = tokenExpiry(session.accessToken, session.expiry);
   if (expiry !== undefined && expiry <= Date.now()) {
-    const result = await refreshSession(session, dispatch);
+    const result = await refreshSession(session, dispatch, init.preserveSession);
     if ("error" in result) return result;
     session = result.data;
     refreshed = true;
@@ -378,7 +388,7 @@ export async function apiRequest<T>(
   const result = await requestJson<T>(path, init, session);
   if (!("error" in result) || result.error.status !== 401) return result;
   if (refreshed) return endSession(session, dispatch);
-  const refresh = await refreshSession(session, dispatch);
+  const refresh = await refreshSession(session, dispatch, init.preserveSession);
   if ("error" in refresh) return refresh;
   const retry = await requestJson<T>(path, init, refresh.data);
   return "error" in retry && retry.error.status === 401

@@ -19,16 +19,6 @@ interface JobCardProps {
   latestSurveyorName?: string;
 }
 
-function getDaysOverdue(scheduledDate?: string): number {
-  const date = scheduledDate && /^(\d{4})-(\d{2})-(\d{2})/.exec(scheduledDate);
-  if (!date) return 0;
-
-  const today = new Date();
-  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const scheduledUtc = Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3]));
-  return Math.max(0, Math.floor((todayUtc - scheduledUtc) / 86_400_000));
-}
-
 export function JobCard({
   job,
   detailsPath,
@@ -45,7 +35,6 @@ export function JobCard({
   const leadName = assigneeTeamLead ?? job.assigneeName
     ?? (job.leadAssignmentKnown === false ? 'Not available' : 'Unassigned');
   const overdue = isJobOverdue(job);
-  const daysOverdue = overdue ? getDaysOverdue(job.scheduledDate) : 0;
   const locked = isJobLocked(job);
 
   return (
