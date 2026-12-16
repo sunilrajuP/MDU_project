@@ -116,7 +116,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
               autoComplete="tel"
             />
             <p className={styles.hint} id="contact-phone-hint">
-              {values.phone.length} / {CONTACT_PHONE_MAX_LENGTH} characters, including formatting. Use 8–15 digits; spaces, parentheses, dots, dashes and a leading + are allowed.
+              {values.phone.length} / {CONTACT_PHONE_MAX_LENGTH} Enter a valid phone number.
             </p>
           </div>
           <div className={styles.full}>

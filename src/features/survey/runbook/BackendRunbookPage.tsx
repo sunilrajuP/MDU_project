@@ -596,7 +596,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
   const [preflightOpen, setPreflightOpen] = useState<Record<string, boolean>>({});
   const [selectedFloor, setSelectedFloor] = useState('');
-  const [configuringFloors, setConfiguringFloors] = useState(false);
+  const [configuringFloors, setConfiguringFloors] = useState<SurveySection['id'] | null>(null);
   const [floorPhotoRevision, setFloorPhotoRevision] = useState(0);
   const recordRef = useRef<BackendSurveyRecord | undefined>(undefined);
   const writes = useRef<Promise<void>>(Promise.resolve());
@@ -943,6 +943,21 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
 
   // Which photo questions already have a captured photo (stored locally), so Pre-flight does not flag them.
   const [photoKeys, setPhotoKeys] = useState<Set<string>>(() => new Set());
+  // Floors that already hold an uploaded floor plan; loaded when Configure floors opens so removal can warn.
+  const [floorsWithPlans, setFloorsWithPlans] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (configuringFloors === null || !record) return;
+    let live = true;
+    const codes = new Set<string>();
+    for (const section of record.survey.sections) {
+      if (SECTION_KEYS[section.code] === 'floorPlans') floorsFor(record, section).forEach((floor) => codes.add(floor.code));
+    }
+    void Promise.all([...codes].map((floorCode) =>
+      mediaRepo.forItem(jobRef, { sectionKey: 'floorPlans', itemCode: 'floorPlan', floorCode, tag: `${floorCode} · floor plan` })
+        .then((records) => (records.length > 0 ? floorCode : null)).catch(() => null)))
+      .then((found) => { if (live) setFloorsWithPlans(new Set(found.filter((code): code is string => !!code))); });
+    return () => { live = false; };
+  }, [configuringFloors, record, jobRef]);
   useEffect(() => {
     if (!record) return;
     let live = true;
@@ -1215,7 +1230,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                     <div className={floorStyles.heading}>
                       <h3 className={floorStyles.title}>Floors</h3>
                       <button type="button" className={floorStyles.configure}
-                        onClick={() => setConfiguringFloors(true)}><Settings size={14} aria-hidden="true" /> Configure floors</button>
+                        onClick={() => setConfiguringFloors(section.id)}><Settings size={14} aria-hidden="true" /> Configure floors</button>
                     </div>
                     {floors.length > 0 && <div className={floorStyles.strip} role="tablist" aria-label="Floors">
                       {floors.map((floor, index) => (
@@ -1244,8 +1259,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                       ))}
                     </div>}
                   </div>
-                  {configuringFloors && (
-                    <ConfigureFloorsDialog data={dialogData} allowEmpty onClose={() => setConfiguringFloors(false)}
+                  {configuringFloors === section.id && (
+                    <ConfigureFloorsDialog data={dialogData} allowEmpty
+                      floorHasData={key === 'floorPlans'
+                        ? (code) => floorsWithPlans.has(code) || Object.keys(allFloorAnswers[code] ?? {}).length > 0
+                        : undefined}
+                      onClose={() => setConfiguringFloors(null)}
                       onSave={(nextFloors: FloorDef[]) => {
                         updateLocalDraft(section, (draft) => ({
                           ...draft,
@@ -1255,7 +1274,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             .map((floor) => ({ id: crypto.randomUUID(), floorCode: floor.code, label: unitLabel(floor.code, 1), answers: {} }))],
                         }), true);
                         if (!nextFloors.some((floor) => floor.code === floorCode)) setSelectedFloor(nextFloors[0]?.code ?? '');
-                        setConfiguringFloors(false);
+                        setConfiguringFloors(null);
                       }} />
                   )}
                 </>

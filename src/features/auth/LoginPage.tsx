@@ -44,7 +44,7 @@ export function LoginPage() {
             </div>
           </div>
           <div className={styles.heading}>
-            <h1 className={styles.title}>MDU Fibre Survey</h1>
+            {/* <h1 className={styles.title}>MDU Fibre Survey</h1> */}
             <p className={styles.subtitle}>Sign in to your field workspace.</p>
           </div>
         </div>
