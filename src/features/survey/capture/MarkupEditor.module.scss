@@ -241,22 +241,6 @@
   color: $color-purple-500;
 }
 
-.blockSymbol {
-  flex: 0 0 auto;
-  width: 52px;
-  height: 52px;
-  color: var(--markup-white);
-
-  &[data-color='red'] { color: var(--markup-red); }
-  &[data-color='yellow'] { color: var(--markup-yellow); }
-  &[data-color='green'] { color: var(--markup-green); }
-  &[data-color='blue'] { color: var(--markup-blue); }
-  &[data-color='purple'] { color: var(--markup-purple); }
-  &[data-color='cyan'] { color: var(--markup-cyan); }
-  &[data-color='orange'] { color: var(--markup-orange); }
-  &[data-color='navy'] { color: var(--markup-navy); }
-  &[data-block='bfd'] { color: var(--markup-bfd); }
-}
 
 .tool {
   @include touch-target;

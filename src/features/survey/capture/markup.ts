@@ -158,134 +158,13 @@ function drawLabel(
 
 function drawBlockSymbol(
   ctx: CanvasRenderingContext2D,
-  type: MarkupBlockType,
   cx: number,
   cy: number,
   scale: number,
   color: string,
-  white: string,
   code: string,
-  dimensions?: readonly [number, number],
 ) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineCap = 'square';
-  ctx.lineJoin = 'miter';
-  ctx.setLineDash([]);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-
-  if (dimensions) {
-    // All equipment dimensions use the same visual scale; photos are not physically calibrated.
-    const width = dimensions[0] * 80 / 450;
-    const height = dimensions[1] * 80 / 450;
-    const left = -width / 2;
-    const top = -height / 2;
-    const bottom = height / 2;
-
-    ctx.font = '700 24px Inter, system-ui, sans-serif';
-    ctx.strokeStyle = white;
-    ctx.lineWidth = 4;
-    ctx.lineJoin = 'round';
-    ctx.strokeText(code, 0, top - 5);
-    ctx.strokeStyle = color;
-    ctx.lineJoin = 'miter';
-    ctx.fillText(code, 0, top - 5);
-
-    ctx.lineWidth = type === 'bfd' ? 5 : 3;
-    ctx.fillStyle = type === 'icd' ? color : white;
-    ctx.fillRect(left, top, width, height);
-    ctx.strokeRect(left, top, width, height);
-    ctx.beginPath();
-    switch (type) {
-      case 'bfd':
-        ctx.moveTo(left, top + height * 0.5);
-        ctx.bezierCurveTo(left + width * 0.4, top + height * 0.5, left + width * 0.78, top + height * 0.7, left + width * 0.78, bottom);
-        ctx.stroke();
-        break;
-      case 'sdt':
-        ctx.moveTo(left, top);
-        ctx.lineTo(-left, bottom);
-        ctx.moveTo(-left, top);
-        ctx.lineTo(left, bottom);
-        ctx.stroke();
-        break;
-      case 'icd':
-        ctx.strokeStyle = white;
-        ctx.moveTo(left + width / 3, top);
-        ctx.lineTo(left + width / 3, bottom);
-        ctx.moveTo(left + width * 2 / 3, top);
-        ctx.lineTo(left + width * 2 / 3, bottom);
-        ctx.stroke();
-        break;
-      case 'ntd':
-        ctx.fillStyle = color;
-        ctx.fillRect(-width * 0.14, -height * 0.14, width * 0.28, height * 0.28);
-        break;
-      case 'riser':
-        ctx.save();
-        ctx.rect(left, top, width, height);
-        ctx.clip();
-        ctx.beginPath();
-        for (let offset = -height; offset <= width; offset += 14) {
-          ctx.moveTo(left + offset, bottom);
-          ctx.lineTo(left + offset + height, top);
-        }
-        ctx.stroke();
-        ctx.restore();
-        break;
-    }
-    ctx.restore();
-    return;
-  }
-
-  ctx.translate(-24, -24);
-  ctx.lineWidth = 1.6;
-  ctx.font = '700 9px Inter, system-ui, sans-serif';
-  ctx.fillText(code, 24, 9);
-  switch (type) {
-    case 'conduit':
-      ctx.beginPath();
-      ctx.moveTo(8, 28);
-      ctx.lineTo(39, 28);
-      ctx.moveTo(32, 21);
-      ctx.lineTo(39, 28);
-      ctx.lineTo(32, 35);
-      ctx.stroke();
-      break;
-    case 'fire-seal':
-      ctx.fillStyle = white;
-      ctx.beginPath();
-      ctx.arc(24, 29, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(24, 29, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    case 'north':
-      ctx.beginPath();
-      ctx.moveTo(24, 12);
-      ctx.lineTo(12, 42);
-      ctx.lineTo(24, 35);
-      ctx.lineTo(36, 42);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = white;
-      ctx.beginPath();
-      ctx.moveTo(24, 20);
-      ctx.lineTo(21, 33);
-      ctx.lineTo(24, 31);
-      ctx.lineTo(27, 33);
-      ctx.closePath();
-      ctx.fill();
-      break;
-  }
-  ctx.restore();
+  drawLabel(ctx, code, cx, cy, color, scale, 'center');
 }
 
 export function drawObject(
@@ -318,8 +197,8 @@ export function drawObject(
   if (object.kind === 'block') {
     const block = MARKUP_BLOCKS.find((entry) => entry.type === object.blockType);
     const blockColor = object.blockType === 'bfd' ? palette.bfd : color;
-    const code = block?.dimensions ? block.code : object.text ?? block?.code ?? 'BFD';
-    drawBlockSymbol(ctx, object.blockType ?? 'bfd', x1, y1, scale, blockColor, palette.white, code, block?.dimensions);
+    const code = object.text ?? block?.code ?? 'BFD';
+    drawBlockSymbol(ctx, x1, y1, scale, blockColor, code);
     ctx.restore();
     return;
   }
