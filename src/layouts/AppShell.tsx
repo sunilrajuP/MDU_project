@@ -23,6 +23,8 @@ interface AppShellProps {
   signingOut?: boolean;
   /** Show the sidebar on desktop only; tablet and mobile use the bottom navigation. */
   sidebarDesktopOnly?: boolean;
+  /** Optional element (e.g. a back arrow) rendered before the page title. */
+  titleLeading?: ReactNode;
 }
 
 export function AppShell({
@@ -35,6 +37,7 @@ export function AppShell({
   onSignOut,
   signingOut = false,
   sidebarDesktopOnly = false,
+  titleLeading,
   children,
 }: PropsWithChildren<AppShellProps>) {
   return (
@@ -73,7 +76,14 @@ export function AppShell({
       <div className={styles.main}>
         <header className={styles.appBar}>
           <div className={styles.appBarText}>
-            <h1 className={styles.pageTitle}>{title}</h1>
+            {titleLeading ? (
+              <div className={styles.titleRow}>
+                {titleLeading}
+                <h1 className={styles.pageTitle}>{title}</h1>
+              </div>
+            ) : (
+              <h1 className={styles.pageTitle}>{title}</h1>
+            )}
             {subtitle && <p className={styles.pageSubtitle}>{subtitle}</p>}
           </div>
           <div className={styles.appBarActions}>

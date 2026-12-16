@@ -42,6 +42,21 @@
   color: $color-text-secondary;
 }
 
+.heading {
+  margin: 0;
+  font-size: $font-size-lg;
+  font-weight: 600;
+  color: $color-text-primary;
+}
+
+.comments {
+  margin: 0;
+  font-size: $font-size-md;
+  color: $color-text-secondary;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .sync {
   display: inline-flex;
   align-items: center;

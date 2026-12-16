@@ -97,7 +97,7 @@ export function ManagerDashboardPage() {
           </div>
           <div className={styles.panel}>
             <h2 className={styles.panelTitle}>Status distribution</h2>
-            <p>Jobs may appear in more than one status; the chart shows shares of status counts.</p>
+            {/* <p>Jobs may appear in more than one status; the chart shows shares of status counts.</p> */}
             <div className={styles.donutRow}>
              
               <ul className={styles.legend}>

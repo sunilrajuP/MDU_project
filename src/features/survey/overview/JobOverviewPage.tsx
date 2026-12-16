@@ -55,13 +55,19 @@ export function JobOverviewPage() {
     <div className={styles.page}>
       <Card className={styles.header}>
         <div className={styles.headerTop}>
-          <span className={styles.meta}>
-            {job.jobRef} · SCHEDULED {formatShortDateUpper(job.scheduledDate)}
-          </span>
+          <h2 className={styles.heading}>Site Information</h2>
+          
           <StatusBadge status={DISPLAY_STATUS[job.status]} />
+          
         </div>
-        <h2 className={styles.title}>{job.siteName}</h2>
+        
+        <h2 className={styles.address}>{job.siteName}</h2>
         <p className={styles.address}>{job.address}</p>
+                <span className={styles.meta}>
+          {job.jobRef} · SCHEDULED {formatShortDateUpper(job.scheduledDate)}
+        </span>
+        {job.comments?.trim() && <p className={styles.comments}>{job.comments}</p>}
+
         {/* <p className={styles.address}>
           Assigned to {job.assignedTo} ·{' '}
           <span className={styles.sync}>

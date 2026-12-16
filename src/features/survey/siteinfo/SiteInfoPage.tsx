@@ -74,9 +74,9 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
 
   return (
     <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
-      <p className={styles.context}>
+      {/* <p className={styles.context}>
         {job.jobRef} · {job.siteName} · Site visit {formatShortDate(job.scheduledDate)}
-      </p>
+      </p> */}
 
       <Card className={styles.card}>
         <h2 className={styles.heading}>Stakeholder &amp; contact</h2>

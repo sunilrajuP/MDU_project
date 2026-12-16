@@ -35,6 +35,10 @@
   background: $color-surface;
   color: $color-text-secondary;
 
+  &:hover {
+    border-color: $color-purple-700;
+  }
+
   // Exactly one job card wide: the grid is 2 columns on tablet, 3 on desktop (see .list).
   @include tablet-up {
     flex: 0 0 calc((100% - #{$space-3}) / 2);
