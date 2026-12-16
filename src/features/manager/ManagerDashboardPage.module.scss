@@ -47,6 +47,10 @@
   padding: 0 $space-3;
   background: $color-surface;
   color: $color-text-secondary;
+
+  &:hover {
+    border-color: $color-purple-700;
+  }
 }
 
 .searchInput {
@@ -122,11 +126,15 @@
   border-radius: $radius-md;
   background: $color-surface;
   box-shadow: $shadow-sm;
+
+  &:hover {
+    border-color: $color-purple-700;
+  }
 }
 
 .panelTitle {
   margin: 0 0 $space-4;
-  font-size: $font-size-base;
+  font-size: $font-size-lg;
   font-weight: 600;
   color: $color-text-primary;
 }

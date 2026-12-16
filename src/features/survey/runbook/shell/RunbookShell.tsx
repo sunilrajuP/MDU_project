@@ -68,9 +68,9 @@ export function RunbookShell({ onContinue, continueDisabled, children }: Readonl
 
       <main className={styles.content}>
         {signOutError && <p role="alert">{signOutError}</p>}
-        <div className={styles.toolbar}>
+        {/* <div className={styles.toolbar}>
           <NetworkToggle />
-        </div>
+        </div> */}
         {children}
       </main>
 

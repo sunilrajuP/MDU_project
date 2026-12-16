@@ -620,6 +620,7 @@ export const surveyorApi = createApi({
             },
             sync: summary.sync,
             returned: summary.returned,
+            comments: job.siteDetails?.notes || job.comments || undefined,
             surveyStarted: summary.status !== 'not_started',
           },
         };

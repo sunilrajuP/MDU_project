@@ -36,6 +36,8 @@ export interface SurveyorJobDetail {
   location: { latitude: number; longitude: number; confirmed: boolean; accuracyM: number };
   sync: { state: SyncState; lastSyncedAt: string };
   returned: ReturnedInfo | null;
+  /** Comments entered by the manager / team lead when creating or editing the job. */
+  comments?: string;
   surveyStarted: boolean;
 }
 

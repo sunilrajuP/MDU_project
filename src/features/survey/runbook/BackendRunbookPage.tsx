@@ -585,6 +585,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
   const [siteNameError, setSiteNameError] = useState('');
+  const [siteAddress, setSiteAddress] = useState('');
   const [syncError, setSyncError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [legacyDrafts, setLegacyDrafts] = useState(false);
@@ -625,7 +626,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     void jobsRepo.getAll().then((jobs) => {
       if (!active) return;
       const job = jobs.find((entry) => entry.jobRef === jobRef);
-      if (job) setSiteName(job.siteName);
+      if (job) { setSiteName(job.siteName); setSiteAddress(job.address ?? ''); }
       else setSiteNameError('The site name is not available in the local job record.');
     }).catch((loadError: unknown) => {
       if (active) setSiteNameError(message(loadError));
@@ -1140,18 +1141,21 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         </Modal>
       )}
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
+      {/* TODO: warning messages hidden for now
       {pendingCount > 0 && <Callout tone="warning">
         Some survey changes are still saved only on this device. Submit will not include those unsynced changes; they will remain stored locally.
       </Callout>}
+      */}
+      {/* TODO: warning messages hidden for now
       {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
+      */}
       <div className={styles.titleRow}>
         <div>
           <h2 className={styles.jobTitle}>{siteName}</h2>
-          <p className={styles.jobSubtitle} role="status">
-            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : record.localUnitDraft ? 'Unit and floor answers saved locally' : 'Answers synced'}
-          </p>
+          {siteAddress && <p className={styles.jobSubtitle}>{siteAddress}</p>}
         </div>
       </div>
+      {/* TODO: warning messages hidden for now
       {legacyDrafts && <Callout tone="warning">Earlier runbook drafts remain on this device but have not been transferred to the new survey.</Callout>}
       {discardedPending && <Callout tone="warning">Unsynced answers from an earlier survey session were discarded.</Callout>}
       {readOnly && <Callout tone="warning">This survey is read-only because its status is {record.survey.status}. Floor configuration can still be edited on this device, but cannot be submitted.{pendingCount > 0 ? ' Pending local answers remain on this device and cannot be synced.' : ''}</Callout>}
@@ -1159,11 +1163,14 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         ? 'Unit and floor answers are saved locally and included when syncing this section. Photos for those answers remain on this device.'
         : 'Unit and floor drafts from an earlier survey session remain on this device and are not sent with this survey.'}</Callout>}
       {!!record.archivedUnitDrafts?.length && <Callout tone="warning">Floor and unit drafts from earlier survey sessions remain on this device.</Callout>}
+      */}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
       {/* {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>} */}
+      {/* TODO: warning messages hidden for now
       {!online && <Callout tone="warning">{browserOnline
         ? 'Network sync is paused: answers are saved on this device and will sync when Network is on.'
         : 'Offline: answers are saved on this device and will sync when connected.'}</Callout>}
+      */}
       <SurveyGuideCard
         percent={sections.length ? Math.round(100 * completeCount / sections.length) : 0}
         completeCount={completeCount}
