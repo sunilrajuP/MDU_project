@@ -88,7 +88,8 @@ export interface SurveyMediaDto {
   id: number;
   sessionId: number;
   itemId: number;
-  floorId?: number | null;
+  floorId?: number | string | null;
+  unitId?: number | string | null;
   contentType: string;
   byteSize: number;
   uploaded: boolean;
@@ -98,10 +99,11 @@ export interface UploadSurveyMediaRequest {
   jobId: number | string;
   sessionId: number | string;
   itemId: number;
-  floorId?: number;
+  floorId?: number | string;
+  unitId?: number | string;
   /** PHOTO = original capture (default); MARKUP = annotated copy. The backend files them separately. */
   kind?: 'PHOTO' | 'MARKUP';
-  metadata?: { capturedAt?: string; width?: number; height?: number };
+  metadata?: { capturedAt?: string; width?: number; height?: number; floorCode?: string; unitId?: string };
   file: Blob;
 }
 
@@ -792,11 +794,12 @@ export const surveyorApi = createApi({
 
     // Real backend: POST /api/jobs/{jobId}/survey-sessions/{sessionId}/media (multipart; file part last).
     uploadSurveyMedia: builder.mutation<SurveyMediaDto, UploadSurveyMediaRequest>({
-      async queryFn({ jobId, sessionId, itemId, floorId, kind = 'PHOTO', metadata, file }, { dispatch }) {
+      async queryFn({ jobId, sessionId, itemId, floorId, unitId, kind = 'PHOTO', metadata, file }, { dispatch }) {
         const form = new FormData();
         form.append('itemId', String(itemId));
         form.append('kind', kind);
         if (floorId !== undefined) form.append('floorId', String(floorId));
+        if (unitId !== undefined) form.append('unitId', String(unitId));
         if (metadata) form.append('metadata', JSON.stringify(metadata));
         form.append('file', file, file.type === 'image/png' ? 'photo.png' : 'photo.jpg');
         return apiRequest<SurveyMediaDto>(

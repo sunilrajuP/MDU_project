@@ -37,7 +37,12 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
 
   const set = (key: keyof SiteInfoValues) => (value: string) => {
     setValues((current) => ({ ...current, [key]: value }));
-    if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
+    if (key === 'name' || key === 'phone') {
+      const error = validate({ ...values, [key]: value })[key];
+      setErrors((current) => ({ ...current, [key]: error }));
+    } else if (errors[key]) {
+      setErrors((current) => ({ ...current, [key]: undefined }));
+    }
   };
 
   async function handleSubmit(event: FormEvent) {
@@ -82,18 +87,20 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
             value={values.role}
             onChange={(event) => set('role')(event.target.value)}
           />
-          <Input
-            label="Contact name"
-            tag={tagFor(original.stakeholder.name.fromManager)}
-            value={values.name}
-            error={errors.name}
-            errorId="contact-name-error"
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? 'contact-name-error' : undefined}
-            maxLength={CONTACT_NAME_MAX_LENGTH}
-            onChange={(event) => set('name')(event.target.value)}
-            autoComplete="name"
-          />
+          <div>
+            <Input
+              label="Contact name"
+              tag={tagFor(original.stakeholder.name.fromManager)}
+              value={values.name}
+              error={errors.name}
+              errorId="contact-name-error"
+              aria-invalid={!!errors.name}
+              aria-describedby={`contact-name-hint${errors.name ? ' contact-name-error' : ''}`}
+              onChange={(event) => set('name')(event.target.value)}
+              autoComplete="name"
+            />
+            <p className={styles.hint} id="contact-name-hint">{values.name.length} / {CONTACT_NAME_MAX_LENGTH} characters</p>
+          </div>
           <div className={styles.full}>
             <Input
               label="Contact phone"
@@ -104,11 +111,13 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
               error={errors.phone}
               errorId="contact-phone-error"
               aria-invalid={!!errors.phone}
-              aria-describedby={errors.phone ? 'contact-phone-error' : undefined}
-              maxLength={CONTACT_PHONE_MAX_LENGTH}
+              aria-describedby={`contact-phone-hint${errors.phone ? ' contact-phone-error' : ''}`}
               onChange={(event) => set('phone')(event.target.value)}
               autoComplete="tel"
             />
+            <p className={styles.hint} id="contact-phone-hint">
+              {values.phone.length} / {CONTACT_PHONE_MAX_LENGTH} characters, including formatting. Use 8–15 digits; spaces, parentheses, dots, dashes and a leading + are allowed.
+            </p>
           </div>
           <div className={styles.full}>
             <Input

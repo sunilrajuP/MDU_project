@@ -44,6 +44,12 @@
   }
 }
 
+.hint {
+  margin: $space-2 0 0;
+  font-size: $font-size-xs;
+  color: $color-text-secondary;
+}
+
 .wide {
   width: 100%;
 }
