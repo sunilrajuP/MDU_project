@@ -108,8 +108,23 @@ with matching `itemId`, `floorCode`, and `unitId` (where applicable) in `section
 or `GET .../responses`. The reserved floor-configuration answer must also be echoed. The client
 confirms every sent value before clearing pending answers. Failed or unconfirmed answers remain on
 the device for retry; under the temporary behavior above, they do not block status submission.
-Photos attached to local units or floor questions remain
-device-local and are not uploaded against an unrelated server item.
+Photos attached to unit or floor questions are saved locally first, then uploaded to
+`POST /api/jobs/{jobId}/survey-sessions/{sessionId}/media` using the question's actual `itemId`.
+Originals use `kind=PHOTO`; annotated copies use `kind=MARKUP`. Both requests include
+the floor code as the multipart `floorId` field (for example `B1`) and, for unit questions,
+the unit label as multipart `unitId` (for example `B1-01`). Metadata also retains these values,
+but metadata alone does not satisfy the backend's scope validation.
+MARKUP waits for the matching PHOTO upload to succeed. The original's acknowledgment is
+stored separately in Dexie so a failed markup does not cause the original to be uploaded again
+after reload. Previously synced records are also treated as acknowledged. For an unconfirmed
+original, saving markup retries PHOTO at the same item/floor/unit before sending MARKUP.
+If PHOTO fails, no MARKUP request is sent and both local copies remain available.
+If markup upload fails, the editor shows the backend error and keeps the marked copy locally.
+Cancel closes the editor with that saved copy still attached. A 409 stating that markup already
+exists is not treated as success: replacing existing server markup requires the backend's
+update/association contract, which has not yet been supplied.
+Local unit UUIDs and session-scoped photo keys remain unchanged for reload and offline recovery.
+Standalone floor-plan sheets without a question upload target remain device-local.
 
 The Internal Network questionnaire section separates `questions`, `unitQuestions`, and `floorQuestions`.
 `unitQuestions` is the same question set for every floor, but answers are independent for each unit;
@@ -128,8 +143,8 @@ Floor configuration remains editable on the device even when the survey is submi
 those local changes do not modify the submitted survey.
 Current-session local unit and per-floor answer drafts are included in their section's answer request
 and must be confirmed before submission. The client retains its local copy for offline recovery.
-Drafts archived from earlier sessions are not sent with the active session. Photo files for local
-unit or floor questions remain device-local. The unit endpoints later in this document are proposals,
+Drafts archived from earlier sessions are not sent with the active session. New photos and marked-up
+copies for unit or floor questions use the media endpoint above. The unit endpoints later in this document are proposals,
 not part of this active answer contract.
 
 If the server returns a different survey session, the current survey is loaded and unsynced

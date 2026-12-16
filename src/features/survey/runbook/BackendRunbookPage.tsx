@@ -172,7 +172,7 @@ interface PhotoTarget {
   hideCapture?: boolean;
   floorCode?: string;
   unitId?: string;
-  localOnly?: boolean;
+  unitLabel?: string;
   onLocalChange?: () => void;
   onPhotoCount?: (count: number) => void;
 }
@@ -181,7 +181,7 @@ interface PhotoTarget {
 function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: PhotoTarget }>) {
   const context: MediaContext = {
     sectionKey: target.sectionKey,
-    itemCode: target.localOnly ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
+    itemCode: target.floorCode ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
     floorCode: target.floorCode,
     unitId: target.unitId,
     tag: `${target.sectionKey === 'internal' ? target.floorCode ?? 'Internal'
@@ -201,7 +201,7 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
     }).catch((reason: unknown) => { if (active) setLoadError(message(reason)); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target.jobRef, target.sectionKey, target.sessionId, target.floorCode, target.unitId, target.localOnly, item.id]);
+  }, [target.jobRef, target.sectionKey, target.sessionId, target.floorCode, target.unitId, item.id]);
   return (
     <>
     {loadError && <Callout tone="danger">Could not load photos: {loadError}</Callout>}
@@ -214,8 +214,8 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
       disabled={target.disabled}
       hideCapture={target.hideCapture}
       onChange={(next) => { setMedia(next); target.onPhotoCount?.(next.length); target.onLocalChange?.(); }}
-      localOnly={target.localOnly}
-      backendUpload={target.localOnly ? undefined : { jobId: target.jobId, sessionId: target.sessionId, itemId: item.id }}
+      backendUpload={{ jobId: target.jobId, sessionId: target.sessionId, itemId: item.id,
+        floorId: target.floorCode, unitId: target.unitLabel }}
     />
     </>
   );
@@ -1305,7 +1305,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             <InternalQuestion key={item.id} item={item} local idSuffix={`-${unit.id}`}
                               disabled={readOnly}
                               photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                                disabled: readOnly, localOnly: true, floorCode, unitId: unit.id,
+                                disabled: readOnly, floorCode, unitId: unit.id, unitLabel: unit.label,
                                 onLocalChange: () => updateLocalUnits(section, (units) => units) }}
                               answer={unit.answers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
                               onChange={(answer) => updateLocalUnits(section, (units) => units.map((entry) =>
@@ -1327,7 +1327,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                         <InternalQuestion key={item.id} item={item} local idSuffix={`-${floorCode}`}
                           disabled={readOnly}
                           photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                            disabled: readOnly, localOnly: true, floorCode,
+                            disabled: readOnly, floorCode,
                             onLocalChange: () => {
                               setFloorPhotoRevision((revision) => revision + 1);
                               updateLocalDraft(section, (draft) => draft);
@@ -1359,7 +1359,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             <InternalQuestion key={item.id} item={item} local idSuffix={`-${section.id}-${floorCode}`}
                               disabled={readOnly}
                               photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                                disabled: readOnly, localOnly: true, floorCode, hideCapture: key === 'floorPlans',
+                                disabled: readOnly, floorCode, hideCapture: key === 'floorPlans',
                                 onLocalChange: () => {
                                   setFloorPhotoRevision((revision) => revision + 1);
                                   updateLocalDraft(section, (draft) => draft);

@@ -51,7 +51,7 @@
 // Map card and contacts card sit side by side on desktop, stacked otherwise.
 .columns {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: $space-4;
 
   @include desktop-up {

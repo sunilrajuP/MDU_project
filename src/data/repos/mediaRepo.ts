@@ -73,6 +73,10 @@ export const mediaRepo = {
     await getDb().media.update(id, { syncStatus: 'synced' });
   },
 
+  async markOriginalUploaded(id: string): Promise<void> {
+    await getDb().media.update(id, { originalUploaded: true });
+  },
+
   async markFailed(id: string): Promise<void> {
     await getDb().media.update(id, { syncStatus: 'failed' });
   },
