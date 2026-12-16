@@ -58,10 +58,16 @@ function toSuggestion(f: PhotonFeature): AddressSuggestion | null {
 }
 
 function matchesQuery(suggestion: AddressSuggestion, query: string) {
-  const normalize = (value: string) =>
-    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const text = normalize(suggestion.full);
-  return normalize(query).split(/\s+/).filter(Boolean).every((term) => text.includes(term));
+  const words = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const terms = words(query);
+  const primary = words(suggestion.primary);
+  const address = [...primary, ...words(suggestion.secondary)];
+  const matches = (wordList: string[], term: string) => wordList.some((word) => word.startsWith(term));
+
+  return terms.length > 0
+    && terms.every((term) => matches(address, term))
+    && (terms.some((term) => matches(primary, term)) || terms.every((term) => /^\d+$/.test(term)));
 }
 
 async function query(q: string, australiaOnly: boolean, signal: AbortSignal) {
