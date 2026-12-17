@@ -93,6 +93,33 @@ async function searchAddresses(q: string, signal: AbortSignal) {
   return results;
 }
 
+/** Converts map coordinates into a readable address (Photon reverse geocoding). Returns undefined on any failure. */
+export async function reverseGeocode(latitude: number, longitude: number): Promise<string | undefined> {
+  try {
+    const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: 'en', limit: '1' });
+    const res = await fetch(`${PHOTON_URL}reverse?${params}`);
+    if (res.ok) {
+      const json = (await res.json()) as { features?: PhotonFeature[] };
+      const feature = json.features?.[0];
+      const full = feature ? toSuggestion(feature)?.full : undefined;
+      if (full) return full;
+    }
+  } catch {
+    /* fall through to the secondary geocoder */
+  }
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2', lat: String(latitude), lon: String(longitude), zoom: '18', 'accept-language': 'en',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { display_name?: string };
+    return json.display_name || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const addressApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     searchAddresses: builder.query<AddressSuggestion[], string>({

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { formatDate } from '@/utils/date';
 import type { TransitionAction } from '@/types/domain';
+import { latestPinnedAddress } from '@/api/pinnedAddress';
 import styles from './JobDetailsPage.module.scss';
 
 
@@ -149,7 +150,7 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
             <Button type="button" variant="secondary" onClick={() => { void refetchSiteInformation(); }}>Retry</Button>
           </div>
         )}
-        <p className={styles.address}>{site?.siteAddress ?? job.address}</p>
+        <p className={styles.address}>{latestPinnedAddress(job.jobRef || job.id, siteInfo?.siteAddress ?? site?.siteAddress ?? job.address)}</p>
 
         <hr className={styles.divider} />
 

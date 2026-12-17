@@ -10,6 +10,7 @@ import type { SurveyorJobSummary } from '@/types/surveyor';
 import { formatDate } from '@/utils/date';
 import { isSurveyorJobOverdue, jobAction, surveyorDisplayStatus } from './jobPresentation';
 import { SyncBadge } from './SyncBadge';
+import { latestPinnedAddress } from '@/api/pinnedAddress';
 import styles from './SurveyorJobCard.module.scss';
 
 function OverflowText({ text }: Readonly<{ text: string }>) {
@@ -59,7 +60,7 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
             </div>
             <p className={styles.address}>
               <MapPin className={styles.addressIcon} size={14} aria-hidden="true" />
-              <OverflowText text={job.address} />
+              <OverflowText text={latestPinnedAddress(job.jobRef, job.address)} />
             </p>
           </div>
           <StatusBadge status={surveyorDisplayStatus(job)} />
