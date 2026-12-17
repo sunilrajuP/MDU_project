@@ -6,6 +6,8 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { getDisplayJobStatus, isJobOverdue } from '@/features/jobs/jobStatus';
 import { isJobLocked } from '@/config/rules/assignment';
 import { formatDate } from '@/utils/date';
+import { latestPinnedAddress } from '@/api/pinnedAddress';
+import { useGetSiteInfoQuery } from '@/api/surveyorApi';
 import styles from './JobCard.module.scss';
 
 interface JobCardProps {
@@ -41,6 +43,10 @@ export function JobCard({
   const [addressHovered, setAddressHovered] = useState(false);
   const [addressFocused, setAddressFocused] = useState(false);
   const [tooltipDismissed, setTooltipDismissed] = useState(false);
+  // The address of the surveyor's latest map pin is stored with the site information on the server, so it is
+  // visible from any device; the copy kept on this device covers the moment before that request returns.
+  const { data: siteInfoData } = useGetSiteInfoQuery(job.jobRef || job.id);
+  const displayAddress = siteInfoData?.siteInfo.siteAddress ?? latestPinnedAddress(job.jobRef || job.id, job.address);
   const creatorName = createdByName?.trim() || job.createdByName?.trim();
   const leadName = assigneeTeamLead ?? job.assigneeName
     ?? (job.leadAssignmentKnown === false ? 'Not available' : 'Unassigned');
@@ -65,9 +71,9 @@ export function JobCard({
             }}
           >
             <MapPin className={styles.addressIcon} size={14} aria-hidden="true" />
-            <span className={styles.address}>{job.address}</span>
+            <span className={styles.address}>{displayAddress}</span>
             {(addressHovered || addressFocused) && !tooltipDismissed && (
-              <span className={styles.addressTooltip} role="tooltip" aria-hidden="true">{job.address}</span>
+              <span className={styles.addressTooltip} role="tooltip" aria-hidden="true">{displayAddress}</span>
             )}
           </span>
         </div>

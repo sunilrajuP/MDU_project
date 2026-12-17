@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useJobRef } from '@/app/useJobRef';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +10,7 @@ import { useGetSiteInfoQuery, useGetSurveyorJobQuery } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { formatCoordinates, formatShortDateUpper } from '../format';
 import { DISPLAY_STATUS } from '../jobs/jobPresentation';
-import { hasSavedSiteInfo } from '../siteinfo/siteInfoForm';
+import { hasSavedSiteInfo, toValues, validate } from '../siteinfo/siteInfoForm';
 import { SiteMap, type Basemap } from './SiteMap';
 import { useGpsFix } from './useGpsFix';
 import styles from './JobOverviewPage.module.scss';
@@ -24,13 +24,17 @@ export function JobOverviewPage() {
   const [startHovered, setStartHovered] = useState(false);
   const [startFocused, setStartFocused] = useState(false);
   const gps = useGpsFix();
-  const siteInfoConfirmation = useMemo(() => {
-    try {
-      return { saved: hasSavedSiteInfo(jobRef), error: false };
-    } catch {
-      return { saved: false, error: true };
-    }
-  }, [jobRef]);
+  // Read on every render so a save made on the Contacts & Access page is picked up immediately.
+  let localSaved = false;
+  let storageError = false;
+  try {
+    localSaved = hasSavedSiteInfo(jobRef);
+  } catch {
+    storageError = true;
+  }
+  // Details already on the server (e.g. pre-filled by the manager or saved on another device) also count.
+  const serverComplete = siteInfoData ? Object.keys(validate(toValues(siteInfoData.siteInfo))).length === 0 : false;
+  const siteInfoConfirmation = { saved: localSaved || serverComplete, error: storageError && !serverComplete };
 
   if (isLoading) return <p role="status">Loading job…</p>;
   if (isError || !job) {

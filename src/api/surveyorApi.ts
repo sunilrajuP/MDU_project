@@ -33,6 +33,8 @@ import type {
 } from '@/types/surveyor';
 import { surveyorRequest } from './surveyorTransport';
 import { apiRequest, baseApi } from './baseApi';
+import { reverseGeocode } from './addressApi';
+import { localPinnedAddress, storePinnedAddress } from './pinnedAddress';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
@@ -58,6 +60,8 @@ interface SiteInformationDto {
   /** Pinned site location (set by dragging the map marker). */
   latitude?: number | null;
   longitude?: number | null;
+  /** Address reverse-geocoded from the pinned coordinates. */
+  siteAddress?: string | null;
 }
 
 // Like ground, the building type is stored by id; a save must send the id or the old one is kept.
@@ -314,6 +318,7 @@ function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
       ground: lookupLabel(GROUND_CLASSES, dto.ground, dto.groundClassId),
     },
     surveyProgress: dto.surveyProgress ?? undefined,
+    siteAddress: dto.siteAddress || undefined,
     rev: 0, // backend has no revision
   };
 }
@@ -608,7 +613,8 @@ export const surveyorApi = createApi({
           data: {
             jobRef: summary.jobRef,
             siteName: summary.siteName,
-            address: summary.address,
+            address: (hasPin && (localPinnedAddress(jobRef) || pinnedSite?.siteAddress))
+              || summary.address,
             status: summary.status,
             scheduledDate: summary.scheduledDate,
             assignedTo: session?.name ?? '',
@@ -653,7 +659,9 @@ export const surveyorApi = createApi({
         // 404 = nothing saved yet for this job: show an empty form for the surveyor to fill in.
         if ('error' in res && res.error.status !== 404) return res;
         const dto = 'error' in res ? {} : res.data;
-        return { data: { siteInfo: fromSiteInformationDto(dto), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
+        const siteInfo = fromSiteInformationDto(dto);
+        siteInfo.siteAddress = localPinnedAddress(jobRef) ?? siteInfo.siteAddress;
+        return { data: { siteInfo, options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
       },
       providesTags: (_r, _e, jobRef) => [{ type: 'SiteInfo', id: jobRef }],
     }),
@@ -680,9 +688,18 @@ export const surveyorApi = createApi({
         // 404 = nothing saved yet: the PUT then creates the record with only the location.
         if ('error' in current && current.error.status !== 404) return current;
         const dto = 'error' in current ? {} : current.data;
+        // Best effort: if the address lookup fails, the previous address is kept rather than failing the pin save.
+        const address = await reverseGeocode(latitude, longitude);
+        if (address) {
+          // Store under every identifier the job is known by, so cards, forms and details all find it.
+          const known = (await jobsRepo.getAll()).find((entry) => entry.jobRef === jobRef || entry.id === jobRef);
+          for (const key of new Set([jobRef, known?.id, known?.jobRef])) {
+            if (key) storePinnedAddress(key, latitude, longitude, address);
+          }
+        }
         const res = await apiRequest<SiteInformationDto>(path, dispatch, {
           method: 'PUT',
-          body: { ...dto, latitude, longitude },
+          body: { ...dto, latitude, longitude, ...(address ? { siteAddress: address } : {}) },
         });
         if ('error' in res) return res;
         // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept): read back.
@@ -705,7 +722,8 @@ export const surveyorApi = createApi({
           patch.undo();
         }
       },
-      invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SurveyorJob', id: jobRef }],
+      // Also refresh site information, which carries the address derived from the new pin.
+      invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SurveyorJob', id: jobRef }, { type: 'SiteInfo', id: jobRef }],
     }),
 
     recommendBfd: builder.mutation<RecommendBfdResponse, RecommendBfdRequest>({
