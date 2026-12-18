@@ -115,7 +115,7 @@ interface PhotoTarget {
   hideCapture?: boolean;
   floorCode?: string;
   unitId?: string;
-  localOnly?: boolean;
+  unitLabel?: string;
   onLocalChange?: () => void;
   onPhotoCount?: (count: number) => void;
 }
@@ -124,7 +124,7 @@ interface PhotoTarget {
 function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: PhotoTarget }>) {
   const context: MediaContext = {
     sectionKey: target.sectionKey,
-    itemCode: target.localOnly ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
+    itemCode: target.floorCode ? `session-${target.sessionId}-item-${item.id}` : `item-${item.id}`,
     floorCode: target.floorCode,
     unitId: target.unitId,
     tag: `${target.sectionKey === 'internal' ? target.floorCode ?? 'Internal'
@@ -144,7 +144,7 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
     }).catch((reason: unknown) => { if (active) setLoadError(message(reason)); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [target.jobRef, target.sectionKey, target.sessionId, target.floorCode, target.unitId, target.localOnly, item.id]);
+  }, [target.jobRef, target.sectionKey, target.sessionId, target.floorCode, target.unitId, item.id]);
   return (
     <>
     {loadError && <Callout tone="danger">Could not load photos: {loadError}</Callout>}
@@ -157,8 +157,8 @@ function ItemPhotos({ item, target }: Readonly<{ item: SurveyItem; target: Photo
       disabled={target.disabled}
       hideCapture={target.hideCapture}
       onChange={(next) => { setMedia(next); target.onPhotoCount?.(next.length); target.onLocalChange?.(); }}
-      localOnly={target.localOnly}
-      backendUpload={target.localOnly ? undefined : { jobId: target.jobId, sessionId: target.sessionId, itemId: item.id }}
+      backendUpload={{ jobId: target.jobId, sessionId: target.sessionId, itemId: item.id,
+        floorId: target.floorCode, unitId: target.unitLabel }}
     />
     </>
   );
@@ -492,6 +492,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
   const [siteNameError, setSiteNameError] = useState('');
+  const [siteAddress, setSiteAddress] = useState('');
   const [syncError, setSyncError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [legacyDrafts, setLegacyDrafts] = useState(false);
@@ -503,7 +504,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
   const [preflightOpen, setPreflightOpen] = useState<Record<string, boolean>>({});
   const [selectedFloor, setSelectedFloor] = useState('');
-  const [configuringFloors, setConfiguringFloors] = useState(false);
+  const [configuringFloors, setConfiguringFloors] = useState<SurveySection['id'] | null>(null);
   const [floorPhotoRevision, setFloorPhotoRevision] = useState(0);
   const recordRef = useRef<BackendSurveyRecord | undefined>(undefined);
   const writes = useRef<Promise<void>>(Promise.resolve());
@@ -531,7 +532,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     void jobsRepo.getAll().then((jobs) => {
       if (!active) return;
       const job = jobs.find((entry) => entry.jobRef === jobRef);
-      if (job) setSiteName(job.siteName);
+      if (job) { setSiteName(job.siteName); setSiteAddress(job.address ?? ''); }
       else setSiteNameError('The site name is not available in the local job record.');
     }).catch((loadError: unknown) => {
       if (active) setSiteNameError(message(loadError));
@@ -764,6 +765,21 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
 
   // Which photo questions already have a captured photo (stored locally), so Pre-flight does not flag them.
   const [photoKeys, setPhotoKeys] = useState<Set<string>>(() => new Set());
+  // Floors that already hold an uploaded floor plan; loaded when Configure floors opens so removal can warn.
+  const [floorsWithPlans, setFloorsWithPlans] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (configuringFloors === null || !record) return;
+    let live = true;
+    const codes = new Set<string>();
+    for (const section of record.survey.sections) {
+      if (SECTION_KEYS[section.code] === 'floorPlans') floorsFor(record, section).forEach((floor) => codes.add(floor.code));
+    }
+    void Promise.all([...codes].map((floorCode) =>
+      mediaRepo.forItem(jobRef, { sectionKey: 'floorPlans', itemCode: 'floorPlan', floorCode, tag: `${floorCode} · floor plan` })
+        .then((records) => (records.length > 0 ? floorCode : null)).catch(() => null)))
+      .then((found) => { if (live) setFloorsWithPlans(new Set(found.filter((code): code is string => !!code))); });
+    return () => { live = false; };
+  }, [configuringFloors, record, jobRef]);
   useEffect(() => {
     if (!record) return;
     let live = true;
@@ -946,18 +962,21 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         </Modal>
       )}
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}
+      {/* TODO: warning messages hidden for now
       {pendingCount > 0 && <Callout tone="warning">
         Some survey changes are still saved only on this device. Submitting sends them first, in order; offline, the submit is queued and sent when you are back online.
       </Callout>}
+      */}
+      {/* TODO: warning messages hidden for now
       {siteNameError && <Callout tone="warning">Could not load the site name: {siteNameError}</Callout>}
+      */}
       <div className={styles.titleRow}>
         <div>
           <h2 className={styles.jobTitle}>{siteName}</h2>
-          <p className={styles.jobSubtitle} role="status">
-            {storageError ? 'Local save failed' : writing ? 'Saving locally' : busy ? 'Syncing answers' : pendingCount ? 'Saved locally · pending sync' : record.localUnitDraft ? 'Unit and floor answers saved locally' : 'Answers synced'}
-          </p>
+          {siteAddress && <p className={styles.jobSubtitle}>{siteAddress}</p>}
         </div>
       </div>
+      {/* TODO: warning messages hidden for now
       {legacyDrafts && <Callout tone="warning">Earlier runbook drafts remain on this device but have not been transferred to the new survey.</Callout>}
       {discardedPending && <Callout tone="warning">Unsynced answers from an earlier survey session were discarded.</Callout>}
       {readOnly && <Callout tone="warning">This survey is read-only because its status is {record.survey.status}. Floor configuration can still be edited on this device, but cannot be submitted.{pendingCount > 0 ? ' Pending local answers remain on this device and cannot be synced.' : ''}</Callout>}
@@ -965,11 +984,14 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         ? 'Unit and floor answers are saved locally and included when syncing this section. Photos for those answers remain on this device.'
         : 'Unit and floor drafts from an earlier survey session remain on this device and are not sent with this survey.'}</Callout>}
       {!!record.archivedUnitDrafts?.length && <Callout tone="warning">Floor and unit drafts from earlier survey sessions remain on this device.</Callout>}
+      */}
       {storageError && <Callout tone="danger">Could not save your answers locally: {storageError}. Keep this page open. <Button type="button" onClick={() => void retryStorage()}>Retry local save</Button></Callout>}
       {/* {syncError && <Callout tone="danger">Answers remain saved locally but could not sync: {syncError} <Button type="button" onClick={() => void sync()}>Retry</Button></Callout>} */}
+      {/* TODO: warning messages hidden for now
       {!online && <Callout tone="warning">{browserOnline
         ? 'Network sync is paused: answers are saved on this device and will sync when Network is on.'
         : 'Offline: answers are saved on this device and will sync when connected.'}</Callout>}
+      */}
       <SurveyGuideCard
         percent={sections.length ? Math.round(100 * completeCount / sections.length) : 0}
         completeCount={completeCount}
@@ -1036,7 +1058,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                     <div className={floorStyles.heading}>
                       <h3 className={floorStyles.title}>Floors</h3>
                       <button type="button" className={floorStyles.configure}
-                        onClick={() => setConfiguringFloors(true)}><Settings size={14} aria-hidden="true" /> Configure floors</button>
+                        onClick={() => setConfiguringFloors(section.id)}><Settings size={14} aria-hidden="true" /> Configure floors</button>
                     </div>
                     {floors.length > 0 && <div className={floorStyles.strip} role="tablist" aria-label="Floors">
                       {floors.map((floor, index) => (
@@ -1065,8 +1087,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                       ))}
                     </div>}
                   </div>
-                  {configuringFloors && (
-                    <ConfigureFloorsDialog data={dialogData} allowEmpty onClose={() => setConfiguringFloors(false)}
+                  {configuringFloors === section.id && (
+                    <ConfigureFloorsDialog data={dialogData} allowEmpty
+                      floorHasData={key === 'floorPlans'
+                        ? (code) => floorsWithPlans.has(code) || Object.keys(allFloorAnswers[code] ?? {}).length > 0
+                        : undefined}
+                      onClose={() => setConfiguringFloors(null)}
                       onSave={(nextFloors: FloorDef[]) => {
                         updateLocalDraft(section, (draft) => ({
                           ...draft,
@@ -1076,7 +1102,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             .map((floor) => ({ id: crypto.randomUUID(), floorCode: floor.code, label: unitLabel(floor.code, 1), answers: {} }))],
                         }), true);
                         if (!nextFloors.some((floor) => floor.code === floorCode)) setSelectedFloor(nextFloors[0]?.code ?? '');
-                        setConfiguringFloors(false);
+                        setConfiguringFloors(null);
                       }} />
                   )}
                 </>
@@ -1126,7 +1152,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             <InternalQuestion key={item.id} item={item} local idSuffix={`-${unit.id}`}
                               disabled={readOnly}
                               photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                                disabled: readOnly, localOnly: true, floorCode, unitId: unit.id,
+                                disabled: readOnly, floorCode, unitId: unit.id, unitLabel: unit.label,
                                 onLocalChange: () => updateLocalUnits(section, (units) => units) }}
                               answer={unit.answers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
                               onChange={(answer) => updateLocalUnits(section, (units) => units.map((entry) =>
@@ -1148,7 +1174,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                         <InternalQuestion key={item.id} item={item} local idSuffix={`-${floorCode}`}
                           disabled={readOnly}
                           photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                            disabled: readOnly, localOnly: true, floorCode,
+                            disabled: readOnly, floorCode,
                             onLocalChange: () => {
                               setFloorPhotoRevision((revision) => revision + 1);
                               updateLocalDraft(section, (draft) => draft);
@@ -1180,7 +1206,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                             <InternalQuestion key={item.id} item={item} local idSuffix={`-${section.id}-${floorCode}`}
                               disabled={readOnly}
                               photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                                disabled: readOnly, localOnly: true, floorCode, hideCapture: key === 'floorPlans',
+                                disabled: readOnly, floorCode, hideCapture: key === 'floorPlans',
                                 onLocalChange: () => {
                                   setFloorPhotoRevision((revision) => revision + 1);
                                   updateLocalDraft(section, (draft) => draft);

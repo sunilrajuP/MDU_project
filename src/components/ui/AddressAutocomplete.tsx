@@ -14,7 +14,7 @@ interface Props {
   placeholder?: string;
 }
 
-const SEARCH_DEBOUNCE_MS = 500;
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function AddressAutocomplete({ label, value, selected, required, onChange, onSelect, placeholder }: Props) {
   const id = useId();

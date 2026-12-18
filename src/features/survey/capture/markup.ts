@@ -1,9 +1,17 @@
 // Pure markup engine: vector objects (normalised 0–1 coordinates) -> canvas drawing. No React, no DOM state,
 // so it is unit-testable and the same code renders the live preview and the exported marked-up copy.
 
-import type { LineStyle, MarkupColor, MarkupKind, MarkupObject } from '@/types/surveyor';
+import type {
+  LineStyle,
+  MarkupBlockType,
+  MarkupColor,
+  MarkupKind,
+  MarkupObject,
+  MarkupObjectColor,
+} from '@/types/surveyor';
 
 export const MARKUP_COLORS: MarkupColor[] = ['red', 'yellow', 'green', 'blue', 'white', 'purple'];
+export const MARKUP_PALETTE_COLORS: (MarkupObjectColor | 'bfd')[] = [...MARKUP_COLORS, 'cyan', 'orange', 'navy', 'bfd'];
 
 export const COLOR_LABEL: Record<MarkupColor, string> = {
   red: 'Red',
@@ -15,16 +23,20 @@ export const COLOR_LABEL: Record<MarkupColor, string> = {
 };
 
 /** Fallback hex values; the editor overrides them from CSS custom properties (design tokens). */
-export const FALLBACK_PALETTE: Record<MarkupColor, string> = {
+export const FALLBACK_PALETTE: Palette = {
   red: '#ff767f',
   yellow: '#efc16b',
   green: '#57d69a',
   blue: '#7ab8ff',
   white: '#ffffff',
   purple: '#8a7fff',
+  cyan: '#00bfd0',
+  orange: '#ff6a1a',
+  navy: '#172d4a',
+  bfd: '#1769f5',
 };
 
-export type Palette = Record<MarkupColor, string>;
+export type Palette = Record<MarkupObjectColor | 'bfd', string>;
 
 /** Strokes are authored against this canvas width and scaled for other sizes. */
 const BASE_WIDTH = 800;
@@ -37,8 +49,25 @@ const DASH: Record<LineStyle, number[]> = {
   phantom: [18, 4, 3, 4, 3, 4],
 };
 
-export type DrawTool = Extract<MarkupKind, 'line' | 'arrow' | 'rect' | 'shape' | 'dimension'>;
-export const DRAW_TOOLS: DrawTool[] = ['line', 'arrow', 'rect', 'shape', 'dimension'];
+export type DrawTool = Extract<MarkupKind, 'line' | 'arrow' | 'rect' | 'shape' | 'triangle'>;
+export const DRAW_TOOLS: DrawTool[] = ['line', 'arrow', 'rect', 'shape', 'triangle'];
+
+export const MARKUP_BLOCKS: {
+  type: MarkupBlockType;
+  label: string;
+  code: string;
+  color: MarkupObjectColor;
+  dimensions?: readonly [number, number];
+}[] = [
+  { type: 'bfd', label: 'BFD 450X600', code: 'BFD', color: 'blue', dimensions: [450, 600] },
+  { type: 'sdt', label: 'SDT 300X300', code: 'SDT', color: 'purple', dimensions: [300, 300] },
+  { type: 'icd', label: 'ICD 200X150', code: 'ICD', color: 'cyan', dimensions: [200, 150] },
+  { type: 'ntd', label: 'NTD 180X120', code: 'NTD', color: 'green', dimensions: [180, 120] },
+  { type: 'riser', label: 'Riser 600X450', code: 'RISER', color: 'orange', dimensions: [600, 450] },
+  { type: 'conduit', label: 'Conduit run', code: 'CND', color: 'orange' },
+  { type: 'fire-seal', label: 'Fire seal', code: 'FS', color: 'red' },
+  { type: 'north', label: 'N', code: 'N', color: 'navy' },
+];
 
 /** Drags shorter than this (normalised) are treated as taps and ignored. */
 export const MIN_DRAG = 0.01;
@@ -127,6 +156,17 @@ function drawLabel(
   ctx.restore();
 }
 
+function drawBlockSymbol(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  color: string,
+  code: string,
+) {
+  drawLabel(ctx, code, cx, cy, color, scale, 'center');
+}
+
 export function drawObject(
   ctx: CanvasRenderingContext2D,
   object: MarkupObject,
@@ -150,6 +190,15 @@ export function drawObject(
 
   if (object.kind === 'text' || object.kind === 'callout') {
     drawLabel(ctx, object.text ?? '', x1, y1, color, scale, 'start', Math.max(60 * scale, Math.min(width * TEXT_MAX_FRACTION, width - x1)));
+    ctx.restore();
+    return;
+  }
+
+  if (object.kind === 'block') {
+    const block = MARKUP_BLOCKS.find((entry) => entry.type === object.blockType);
+    const blockColor = object.blockType === 'bfd' ? palette.bfd : color;
+    const code = object.text ?? block?.code ?? 'BFD';
+    drawBlockSymbol(ctx, x1, y1, scale, blockColor, code);
     ctx.restore();
     return;
   }
@@ -183,6 +232,14 @@ export function drawObject(
     case 'shape':
       ctx.beginPath();
       ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    case 'triangle':
+      ctx.beginPath();
+      ctx.moveTo((x1 + x2) / 2, Math.min(y1, y2));
+      ctx.lineTo(Math.max(x1, x2), Math.max(y1, y2));
+      ctx.lineTo(Math.min(x1, x2), Math.max(y1, y2));
+      ctx.closePath();
       ctx.stroke();
       break;
     case 'dimension': {

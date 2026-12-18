@@ -56,6 +56,75 @@ async function advance(ms: number) {
 }
 
 describe('address search debounce', () => {
+  it('shows only suggestions whose displayed address matches the typed text', async () => {
+    const unrelated = {
+      geometry: { type: 'Point', coordinates: [144.97, -37.81] },
+      properties: {
+        osm_id: 2, street: '120 Barassi Way', locality: 'Jolimont',
+        district: 'Melbourne', city: 'Melbourne', state: 'Victoria',
+        postcode: '3002', countrycode: 'AU',
+      },
+    };
+    const matching = {
+      geometry: { type: 'Point', coordinates: [144.9631, -37.8136] },
+      properties: {
+        osm_id: 3, name: 'Melbourne', state: 'Victoria', countrycode: 'AU',
+      },
+    };
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ features: [unrelated, matching] }));
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Site Address'), { target: { value: 'mel' } });
+
+    await advance(500);
+
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option', { name: /Melbourne/ })).toBeTruthy();
+    expect(screen.queryByText('120 Barassi Way')).toBeNull();
+  });
+
+  it('does not match a place name only in the secondary address', async () => {
+    const features = [
+      { osm_id: 10, name: 'Melbourne', state: 'Victoria', countrycode: 'AU' },
+      { osm_id: 11, name: 'Olympic Boulevard', city: 'Melbourne', state: 'Victoria', postcode: '3000', countrycode: 'AU' },
+      { osm_id: 12, name: 'Melbourne Airport', city: 'Melbourne', state: 'Victoria', postcode: '3045', countrycode: 'AU' },
+      { osm_id: 13, name: 'Camelot Road', city: 'Melbourne', state: 'Victoria', countrycode: 'AU' },
+    ].map((properties) => ({
+      geometry: { type: 'Point', coordinates: [144.96, -37.81] },
+      properties,
+    }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ features }));
+    renderForm();
+    fireEvent.change(screen.getByLabelText('Site Address'), { target: { value: 'mel' } });
+
+    await advance(300);
+
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByText('Melbourne')).toBeTruthy();
+    expect(screen.getByText('Melbourne Airport')).toBeTruthy();
+    expect(screen.queryByText('Olympic Boulevard')).toBeNull();
+    expect(screen.queryByText('Camelot Road')).toBeNull();
+  });
+
+  it('matches street and suburb terms together and supports postcode searches', async () => {
+    const street = {
+      geometry: { type: 'Point', coordinates: [144.97, -37.81] },
+      properties: {
+        osm_id: 14, housenumber: '120', street: 'Barassi Way', city: 'Melbourne',
+        state: 'Victoria', postcode: '3000', countrycode: 'AU',
+      },
+    };
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ features: [street] }));
+    renderForm();
+    const input = screen.getByLabelText('Site Address');
+    fireEvent.change(input, { target: { value: '120 Barassi, mel' } });
+    await advance(300);
+    expect(screen.getByRole('option', { name: /120 Barassi Way/ })).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '3000' } });
+    await advance(300);
+    expect(screen.getByRole('option', { name: /120 Barassi Way/ })).toBeTruthy();
+  });
+
   it('waits 300 ms after the final keystroke and sends only the latest text', async () => {
     renderForm();
     const input = screen.getByLabelText('Site Address');
@@ -91,8 +160,16 @@ describe('address search debounce', () => {
   });
 
   it('aborts an in-flight search and ignores its stale response', async () => {
+    const newAddress = {
+      geometry: { type: 'Point', coordinates: [150.1, -33.8] },
+      properties: {
+        osm_id: 4, street: 'New address', locality: 'Sydney',
+        state: 'New South Wales', countrycode: 'AU',
+      },
+    };
     let resolve: (response: Response) => void = () => { throw new Error('Search has not started.'); };
     vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((done) => { resolve = done; }));
+    vi.mocked(fetch).mockResolvedValue(Response.json({ features: [newAddress] }));
     renderForm();
     const input = screen.getByLabelText('Site Address');
     fireEvent.change(input, { target: { value: 'Old address' } });
@@ -100,11 +177,17 @@ describe('address search debounce', () => {
     const signal = vi.mocked(fetch).mock.calls[0][1]?.signal;
     fireEvent.change(input, { target: { value: 'New address' } });
     expect(signal?.aborted).toBe(true);
-    await act(async () => { resolve(Response.json({ features: [feature] })); });
+    await act(async () => { resolve(Response.json({ features: [{
+      geometry: { type: 'Point', coordinates: [150.1, -33.8] },
+      properties: {
+        osm_id: 5, street: 'Old address', locality: 'Sydney',
+        state: 'New South Wales', countrycode: 'AU',
+      },
+    }] })); });
     expect(screen.queryByRole('option')).toBeNull();
     await advance(300);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('option', { name: /Green Hills Road/ })).toBeTruthy();
+    expect(screen.getByRole('option', { name: /New address/ })).toBeTruthy();
   });
 
   it('surfaces search failures and still allows manual entry', async () => {

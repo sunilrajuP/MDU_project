@@ -38,6 +38,13 @@
   min-width: 0;
 }
 
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  min-width: 0;
+}
+
 .pageTitle {
   margin: 0;
   font-size: $font-size-lg;

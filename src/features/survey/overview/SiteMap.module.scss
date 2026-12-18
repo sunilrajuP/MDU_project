@@ -118,6 +118,24 @@
   fill: $color-purple-700;
 }
 
+// Live-map marker: red pin so it stands out on the map.
+.marker {
+  display: flex;
+  cursor: grab;
+  color: #b91c1c;
+
+  svg {
+    fill: #ef4444;
+    stroke: #b91c1c;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
+  }
+
+  svg circle {
+    fill: #fff;
+    stroke: #b91c1c;
+  }
+}
+
 .pinIcon {
   fill: none;
   stroke: $color-text-inverse;

@@ -19,6 +19,8 @@ import { PATHS } from '@/app/paths';
 import { getJobTileKey } from '@/features/jobs/jobStatus';
 import field from '@/components/ui/FormField.module.scss';
 import styles from './CreateJobPage.module.scss';
+import { clearPinnedAddress, latestPinnedAddress } from '@/api/pinnedAddress';
+import { useGetSiteInfoQuery } from '@/api/surveyorApi';
 import { AddressAutocomplete } from '@/components/ui/AddressAutocomplete';
 
 interface CreateJobPageProps {
@@ -192,8 +194,20 @@ export function CreateJobPage({ backPath }: CreateJobPageProps) {
 
 function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
   const [siteName, setSiteName] = useState(job?.siteName ?? '');
-  const [address, setAddress] = useState(job?.address ?? '');
-  const [addressSelected, setAddressSelected] = useState(Boolean(job?.address));
+  // When the surveyor moved the map pin, the address derived from it replaces the original one.
+  const initialAddress = job ? latestPinnedAddress(job.jobRef || job.id, job.address) : '';
+  const [address, setAddress] = useState(initialAddress);
+  const [addressSelected, setAddressSelected] = useState(Boolean(initialAddress));
+  // Address from the surveyor's latest pin, saved with the site information on the server (any device).
+  const { data: siteInfoData } = useGetSiteInfoQuery(job?.jobRef || job?.id || '', { skip: !job });
+  const serverAddress = siteInfoData?.siteInfo.siteAddress;
+  const [addressEdited, setAddressEdited] = useState(false);
+  useEffect(() => {
+    if (serverAddress && !addressEdited) {
+      setAddress(serverAddress);
+      setAddressSelected(true);
+    }
+  }, [serverAddress, addressEdited]);
   const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number }>();
   const actor = useAppSelector(selectCurrentActor);
   const assignment = useAssignmentTargets(actor);
@@ -282,6 +296,8 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
         }
         saved = await dispatch(createJob({ ...input, request: createRequest.current })).unwrap();
       }
+      // An address the manager saved explicitly replaces any pin-derived one.
+      if (job && addressEdited) clearPinnedAddress(job.jobRef || job.id);
       const action = job ? 'updated' : 'created';
       const message = saved.syncStatus === 'pending'
         ? `Job "${saved.siteName}" ${action} and saved on this device. Waiting to sync.`
@@ -362,11 +378,13 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
               placeholder="Enter site address"
               required
               onChange={(text) => {
+                setAddressEdited(true);
                 setAddress(text);
                 setAddressSelected(false);
                 setCoordinates(undefined);
               }}
               onSelect={(s) => {
+                setAddressEdited(true);
                 setAddress(s.full);
                 setAddressSelected(true);
                 setCoordinates({ latitude: s.lat, longitude: s.lng });

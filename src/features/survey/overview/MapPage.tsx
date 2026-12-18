@@ -62,7 +62,8 @@ export function MapPage() {
         Site coordinates: {formatCoordinates(pinned?.latitude ?? job.location.latitude, pinned?.longitude ?? job.location.longitude)}
         {saving ? ' · Saving…' : pinned && !pinSaveFailed ? ' · Saved' : ''}
       </p>
-      {pinSaveFailed && <Callout tone="danger">The new pin location could not be saved. Drag the pin again to retry.</Callout>}
+      {job.address && <p>Site address: {job.address}</p>}
+      {pinSaveFailed &&<Callout tone="danger">The new pin location could not be saved. Drag the pin again to retry.</Callout>}
       {confirmFailed && <Callout tone="danger">The site location could not be confirmed. Please try again.</Callout>}
       <div className={styles.actionBar}>
         <Button type="button" className={styles.wide} onClick={() => void handleConfirm()} disabled={confirming}>

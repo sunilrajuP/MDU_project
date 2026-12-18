@@ -380,6 +380,134 @@ describe('backend survey runbook', () => {
     expect(await screen.findByText('14 of 14 answered')).toBeTruthy();
   });
 
+  it.each(['unit', 'floor', 'other-floor', 'unit-conflict', 'unit-delayed', 'unit-photo-failed'])('uploads original and markup photos for %s questions and restores them after reload', async (scope) => {
+    const unitScoped = scope.startsWith('unit');
+    const data = survey();
+    const section = data.sections[1];
+    const item = { ...section.items[0], id: 42, prompt: 'Scoped photo', answerType: 'PHOTO', minPhotos: 1 };
+    if (unitScoped) {
+      section.items = [item];
+    } else {
+      section.items = [];
+      section.unitItems = [];
+      section.floorItems = [item];
+    }
+    if (scope === 'other-floor') {
+      section.code = 'EXTERNAL_NETWORK';
+      section.title = 'External Network';
+    }
+    await backendSurveyRepo.receive('7', job.jobRef!, data);
+    await backendSurveyRepo.saveLocalUnits('7', job.jobRef!, {
+      sessionId: data.sessionId, sectionId: section.id,
+      floors: [{ code: 'B1', name: 'Basement 1', kind: 'basement' }],
+      units: [{ id: 'unit-1', label: 'B1-01', floorCode: 'B1', answers: {} }],
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:test');
+    URL.revokeObjectURL = vi.fn();
+    window.URL.createObjectURL = URL.createObjectURL;
+    window.URL.revokeObjectURL = URL.revokeObjectURL;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.spyOn(imageUtils, 'loadImage').mockResolvedValue({
+      element: document.createElement('img'), width: 1200, height: 800, dispose: vi.fn(),
+    });
+    vi.spyOn(imageUtils, 'renderMarkedBlob').mockResolvedValue(new Blob(['marked'], { type: 'image/jpeg' }));
+    const uploads: { url: string; body: FormData }[] = [];
+    let releaseOriginal: (() => void) | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/media') && init?.method === 'POST' && init.body instanceof FormData) {
+        uploads.push({ url, body: init.body });
+        if (unitScoped && (!init.body.get('floorId') || !init.body.get('unitId'))) {
+          return Response.json({ detail: 'UNIT-scoped item 42 requires both floorId and unitId.' }, { status: 422 });
+        }
+        if (scope === 'unit-photo-failed' && init.body.get('kind') === 'PHOTO') {
+          return Response.json({ detail: 'Original photo upload rejected.' }, { status: 422 });
+        }
+        if (scope === 'unit-delayed' && init.body.get('kind') === 'PHOTO') {
+          await new Promise<void>((resolve) => { releaseOriginal = resolve; });
+        }
+        if (scope === 'unit-conflict' && init.body.get('kind') === 'MARKUP') {
+          return Response.json({ detail: 'A markup already exists for this photo.' }, { status: 409 });
+        }
+        return Response.json({ id: uploads.length });
+      }
+      return Response.json(data);
+    }));
+    const store = makeStore();
+    const page = renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add photo for Scoped photo' }));
+    fireEvent.change(screen.getByLabelText('Choose photo file'), {
+      target: { files: [new File(['original'], 'photo.jpg', { type: 'image/jpeg' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Save & Use Photo' }));
+    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    if (scope === 'unit-photo-failed') {
+      expect((await screen.findByRole('alert')).textContent).toContain('Original photo upload rejected.');
+    }
+    const [original] = await db.media.toArray();
+    fireEvent.click(screen.getByRole('button', { name: 'Blocks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'BFD 450X600' }));
+    const canvas = screen.getByRole('img', { name: /Photo markup canvas/ });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60 });
+    fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
+    if (scope === 'unit-delayed') {
+      await waitFor(async () => expect((await db.media.toArray())[0].markup?.objects).toHaveLength(1));
+      expect(uploads).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
+      releaseOriginal?.();
+    }
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    if (scope === 'unit-conflict' || scope === 'unit-photo-failed') {
+      expect((await screen.findByRole('alert')).textContent).toContain(scope === 'unit-conflict'
+        ? 'A markup already exists for this photo.' : 'Original photo upload rejected.');
+      expect(screen.getByRole('dialog', { name: 'Photo Markup Editor' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
+    }
+    expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
+    for (const [index, upload] of uploads.entries()) {
+      expect(upload.url).toContain('/api/jobs/6/survey-sessions/session-1/media');
+      expect(upload.body.get('itemId')).toBe('42');
+      expect(upload.body.get('kind')).toBe(index === 0 || scope === 'unit-photo-failed' ? 'PHOTO' : 'MARKUP');
+      expect(upload.body.get('floorId')).toBe('B1');
+      expect(upload.body.get('unitId')).toBe(unitScoped ? 'B1-01' : null);
+      expect(JSON.parse(String(upload.body.get('metadata')))).toMatchObject({
+        floorCode: 'B1',
+        ...(unitScoped ? { unitId: 'B1-01' } : {}),
+      });
+      expect(upload.body.get('file')).toBeInstanceOf(Blob);
+    }
+    const [photo] = await mediaRepo.forItem(job.jobRef!, {
+      sectionKey: scope === 'other-floor' ? 'external' : 'internal',
+      itemCode: 'session-session-1-item-42', floorCode: 'B1',
+      unitId: unitScoped ? 'unit-1' : undefined,
+    });
+    expect(photo.markup?.objects).toEqual([expect.objectContaining({ kind: 'block', blockType: 'bfd' })]);
+    expect(photo.originalBlob).toEqual(original.originalBlob);
+    if (scope === 'unit-conflict' || scope === 'unit-photo-failed') expect(photo.syncStatus).toBe('failed');
+    expect(photo.originalUploaded).toBe(scope === 'unit-photo-failed' ? undefined : true);
+    page.unmount();
+    store.dispatch(surveyorApi.util.resetApiState());
+    renderPage(store);
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
+    expect(uploads).toHaveLength(2);
+    if (scope !== 'unit-photo-failed') {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit markup for Scoped photo' }));
+      await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+      fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
+      await waitFor(() => expect(uploads).toHaveLength(3));
+      expect(uploads[2].body.get('kind')).toBe('MARKUP');
+      expect(uploads.filter((upload) => upload.body.get('kind') === 'PHOTO')).toHaveLength(1);
+      if (scope === 'unit-conflict') {
+        expect((await screen.findByRole('alert')).textContent).toContain('A markup already exists for this photo.');
+      } else {
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Photo Markup Editor' })).toBeNull());
+      }
+    }
+  });
+
   it('captures and reloads NBN plan photos using the survey media endpoint', async () => {
     const data = survey();
     data.sections.push({

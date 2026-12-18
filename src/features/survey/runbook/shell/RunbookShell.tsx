@@ -70,9 +70,9 @@ export function RunbookShell({ jobRef, onContinue, continueDisabled, children }:
 
       <main className={styles.content}>
         {signOutError && <p role="alert">{signOutError}</p>}
-        <div className={styles.toolbar}>
+        {/* <div className={styles.toolbar}>
           <NetworkToggle />
-        </div>
+        </div> */}
         {jobRef && <ConflictBanner jobRef={jobRef} />}
         {children}
       </main>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useJobRef } from '@/app/useJobRef';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +10,7 @@ import { useGetSiteInfoQuery, useGetSurveyorJobQuery } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { formatCoordinates, formatShortDateUpper } from '../format';
 import { DISPLAY_STATUS } from '../jobs/jobPresentation';
-import { hasSavedSiteInfo } from '../siteinfo/siteInfoForm';
+import { hasSavedSiteInfo, toValues, validate } from '../siteinfo/siteInfoForm';
 import { SiteMap, type Basemap } from './SiteMap';
 import { useGpsFix } from './useGpsFix';
 import styles from './JobOverviewPage.module.scss';
@@ -24,13 +24,17 @@ export function JobOverviewPage() {
   const [startHovered, setStartHovered] = useState(false);
   const [startFocused, setStartFocused] = useState(false);
   const gps = useGpsFix();
-  const siteInfoConfirmation = useMemo(() => {
-    try {
-      return { saved: hasSavedSiteInfo(jobRef), error: false };
-    } catch {
-      return { saved: false, error: true };
-    }
-  }, [jobRef]);
+  // Read on every render so a save made on the Contacts & Access page is picked up immediately.
+  let localSaved = false;
+  let storageError = false;
+  try {
+    localSaved = hasSavedSiteInfo(jobRef);
+  } catch {
+    storageError = true;
+  }
+  // Details already on the server (e.g. pre-filled by the manager or saved on another device) also count.
+  const serverComplete = siteInfoData ? Object.keys(validate(toValues(siteInfoData.siteInfo))).length === 0 : false;
+  const siteInfoConfirmation = { saved: localSaved || serverComplete, error: storageError && !serverComplete };
 
   if (isLoading) return <p role="status">Loading job…</p>;
   if (isError || !job) {
@@ -55,13 +59,19 @@ export function JobOverviewPage() {
     <div className={styles.page}>
       <Card className={styles.header}>
         <div className={styles.headerTop}>
-          <span className={styles.meta}>
-            {job.jobRef} · SCHEDULED {formatShortDateUpper(job.scheduledDate)}
-          </span>
+          <h2 className={styles.heading}>Site Information</h2>
+          
           <StatusBadge status={DISPLAY_STATUS[job.status]} />
+          
         </div>
-        <h2 className={styles.title}>{job.siteName}</h2>
+        
+        <h2 className={styles.address}>{job.siteName}</h2>
         <p className={styles.address}>{job.address}</p>
+                <span className={styles.meta}>
+          {job.jobRef} · SCHEDULED {formatShortDateUpper(job.scheduledDate)}
+        </span>
+        {job.comments?.trim() && <p className={styles.comments}>{job.comments}</p>}
+
         {/* <p className={styles.address}>
           Assigned to {job.assignedTo} ·{' '}
           <span className={styles.sync}>
@@ -84,9 +94,9 @@ export function JobOverviewPage() {
             location={job.location.latitude || job.location.longitude ? job.location : undefined}
           />
           <div className={styles.legend}>
-  <span className={styles.legendItem}>
+  {/* <span className={styles.legendItem}>
     <span className={styles.legendDot} aria-hidden="true" /> Current GPS
-  </span>
+  </span> */}
 </div>
           <p className={styles.coordinates}>
             {gps.fix ? 'GPS coordinates' : 'Site coordinates'}: {formatCoordinates(point.latitude, point.longitude)}
@@ -110,7 +120,9 @@ export function JobOverviewPage() {
           <h3 className={styles.panelTitle}>Contacts &amp; access</h3>
           {contact ? (
             <p className={styles.summary}>
-              {contact.name.value}  {contact.role.value}
+              {contact.name.value}
+              <br />
+              {contact.role.value}
               <br />
               {contact.phone.value}
             </p>

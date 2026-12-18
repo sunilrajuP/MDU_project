@@ -7,16 +7,19 @@ import { mediaRepo } from '@/data/repos/mediaRepo';
 import { EvidenceCapture } from '@/features/survey/capture/EvidenceCapture';
 import { CaptureFlow } from '@/features/survey/capture/CaptureFlow';
 import { CameraStep } from '@/features/survey/capture/CameraStep';
+import { MarkupEditor } from '@/features/survey/capture/MarkupEditor';
 import {
   commitHistory,
   dragLength,
+  drawObject,
   emptyHistory,
+  FALLBACK_PALETTE,
   redoHistory,
   undoHistory,
 } from '@/features/survey/capture/markup';
 import { handleMockRequest } from '@/mocks/surveyor/handlers';
 import { resetMockDb } from '@/mocks/surveyor/db';
-import type { MarkupObject, MediaAttachment, MediaContext } from '@/types/surveyor';
+import type { MarkupBlockType, MarkupObject, MediaAttachment, MediaContext } from '@/types/surveyor';
 
 vi.mock('@/features/survey/capture/imageUtils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/survey/capture/imageUtils')>();
@@ -61,6 +64,166 @@ describe('markup history', () => {
 
   it('measures drags in normalised space', () => {
     expect(dragLength([0, 0], [0.3, 0.4])).toBeCloseTo(0.5);
+  });
+});
+
+describe('MarkupEditor tools', () => {
+  it('draws dimensioned equipment blocks to the same proportional scale', () => {
+    function renderedSize(blockType: MarkupBlockType, canvasWidth: number): [number, number] {
+      let scaleX = 1;
+      let scaleY = 1;
+      let size: [number, number] = [0, 0];
+      const ctx = new Proxy({} as CanvasRenderingContext2D, {
+        get(target, key) {
+          if (key === 'scale') return (x: number, y: number) => { scaleX *= x; scaleY *= y; };
+          if (key === 'strokeRect') return (_x: number, _y: number, width: number, height: number) => {
+            size = [width * scaleX, height * scaleY];
+          };
+          return Reflect.get(target, key) ?? vi.fn();
+        },
+      });
+      drawObject(ctx, {
+        id: blockType,
+        kind: 'block',
+        blockType,
+        points: [[0.5, 0.5]],
+        style: { color: 'blue', widthPx: 4, lineStyle: 'solid' },
+      }, canvasWidth, canvasWidth, FALLBACK_PALETTE);
+      return size;
+    }
+
+    const bfd = renderedSize('bfd', 800);
+    for (const [type, width, height] of [
+      ['bfd', 450, 600],
+      ['riser', 600, 450],
+      ['sdt', 300, 300],
+      ['icd', 200, 150],
+      ['ntd', 180, 120],
+    ] as const) {
+      const size = renderedSize(type, 800);
+      expect(size[0] / bfd[0]).toBeCloseTo(width / 450);
+      expect(size[1] / bfd[0]).toBeCloseTo(height / 450);
+      const doubled = renderedSize(type, 1600);
+      expect(doubled[0]).toBeCloseTo(size[0] * 2);
+      expect(doubled[1]).toBeCloseTo(size[1] * 2);
+    }
+  });
+
+  it('exports a readable BFD from a small photo without upscaling unmarked photos', async () => {
+    const canvasContext = new Proxy({} as CanvasRenderingContext2D, {
+      get(target, key) {
+        if (key === 'measureText') return () => ({ width: 20 });
+        return Reflect.get(target, key) ?? vi.fn();
+      },
+    });
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvasContext);
+    const dimensions: number[][] = [];
+    const toBlob = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (callback) {
+      dimensions.push([this.width, this.height]);
+      callback(new Blob(['marked'], { type: 'image/jpeg' }));
+    });
+    try {
+      const { renderMarkedBlob } = await vi.importActual<typeof import('@/features/survey/capture/imageUtils')>(
+        '@/features/survey/capture/imageUtils',
+      );
+      const { FALLBACK_PALETTE } = await import('@/features/survey/capture/markup');
+      const image = { element: document.createElement('img'), width: 200, height: 100, dispose: vi.fn() };
+      const bfd: MarkupObject = {
+        id: 'bfd',
+        kind: 'block',
+        blockType: 'bfd',
+        points: [[0.5, 0.5]],
+        style: { color: 'blue', widthPx: 4, lineStyle: 'solid' },
+        text: 'BFD',
+      };
+      await renderMarkedBlob(image, [bfd], FALLBACK_PALETTE, { stamp: 'Test' });
+      await renderMarkedBlob(image, [], FALLBACK_PALETTE, { stamp: 'Test' });
+      expect(dimensions).toEqual([[800, 400], [200, 100]]);
+      expect(image.width).toBe(200);
+      expect(image.height).toBe(100);
+    } finally {
+      getContext.mockRestore();
+      toBlob.mockRestore();
+    }
+  });
+
+  it('renders the preview at device resolution even when the photo is small', () => {
+    const bounds = vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 400, 400));
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.stubGlobal('devicePixelRatio', 2);
+    try {
+      render(
+        <MarkupEditor
+          image={{ element: document.createElement('img'), width: 100, height: 100, dispose: vi.fn() }}
+          stamp="Test photo"
+          saving={false}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      const canvas = screen.getByRole('img', { name: /Photo markup canvas/ }) as HTMLCanvasElement;
+      expect(canvas.width).toBe(800);
+      expect(canvas.height).toBe(800);
+
+      bounds.mockReturnValue(new DOMRect(0, 0, 500, 500));
+      fireEvent(window, new Event('resize'));
+      expect(canvas.width).toBe(1000);
+      expect(canvas.height).toBe(1000);
+    } finally {
+      bounds.mockRestore();
+      getContext.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('groups shapes under Draw and places a selected equipment block on the photo', () => {
+    const onSave = vi.fn();
+    render(
+      <MarkupEditor
+        image={{ element: document.createElement('img'), width: 100, height: 100, dispose: vi.fn() }}
+        stamp="Test photo"
+        saving={false}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const mainToolbar = screen.getByRole('toolbar', { name: 'Markup tools' });
+    expect(mainToolbar.textContent).not.toContain('Line');
+    expect(screen.getByRole('toolbar', { name: 'Draw shapes' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Blocks' }));
+    const blockLabels = [
+      'BFD 450X600',
+      'SDT 300X300',
+      'ICD 200X150',
+      'NTD 180X120',
+      'Riser 600X450',
+      'Conduit run',
+      'Fire seal',
+      'N',
+    ];
+    for (const label of blockLabels) {
+      expect(screen.getByRole('button', { name: label })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'BFD 450X600' }));
+    const canvas = screen.getByRole('img', { name: /Photo markup canvas/ });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 100, 100));
+    fireEvent.pointerDown(canvas, {
+      clientX: 40,
+      clientY: 60,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      objects: [expect.objectContaining({
+        kind: 'block',
+        blockType: 'bfd',
+        text: 'BFD',
+        points: [[0.3, 0.4]],
+      })],
+    }));
   });
 });
 

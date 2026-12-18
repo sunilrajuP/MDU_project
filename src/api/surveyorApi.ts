@@ -33,6 +33,8 @@ import type {
 } from '@/types/surveyor';
 import { surveyorRequest } from './surveyorTransport';
 import { apiRequest, baseApi } from './baseApi';
+import { reverseGeocode } from './addressApi';
+import { localPinnedAddress, storePinnedAddress } from './pinnedAddress';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
@@ -61,6 +63,8 @@ export interface SiteInformationDto {
   /** Pinned site location (set by dragging the map marker). */
   latitude?: number | null;
   longitude?: number | null;
+  /** Address reverse-geocoded from the pinned coordinates. */
+  siteAddress?: string | null;
 }
 
 // Like ground, the building type is stored by id; a save must send the id or the old one is kept.
@@ -91,7 +95,8 @@ export interface SurveyMediaDto {
   id: number;
   sessionId: number;
   itemId: number;
-  floorId?: number | null;
+  floorId?: number | string | null;
+  unitId?: number | string | null;
   contentType: string;
   byteSize: number;
   uploaded: boolean;
@@ -101,10 +106,11 @@ export interface UploadSurveyMediaRequest {
   jobId: number | string;
   sessionId: number | string;
   itemId: number;
-  floorId?: number;
+  floorId?: number | string;
+  unitId?: number | string;
   /** PHOTO = original capture (default); MARKUP = annotated copy. The backend files them separately. */
   kind?: 'PHOTO' | 'MARKUP';
-  metadata?: { capturedAt?: string; width?: number; height?: number };
+  metadata?: { capturedAt?: string; width?: number; height?: number; floorCode?: string; unitId?: string };
   file: Blob;
 }
 
@@ -315,6 +321,7 @@ export function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
       ground: lookupLabel(GROUND_CLASSES, dto.ground, dto.groundClassId),
     },
     surveyProgress: dto.surveyProgress ?? undefined,
+    siteAddress: dto.siteAddress || undefined,
     rev: 0, // backend has no revision
   };
 }
@@ -728,7 +735,8 @@ export const surveyorApi = createApi({
           data: {
             jobRef: summary.jobRef,
             siteName: summary.siteName,
-            address: summary.address,
+            address: (hasPin && (localPinnedAddress(jobRef) || pinnedSite?.siteAddress))
+              || summary.address,
             status: summary.status,
             scheduledDate: summary.scheduledDate,
             assignedTo: session?.name ?? '',
@@ -740,6 +748,7 @@ export const surveyorApi = createApi({
             },
             sync: summary.sync,
             returned: summary.returned,
+            comments: job.siteDetails?.notes || job.comments || undefined,
             surveyStarted: summary.status !== 'not_started',
           },
         };
@@ -766,24 +775,14 @@ export const surveyorApi = createApi({
       // Dexie is the source of truth: the form shows the device copy, and the server only refreshes it
       // (a refresh never overwrites an edit that is still queued).
       async queryFn(jobRef, { dispatch }) {
-        const jobId = decodeURIComponent(await resolveJobId(jobRef));
-        let stored = await siteInfoStore.read(jobId);
-        if (isNetworkAvailable()) {
-          const res = await apiRequest<SiteInformationDto>(
-            `/api/jobs/${encodeURIComponent(jobId)}/site-information`, dispatch, { method: 'GET', preserveSession: true },
-          );
-          if ('data' in res) {
-            const { outboxRepo } = await import('@/data/repos/outboxRepo');
-            const queued = (await authRepo.get().then((session) => (session ? outboxRepo.forJob(session.userId, jobRef) : [])))
-              .some((entry) => ['siteInfo', 'location', 'progress'].includes(entry.entityType));
-            stored = await siteInfoStore.saveFromServer(jobId, res.data, queued);
-          } else if (res.error.status !== 404 && res.error.status !== 0) return res;
-          else if (res.error.status === 0 && !stored) return res;
-        } else if (!stored) {
-          // 404 = nothing saved yet is also a valid state, but offline we cannot tell the two apart.
-          return { error: { status: 0, message: 'Contacts & access for this job have not been downloaded yet. Open it once with a connection.' } };
-        }
-        return { data: { siteInfo: fromSiteInformationDto(stored?.dto ?? {}), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
+        const res = await apiRequest<SiteInformationDto>(
+          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
+          dispatch,
+        );
+        // 404 = nothing saved yet for this job: show an empty form for the surveyor to fill in.
+        if ('error' in res && res.error.status !== 404) return res;
+        const dto = 'error' in res ? {} : res.data;
+        return { data: { siteInfo: fromSiteInformationDto(dto), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
       },
       providesTags: (_r, _e, jobRef) => [{ type: 'SiteInfo', id: jobRef }],
     }),
@@ -808,13 +807,23 @@ export const surveyorApi = createApi({
 
     // Saves the marker position dragged on the map into site information (PUT /api/jobs/{jobId}/site-information).
     saveSiteLocation: builder.mutation<null, { jobRef: string; latitude: number; longitude: number }>({
-      // Local first, like site info. The queued request verifies the server stored the coordinates.
-      async queryFn({ jobRef, latitude, longitude }) {
-        const jobId = decodeURIComponent(await resolveJobId(jobRef));
-        await siteInfoStore.applyLocal(jobId, { latitude, longitude });
-        const { queueLocation, kickSync } = await import('@/features/survey/sync/outboxClient');
-        await queueLocation(jobRef, jobId, latitude, longitude);
-        kickSync(jobRef);
+      async queryFn({ jobRef, latitude, longitude }, { dispatch }) {
+        const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
+        const current = await apiRequest<SiteInformationDto>(path, dispatch);
+        // 404 = nothing saved yet: the PUT then creates the record with only the location.
+        if ('error' in current && current.error.status !== 404) return current;
+        const dto = 'error' in current ? {} : current.data;
+        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
+          method: 'PUT',
+          body: { ...dto, latitude, longitude },
+        });
+        if ('error' in res) return res;
+        // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept): read back.
+        const saved = await apiRequest<SiteInformationDto>(path, dispatch);
+        if ('data' in saved && (typeof saved.data.latitude !== 'number' || typeof saved.data.longitude !== 'number' ||
+            Math.abs(saved.data.latitude - latitude) > 1e-6 || Math.abs(saved.data.longitude - longitude) > 1e-6)) {
+          return { error: { status: 422, message: 'The server accepted the request but did not store the new coordinates.' } };
+        }
         return { data: null };
       },
       // Show the new coordinates everywhere straight away; roll back if the local save fails.
@@ -829,7 +838,8 @@ export const surveyorApi = createApi({
           patch.undo();
         }
       },
-      invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SurveyorJob', id: jobRef }],
+      // Also refresh site information, which carries the address derived from the new pin.
+      invalidatesTags: (_r, _e, { jobRef }) => [{ type: 'SurveyorJob', id: jobRef }, { type: 'SiteInfo', id: jobRef }],
     }),
 
     recommendBfd: builder.mutation<RecommendBfdResponse, RecommendBfdRequest>({
@@ -919,11 +929,12 @@ export const surveyorApi = createApi({
 
     // Real backend: POST /api/jobs/{jobId}/survey-sessions/{sessionId}/media (multipart; file part last).
     uploadSurveyMedia: builder.mutation<SurveyMediaDto, UploadSurveyMediaRequest>({
-      async queryFn({ jobId, sessionId, itemId, floorId, kind = 'PHOTO', metadata, file }, { dispatch }) {
+      async queryFn({ jobId, sessionId, itemId, floorId, unitId, kind = 'PHOTO', metadata, file }, { dispatch }) {
         const form = new FormData();
         form.append('itemId', String(itemId));
         form.append('kind', kind);
         if (floorId !== undefined) form.append('floorId', String(floorId));
+        if (unitId !== undefined) form.append('unitId', String(unitId));
         if (metadata) form.append('metadata', JSON.stringify(metadata));
         form.append('file', file, file.type === 'image/png' ? 'photo.png' : 'photo.jpg');
         return apiRequest<SurveyMediaDto>(

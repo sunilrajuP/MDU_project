@@ -57,8 +57,6 @@ export function ManagerDashboardPage() {
   const [tip, setTip] = useState<{ label: string; count: number; x: number; y: number } | null>(null);
   const onDonutMove = (e: MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
     const dx = e.clientX - (r.left + r.width / 2);
     const dy = e.clientY - (r.top + r.height / 2);
     const dist = Math.hypot(dx, dy) / (r.width / 2);
@@ -66,7 +64,7 @@ export function ManagerDashboardPage() {
     const angle = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
     let from = 0;
     const seg = SEGMENTS.find((s) => (from += pct(buckets[s.key], bucketTotal) * 3.6) > angle);
-    setTip(seg ? { label: seg.label, count: buckets[seg.key], x, y } : null);
+    setTip(seg ? { label: seg.label, count: buckets[seg.key], x: e.clientX - r.left, y: e.clientY - r.top } : null);
   };
 
   return (
@@ -99,7 +97,7 @@ export function ManagerDashboardPage() {
           </div>
           <div className={styles.panel}>
             <h2 className={styles.panelTitle}>Status distribution</h2>
-            <p>Jobs may appear in more than one status; the chart shows shares of status counts.</p>
+            {/* <p>Jobs may appear in more than one status; the chart shows shares of status counts.</p> */}
             <div className={styles.donutRow}>
              
               <ul className={styles.legend}>
@@ -120,18 +118,7 @@ export function ManagerDashboardPage() {
                 onMouseLeave={() => setTip(null)}
               >
                 {tip && (
-                  <span
-                    className={styles.tooltip}
-                    style={{
-                      left: tip.x + 12,
-                      top: tip.y - 32,
-                      right: 'auto',
-                      margin: 0,
-                      width: 'max-content',
-                      whiteSpace: 'nowrap',
-                      pointerEvents: 'none',
-                    }}
-                  >
+                  <span className={styles.tooltip} style={{ left: tip.x, top: tip.y }}>
                     {tip.label}: {tip.count}
                   </span>
                 )}

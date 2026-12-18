@@ -15,7 +15,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-right: auto; // pins the arrow to the left while the Network switch stays on the right
+  flex-shrink: 0;
   border-radius: $radius-sm;
   color: $color-text-primary;
 }
@@ -31,6 +31,13 @@
   &:not(:has(:not(:empty))) {
     display: none;
   }
+}
+
+.heading {
+  margin: 0 auto 0 0; // left-aligned, level with the Network switch on the right
+  font-size: $font-size-lg;
+  font-weight: 600;
+  color: $color-text-primary;
 }
 
 // Page summary (e.g. "Total jobs - 12") portalled in by the page, level with the Network switch.

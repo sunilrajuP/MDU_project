@@ -14,7 +14,7 @@ import {
 import { PATHS } from '@/app/paths';
 import type { GetSiteInfoResponse, SurveyorJobDetail } from '@/types/surveyor';
 import { formatShortDate } from '../format';
-import { CONTACT_NAME_MAX_LENGTH, CONTACT_PHONE_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
+import { CONTACT_NAME_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
 import styles from './SiteInfoPage.module.scss';
 
 interface SiteInfoFormProps {
@@ -37,7 +37,12 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
 
   const set = (key: keyof SiteInfoValues) => (value: string) => {
     setValues((current) => ({ ...current, [key]: value }));
-    if (errors[key]) setErrors((current) => ({ ...current, [key]: undefined }));
+    if (key === 'name' || key === 'phone') {
+      const error = validate({ ...values, [key]: value })[key];
+      setErrors((current) => ({ ...current, [key]: error }));
+    } else if (errors[key]) {
+      setErrors((current) => ({ ...current, [key]: undefined }));
+    }
   };
 
   async function handleSubmit(event: FormEvent) {
@@ -69,31 +74,35 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
 
   return (
     <form className={styles.form} onSubmit={(event) => void handleSubmit(event)} noValidate>
-      <p className={styles.context}>
+      {/* <p className={styles.context}>
         {job.jobRef} · {job.siteName} · Site visit {formatShortDate(job.scheduledDate)}
-      </p>
+      </p> */}
 
       <Card className={styles.card}>
         <h2 className={styles.heading}>Stakeholder &amp; contact</h2>
         <div className={styles.grid}>
-          <Input
-            label="Stakeholder / role"
-            tag={tagFor(original.stakeholder.role.fromManager)}
-            value={values.role}
-            onChange={(event) => set('role')(event.target.value)}
-          />
-          <Input
-            label="Contact name"
-            tag={tagFor(original.stakeholder.name.fromManager)}
-            value={values.name}
-            error={errors.name}
-            errorId="contact-name-error"
-            aria-invalid={!!errors.name}
-            aria-describedby={errors.name ? 'contact-name-error' : undefined}
-            maxLength={CONTACT_NAME_MAX_LENGTH}
-            onChange={(event) => set('name')(event.target.value)}
-            autoComplete="name"
-          />
+          <div className={styles.full}>
+            <Input
+              label="Stakeholder / role"
+              tag={tagFor(original.stakeholder.role.fromManager)}
+              value={values.role}
+              onChange={(event) => set('role')(event.target.value)}
+            />
+          </div>
+          <div className={styles.full}>
+            <Input
+              label="Contact name"
+              tag={tagFor(original.stakeholder.name.fromManager)}
+              value={values.name}
+              error={errors.name}
+              errorId="contact-name-error"
+              aria-invalid={!!errors.name}
+              aria-describedby={`contact-name-hint${errors.name ? ' contact-name-error' : ''}`}
+              onChange={(event) => set('name')(event.target.value)}
+              autoComplete="name"
+            />
+            <p className={styles.hint} id="contact-name-hint">{values.name.length} / {CONTACT_NAME_MAX_LENGTH} characters</p>
+          </div>
           <div className={styles.full}>
             <Input
               label="Contact phone"
@@ -104,8 +113,7 @@ function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
               error={errors.phone}
               errorId="contact-phone-error"
               aria-invalid={!!errors.phone}
-              aria-describedby={errors.phone ? 'contact-phone-error' : undefined}
-              maxLength={CONTACT_PHONE_MAX_LENGTH}
+              aria-describedby={`contact-phone-hint${errors.phone ? ' contact-phone-error' : ''}`}
               onChange={(event) => set('phone')(event.target.value)}
               autoComplete="tel"
             />

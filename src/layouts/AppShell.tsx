@@ -25,6 +25,8 @@ interface AppShellProps {
   sidebarDesktopOnly?: boolean;
   /** Replaces the default connection pill (the surveyor passes its sync status pill). */
   connectionStatus?: ReactNode;
+  /** Optional element (e.g. a back arrow) rendered before the page title. */
+  titleLeading?: ReactNode;
 }
 
 export function AppShell({
@@ -38,6 +40,7 @@ export function AppShell({
   signingOut = false,
   sidebarDesktopOnly = false,
   connectionStatus,
+  titleLeading,
   children,
 }: PropsWithChildren<AppShellProps>) {
   return (
@@ -76,7 +79,14 @@ export function AppShell({
       <div className={styles.main}>
         <header className={styles.appBar}>
           <div className={styles.appBarText}>
-            <h1 className={styles.pageTitle}>{title}</h1>
+            {titleLeading ? (
+              <div className={styles.titleRow}>
+                {titleLeading}
+                <h1 className={styles.pageTitle}>{title}</h1>
+              </div>
+            ) : (
+              <h1 className={styles.pageTitle}>{title}</h1>
+            )}
             {subtitle && <p className={styles.pageSubtitle}>{subtitle}</p>}
           </div>
           <div className={styles.appBarActions}>

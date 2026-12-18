@@ -1,14 +1,14 @@
 // Browser image helpers for the capture flow. Isolated so tests can mock canvas / image decoding (jsdom has neither).
 
 import type { MarkupObject } from '@/types/surveyor';
-import { FALLBACK_PALETTE, MARKUP_COLORS, drawObjects, type Palette } from './markup';
+import { FALLBACK_PALETTE, MARKUP_PALETTE_COLORS, drawObjects, type Palette } from './markup';
 
 /** Reads the markup palette from `--markup-*` CSS custom properties (design tokens), with safe fallbacks. */
 export function readPalette(root: HTMLElement | null): Palette {
   if (!root) return FALLBACK_PALETTE;
   const computed = getComputedStyle(root);
   const palette = { ...FALLBACK_PALETTE };
-  for (const color of MARKUP_COLORS) {
+  for (const color of MARKUP_PALETTE_COLORS) {
     const value = computed.getPropertyValue(`--markup-${color}`).trim();
     if (value) palette[color] = value;
   }
@@ -116,7 +116,12 @@ export async function renderMarkedBlob(
   palette: Palette,
   burn: BurnInText,
 ): Promise<Blob> {
-  const { width, height } = fitSize(image.width, image.height, MAX_EXPORT_EDGE);
+  let { width, height } = fitSize(image.width, image.height, MAX_EXPORT_EDGE);
+  if (width < 800 && objects.some((object) => object.kind === 'block' && object.blockType === 'bfd')) {
+    const scale = Math.min(800 / width, MAX_EXPORT_EDGE / Math.max(width, height));
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+  }
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

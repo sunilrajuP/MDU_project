@@ -43,8 +43,6 @@ export interface MediaRecord {
   /** Per-job sequential photo number in capture/upload order; burned into the marked-up copy. Never reused for another photo of the job unless the highest one is deleted. */
   photoNumber?: number;
   originalBlob: Blob;
-  /** Small preview (about 320px) so lists do not decode the full photo. */
-  thumbBlob?: Blob;
   markedBlob?: Blob;
   markup?: MarkupData;
   syncStatus: 'pending' | 'synced' | 'failed';

@@ -57,6 +57,19 @@ function toSuggestion(f: PhotonFeature): AddressSuggestion | null {
   };
 }
 
+function matchesQuery(suggestion: AddressSuggestion, query: string) {
+  const words = (value: string) =>
+    value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const terms = words(query);
+  const primary = words(suggestion.primary);
+  const address = [...primary, ...words(suggestion.secondary)];
+  const matches = (wordList: string[], term: string) => wordList.some((word) => word.startsWith(term));
+
+  return terms.length > 0
+    && terms.every((term) => matches(address, term))
+    && (terms.some((term) => matches(primary, term)) || terms.every((term) => /^\d+$/.test(term)));
+}
+
 async function query(q: string, australiaOnly: boolean, signal: AbortSignal) {
   const params = new URLSearchParams({ q, limit: '8', lang: 'en' });
   if (australiaOnly) {
@@ -73,7 +86,7 @@ async function query(q: string, australiaOnly: boolean, signal: AbortSignal) {
     .filter((f) => !australiaOnly || f.properties.countrycode === 'AU')
     .map(toSuggestion)
     .filter((s): s is AddressSuggestion => {
-      if (!s || seen.has(s.full)) return false;
+      if (!s || !matchesQuery(s, q) || seen.has(s.full)) return false;
       seen.add(s.full);
       return true;
     });
@@ -84,6 +97,33 @@ async function searchAddresses(q: string, signal: AbortSignal) {
   let results = await query(q, true, signal);
   if (results.length === 0) results = await query(q, false, signal);
   return results;
+}
+
+/** Converts map coordinates into a readable address (Photon reverse geocoding). Returns undefined on any failure. */
+export async function reverseGeocode(latitude: number, longitude: number): Promise<string | undefined> {
+  try {
+    const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: 'en', limit: '1' });
+    const res = await fetch(`${PHOTON_URL}reverse?${params}`);
+    if (res.ok) {
+      const json = (await res.json()) as { features?: PhotonFeature[] };
+      const feature = json.features?.[0];
+      const full = feature ? toSuggestion(feature)?.full : undefined;
+      if (full) return full;
+    }
+  } catch {
+    /* fall through to the secondary geocoder */
+  }
+  try {
+    const params = new URLSearchParams({
+      format: 'jsonv2', lat: String(latitude), lon: String(longitude), zoom: '18', 'accept-language': 'en',
+    });
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+    if (!res.ok) return undefined;
+    const json = (await res.json()) as { display_name?: string };
+    return json.display_name || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const addressApi = baseApi.injectEndpoints({

@@ -100,6 +100,23 @@ describe('dashboard overdue status filters', () => {
     expect(screen.getByRole('progressbar', { name: 'In Progress share' }).getAttribute('aria-valuenow')).toBe('0');
   });
 
+  it.each(['Manager', 'TeamLead'] as const)('keeps the chart tooltip bounded for %s', (role) => {
+    renderDashboard([makeJob('Progress', 'in_progress')], role);
+    const chart = screen.getByRole('img', { name: /1 active jobs/ });
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue({
+      left: 100, top: 100, right: 324, bottom: 324, width: 224, height: 224,
+      x: 100, y: 100, toJSON: () => ({}),
+    });
+
+    fireEvent.mouseMove(chart, { clientX: 322, clientY: 212 });
+    const tooltip = within(chart).getByText('In Progress: 1');
+    expect(tooltip.style.left).toBe('');
+    expect(tooltip.style.width).toBe('');
+
+    fireEvent.mouseLeave(chart);
+    expect(within(chart).queryByText('In Progress: 1')).toBeNull();
+  });
+
   it.each(['Manager', 'TeamLead'] as const)(
     'excludes overdue new and assigned jobs from the matching tabs for %s',
     (role) => {

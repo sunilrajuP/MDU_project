@@ -69,19 +69,21 @@ export function SurveyorLayout() {
         onSignOut={() => void signOut()}
         signingOut={signingOut}
         connectionStatus={<SyncStatusPill />}
+        titleLeading={
+          backTo && (
+            <Link to={backTo.to} state={jobRef ? { jobRef } : undefined} className={styles.back} aria-label={backTo.label}>
+              <ArrowLeft size={22} aria-hidden="true" />
+            </Link>
+          )
+        }
       >
         {signOutError && <p role="alert">{signOutError}</p>}
         <div className={styles.page}>
           {jobRef && <ConflictBanner jobRef={jobRef} />}
           {/* Dev-only; renders nothing in production builds. */}
           <div className={styles.toolbar}>
-            {backTo && (
-              <Link to={backTo.to} state={jobRef ? { jobRef } : undefined} className={styles.back} aria-label={backTo.label}>
-                <ArrowLeft size={22} aria-hidden="true" />
-              </Link>
-            )}
             <div id={TOOLBAR_SLOT_ID} className={styles.slot} />
-            <NetworkToggle />
+            {/* <NetworkToggle /> */}
           </div>
           <Outlet />
         </div>

@@ -104,33 +104,48 @@ describe('site information start gate', () => {
     expect(screen.getByRole('button', { name: 'Start Survey' })).toHaveProperty('disabled', true);
   });
 
-  it('limits contact fields and rejects oversized or malformed values before saving', async () => {
+  it('shows limits and validates contact fields while typing', async () => {
     renderFlow();
     fireEvent.click(screen.getByRole('button', { name: 'Edit contacts & access' }));
     const name = await screen.findByLabelText('Contact name');
     const phone = screen.getByLabelText('Contact phone');
-    expect(name).toHaveProperty('maxLength', 100);
-    expect(phone).toHaveProperty('maxLength', 25);
+    expect(screen.getByText('0 / 100 characters')).toBeTruthy();
+    expect(screen.getByText(/0 \/ 25 characters/).textContent).toContain('8–15 digits');
+    expect(phone.getAttribute('aria-describedby')).toContain('contact-phone-hint');
 
     fireEvent.change(name, { target: { value: 'A'.repeat(101) } });
     fireEvent.change(phone, { target: { value: '1'.repeat(26) } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText('101 / 100 characters')).toBeTruthy();
     expect(screen.getByText('Contact name must be 100 characters or fewer.')).toBeTruthy();
     expect(screen.getByText('Contact phone must be 25 characters or fewer.')).toBeTruthy();
+    expect(phone.getAttribute('aria-describedby')).toContain('contact-phone-error');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(mocks.save).not.toHaveBeenCalled();
 
     fireEvent.change(name, { target: { value: 'A'.repeat(100) } });
     fireEvent.change(phone, { target: { value: '12345678abc' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByText('Contact name must be 100 characters or fewer.')).toBeNull();
     expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
     expect(mocks.save).not.toHaveBeenCalled();
 
     fireEvent.change(phone, { target: { value: '1234567890123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
     expect(mocks.save).not.toHaveBeenCalled();
 
+    fireEvent.change(phone, { target: { value: '1234567' } });
+    expect(screen.getByText('Enter a valid phone number.')).toBeTruthy();
+    fireEvent.change(phone, { target: { value: '12345678' } });
+    expect(screen.queryByText('Enter a valid phone number.')).toBeNull();
+    fireEvent.change(phone, { target: { value: '123456789012345' } });
+    expect(screen.queryByText('Enter a valid phone number.')).toBeNull();
+
+    fireEvent.change(phone, { target: { value: '12345678' + ' '.repeat(17) } });
+    expect(screen.queryByText('Contact phone must be 25 characters or fewer.')).toBeNull();
+    fireEvent.change(phone, { target: { value: '+61 (412) 680-144         ' } });
+    expect(screen.getByText('Contact phone must be 25 characters or fewer.')).toBeTruthy();
     fireEvent.change(phone, { target: { value: '+61 (412) 680-144' } });
+    expect(screen.queryByText('Enter a valid phone number.')).toBeNull();
+    expect(screen.queryByText('Contact phone must be 25 characters or fewer.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   });

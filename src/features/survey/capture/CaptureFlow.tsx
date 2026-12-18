@@ -33,6 +33,8 @@ export interface BackendUploadTarget {
   jobId: number | string;
   sessionId: number | string;
   itemId: number;
+  floorId?: number | string;
+  unitId?: string;
 }
 
 type Step = 'loading' | 'capture' | 'preview' | 'markup';
@@ -72,6 +74,7 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
   const [initialMarkup, setInitialMarkup] = useState<{ objects: MarkupObject[]; note: string }>({ objects: [], note: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [savedMarkupAttachment, setSavedMarkupAttachment] = useState<MediaAttachment>();
 
   useEffect(() => () => image?.dispose(), [image]);
 
@@ -198,7 +201,10 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
     try {
       const markedBlob = await renderMarkedBlob(image, objects, palette, { stamp, tag: context.tag, photoNumber });
       const markup = { objects, note, updatedAt: new Date().toISOString() };
+      const original = await mediaRepo.get(mediaId);
+      if (!original) throw new Error('The saved original photo could not be found.');
       await mediaRepo.saveMarkup(mediaId, markedBlob, markup);
+      setSavedMarkupAttachment(attachment(mediaId, objects.length > 0));
       if (!localOnly && backendUpload) {
         // The media API has no markup endpoint: the marked-up copy is uploaded as its own photo, the original stays.
         await queueMarkup({ id: mediaId, jobRef }, backendUpload);
@@ -218,6 +224,10 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
 
   // Cancelling markup keeps the already-confirmed original (no markup); in edit mode it just closes.
   function handleCancelMarkup() {
+    if (savedMarkupAttachment) {
+      onComplete(savedMarkupAttachment);
+      return;
+    }
     if (editMediaId || !mediaId) {
       onClose();
       return;

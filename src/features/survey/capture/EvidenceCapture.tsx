@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Camera, Image as ImageIcon, Pencil, ScanLine, Trash2, Video } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Camera, Image as ImageIcon, Pencil, ScanLine, Trash2, Video, X } from 'lucide-react';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { mediaRepo } from '@/data/repos/mediaRepo';
 import type { MediaAttachment, MediaContext, MediaKind } from '@/types/surveyor';
@@ -53,15 +53,42 @@ function Thumb({
 }>) {
   const { blob } = useMediaBlob(attachment.id, attachment.hasMarkup);
   const url = useObjectUrl(blob);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  useEffect(() => {
+    if (!previewOpen) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPreviewOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewOpen]);
   const isPhoto = attachment.kind === 'photo';
   const number = attachment.photoNumber ? `Photo #${attachment.photoNumber}` : 'Photo';
   const label = isPhoto ? `${number} · ${attachment.hasMarkup ? 'Marked-up' : 'Original'}` : 'Video';
   return (
     <li className={styles.thumb}>
-      <div className={styles.thumbMedia}>
-        {url && isPhoto && <img src={url} alt={`${label} for ${itemLabel}`} />}
-        {!(url && isPhoto) && (isPhoto ? <ImageIcon size={24} aria-hidden="true" /> : <Video size={24} aria-hidden="true" />)}
-      </div>
+      {url && isPhoto ? (
+        <button
+          type="button"
+          className={[styles.thumbMedia, styles.thumbPreviewButton].join(' ')}
+          onClick={() => setPreviewOpen(true)}
+          aria-label={`Preview ${label} for ${itemLabel}`}
+        >
+          <img src={url} alt={`${label} for ${itemLabel}`} />
+        </button>
+      ) : (
+        <div className={styles.thumbMedia}>
+          {isPhoto ? <ImageIcon size={24} aria-hidden="true" /> : <Video size={24} aria-hidden="true" />}
+        </div>
+      )}
+      {previewOpen && url && (
+        <div className={styles.previewOverlay} role="dialog" aria-modal="true" aria-label={`${label} preview`} onClick={() => setPreviewOpen(false)}>
+          <button type="button" className={styles.previewClose} onClick={() => setPreviewOpen(false)} aria-label="Close preview">
+            <X size={24} aria-hidden="true" />
+          </button>
+          <img className={styles.previewImage} src={url} alt={`${label} for ${itemLabel}`} onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
       <div className={styles.thumbText}>
         <span className={styles.thumbTitle}>{label}</span>
         <span className={styles.thumbMeta}>{formatCaptureStamp(attachment.capturedAt)} · Saved locally</span>
