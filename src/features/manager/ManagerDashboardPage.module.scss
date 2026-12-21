@@ -13,71 +13,6 @@
   }
 }
 
-.searchRow {
-  display: flex;
-  gap: $space-3;
-  flex-direction: column;
-  margin-bottom: $space-4;
-
-  @include tablet-up {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  @include desktop-up {
-    margin-bottom: $space-2-5;
-  }
-}
-
-.searchBox {
-  @include touch-target;
-  flex: 1;
-
-  // Same width as one job card (3-column grid with 1.875rem gaps).
-  @include tablet-up {
-    flex: 0 0 calc((100% - 2 * 1.875rem) / 3);
-  }
-
-  display: flex;
-  align-items: center;
-  gap: $space-2;
-  border: 1px solid $color-border;
-  border-radius: $radius-sm;
-  padding: 0 $space-3;
-  background: $color-surface;
-  color: $color-text-secondary;
-
-  &:hover {
-    border-color: $color-purple-700;
-  }
-}
-
-.searchInput {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  font-size: $font-size-base;
-  background: transparent;
-  color: $color-text-secondary;
-}
-
-.clearSearchButton {
-  @include touch-target;
-  @include focus-visible-ring;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 0;
-  border: 0;
-  border-radius: $radius-xs;
-  background: transparent;
-  color: $color-text-secondary;
-  cursor: pointer;
-}
-
 .listHeading {
   display: flex;
   align-items: baseline;
@@ -91,18 +26,6 @@
   font-size: $font-size-xs;
   font-weight: 400;
   color: $color-text-faint;
-}
-
-.list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: $space-3;
-
-  @include tablet-up {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-auto-rows: minmax(min-content, 1fr);
-    gap: 1.875rem;
-  }
 }
 
 .empty {
@@ -252,18 +175,3 @@
   color: $color-text-secondary;
 }
 
-
-.topRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-3;
-}
-
-.backLink {
-  display: inline-flex;
-  align-items: center;
-  gap: $space-1;
-  color: #a78bfa;
-  font-weight: 600;
-}

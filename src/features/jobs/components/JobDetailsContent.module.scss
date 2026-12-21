@@ -1,0 +1,177 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+// Job Details cards (Figma "Job panel" view mode 212:1454: "Job summary", "Site Information", "Surveyor").
+$card-radius: 13px;
+$card-padding: 15px;
+$site-name-size: 19px;
+$progress-track-height: 5px;
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: $card-padding;
+  border: $border-width-default solid $color-border;
+  border-radius: $card-radius;
+  background: $color-surface;
+}
+
+.identityRow {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-2;
+}
+
+.identity {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $space-1;
+  min-width: 0;
+}
+
+.siteName {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $site-name-size;
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+// Figma badge: 12px bold, 5px x 11px; colours come from <StatusBadge>.
+.status {
+  flex-shrink: 0;
+
+  > span {
+    padding: 5px 11px;
+    font-size: $font-size-2xs;
+    font-weight: 700;
+    line-height: 15px;
+  }
+}
+
+.cardTitle {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-sm;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $space-3;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.label {
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.value {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.valueEmpty {
+  color: $color-text-secondary;
+  font-weight: 500;
+}
+
+.multiline {
+  font-weight: 500;
+  white-space: pre-line;
+}
+
+.address {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.divider {
+  width: 100%;
+  height: $border-width-default;
+  margin: 0;
+  border: 0;
+  background: $color-border;
+}
+
+.note {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+}
+
+.alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2;
+}
+
+.retry {
+  min-height: 36px;
+  padding: 0 $space-3;
+  font-size: $font-size-xs;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.progressLabels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.progressValue {
+  color: $color-nav-active;
+  font-weight: 700;
+}
+
+.progressTrack {
+  height: $progress-track-height;
+  overflow: hidden;
+  border-radius: 4px;
+  background: $color-border;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: inherit;
+  background: $color-nav-active;
+  transition: width 0.3s ease;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}

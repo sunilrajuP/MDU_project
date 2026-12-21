@@ -1,0 +1,473 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+// "New Design" Total Sites table (Figma 196:210 desktop, 200:634 tablet, 204:942 mobile).
+// The table adapts to its own width rather than the viewport, because the sidebar takes a different
+// share of the screen at each breakpoint:
+//   below 720px    mobile frame:  checkbox, Job Title, Date, status dot, icon-only actions
+//   720px and up   tablet frame:  every column (Created By from 900px), status dot, stacked actions
+//   1280px and up  desktop frame: status pill, actions side by side
+$table-medium: 720px;
+$table-medium-full: 900px;
+$table-wide: 1280px;
+
+$header-height: 44px;
+$header-height-medium: 48px;
+$row-height: 52px;
+$row-height-medium: 56px;
+$status-dot-size: 12px;
+
+.card {
+  container: job-table / inline-size;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+
+  // Mobile cells are tight (Figma mobile row: 44 / 142 / 86 / 40 / 44), so the padding is too.
+  th,
+  td {
+    padding: 0 $space-1;
+    border-bottom: $border-width-default solid $color-border;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th:first-child,
+  td:first-child {
+    padding-left: $space-4;
+  }
+
+  th {
+    height: $header-height;
+    background: $color-surface-raised;
+    color: $color-text-secondary;
+    font-size: $font-size-table-label;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    &:first-child {
+      border-top-left-radius: $radius-lg - $border-width-default;
+    }
+
+    &:last-child {
+      border-top-right-radius: $radius-lg - $border-width-default;
+    }
+  }
+
+  td {
+    height: $row-height;
+  }
+}
+
+.headerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sortIcon {
+  flex-shrink: 0;
+}
+
+.labelLong {
+  display: none;
+}
+
+.optional,
+.creatorColumn {
+  display: none;
+}
+
+.colSelect {
+  width: 44px;
+}
+
+.colDate {
+  width: 88px;
+}
+
+.colStatus {
+  width: 40px;
+}
+
+// Edit pencil + details chevron (Figma mobile shows only the chevron; the pencil keeps editing reachable).
+.colActions {
+  width: 76px;
+}
+
+// Checkbox column (Figma "Select"): the whole cell is the click target. The doubled class outranks the
+// `th:first-child` padding rules.
+.table .selectCell.selectCell {
+  padding: 0;
+  text-align: center;
+}
+
+.selectHit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.actionsLabel,
+.actionText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.row {
+  td {
+    transition: background-color 0.12s ease;
+  }
+
+  &:hover td,
+  &:focus-within td {
+    background: $color-surface-raised;
+  }
+
+  &.rowSelected td {
+    background: $color-purple-accent;
+  }
+
+  &:last-child td {
+    border-bottom: 0;
+
+    &:first-child {
+      border-bottom-left-radius: $radius-lg - $border-width-default;
+    }
+
+    &:last-child {
+      border-bottom-right-radius: $radius-lg - $border-width-default;
+    }
+  }
+}
+
+.siteName {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: $color-text-primary;
+  font-size: $font-size-sm;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.value {
+  display: block;
+  overflow: hidden;
+  color: $color-text-primary;
+  font-size: $font-size-table-cell;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date {
+  font-size: $font-size-xs;
+}
+
+.unassigned {
+  color: $color-pill-neutral-text;
+}
+
+.overdue {
+  color: $color-pill-overdue-text;
+}
+
+.creator {
+  display: block;
+  overflow: hidden;
+  color: $color-text-secondary;
+  font-size: $font-size-table-label;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.address {
+  @include focus-visible-ring;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  border-radius: $radius-xs;
+}
+
+.pin {
+  flex-shrink: 0;
+  color: $color-text-secondary;
+}
+
+.addressText {
+  min-width: 0;
+  overflow: hidden;
+  color: $color-text-secondary;
+  font-size: $font-size-table-cell;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tooltip {
+  position: absolute;
+  z-index: $z-index-dropdown;
+  top: calc(100% + #{$space-1});
+  left: 0;
+  width: max-content;
+  max-width: min(28rem, 70vw);
+  padding: $space-1 $space-2;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-xs;
+  background: $color-surface-raised;
+  box-shadow: $shadow-md;
+  color: $color-text-primary;
+  font-size: $font-size-table-label;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+// Below the desktop width the status is a dot in the status colour. The label stays in the DOM (font-size 0)
+// so assistive technology still announces it. `> span` is the root element rendered by <StatusBadge>.
+@container job-table (width < #{$table-wide}) {
+  .table .colStatus,
+  .table .status {
+    padding: 0;
+    text-align: center;
+    text-overflow: clip;
+  }
+
+  .status > span {
+    display: inline-block;
+    width: $status-dot-size;
+    height: $status-dot-size;
+    padding: 0;
+    border-radius: 50%;
+    background: currentColor;
+    font-size: 0;
+    vertical-align: middle;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-1;
+}
+
+.action {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 32px; // icon-only on mobile: keep a usable touch area inside the 52px row
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-nav-active;
+  font-family: inherit;
+  font-size: $font-size-table-cell;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+// Mobile: the details chevron sits at the row edge, after the edit pencil.
+.editAction {
+  order: -1;
+}
+
+.footer {
+  border-top: $border-width-default solid $color-border;
+}
+
+@container job-table (width >= #{$table-medium}) {
+  .table {
+    th,
+    td {
+      padding: 0 $space-2;
+    }
+
+    th {
+      height: $header-height-medium;
+    }
+
+    td {
+      height: $row-height-medium;
+    }
+  }
+
+  .optional {
+    display: table-cell;
+  }
+
+  .labelLong {
+    display: inline;
+  }
+
+  .labelShort {
+    display: none;
+  }
+
+  .colSelect {
+    width: 42px;
+  }
+
+  .colLead {
+    width: 96px;
+  }
+
+  .colSurveyor {
+    width: 100px;
+  }
+
+  .colDate {
+    width: 124px;
+  }
+
+  .colStatus {
+    width: 64px;
+  }
+
+  .colCreator {
+    width: 96px;
+  }
+
+  .colActions {
+    width: 112px;
+  }
+
+  .siteName {
+    font-size: $font-size-md;
+  }
+
+  .date {
+    font-size: $font-size-table-cell;
+  }
+
+  .actionsLabel,
+  .actionText {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .actions {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+  }
+
+  .action {
+    min-width: 0;
+    min-height: 0;
+    font-size: $font-size-xs;
+  }
+
+  .editAction {
+    order: 0;
+  }
+}
+
+@container job-table (width >= #{$table-medium-full}) {
+  .creatorColumn {
+    display: table-cell;
+  }
+}
+
+@container job-table (width >= #{$table-wide}) {
+  .table {
+    th,
+    td {
+      padding: 0 $space-3;
+    }
+
+    th:first-child,
+    td:first-child {
+      padding-left: $space-5;
+    }
+  }
+
+  .colSelect {
+    width: 52px;
+  }
+
+  .colLead,
+  .colSurveyor {
+    width: 120px;
+  }
+
+  .colDate {
+    width: 150px;
+  }
+
+  .colStatus {
+    width: 160px;
+  }
+
+  .colCreator {
+    width: 136px;
+  }
+
+  .colActions {
+    width: 240px;
+  }
+
+  .siteName {
+    font-size: $font-size-base;
+  }
+
+  // Figma pill: 15px bold, 5px x 13px padding; colours come from <StatusBadge>.
+  .status > span {
+    padding: 5px 13px;
+    font-size: $font-size-table-cell;
+    font-weight: 700;
+  }
+
+  .actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: $space-6;
+  }
+
+  .action {
+    font-size: $font-size-table-cell;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row td {
+    transition: none;
+  }
+}

@@ -19,6 +19,7 @@ $color-nav-active: #b0a7ff; // sidebar active nav icon/label
 
 $color-surface: #111827;
 $color-surface-muted: #11141D; // page background
+$color-surface-raised: #21273d; // table header, hovered table row, address tooltip
 $color-border: #303548;
 $color-login-background-top: #292541;
 $color-login-background-bottom: #11141D;
@@ -83,7 +84,9 @@ $radius-pill: 100px;
 // Typography
 $font-family-base: 'Inter', system-ui, -apple-system, sans-serif;
 $font-size-2xs: 12px;
+$font-size-table-label: 13px; // table column headers, secondary cell text
 $font-size-xs: 14px;
+$font-size-table-cell: 15px; // table cell values
 $font-size-sm: 16px;
 $font-size-md: 18px;
 $font-size-base: 20px;

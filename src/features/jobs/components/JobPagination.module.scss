@@ -36,3 +36,114 @@
     cursor: not-allowed;
   }
 }
+
+// Table footer variant ("New Design" Pagination, Figma 196:681): page buttons and "Rows per page", right-aligned.
+$page-square-size: 32px;
+$square-radius: 7px;
+$table-medium: 720px; // matches the job table's tablet layout breakpoint
+
+.tablePagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-2 $space-4;
+  min-height: 52px;
+  padding: $space-2 14px $space-2 $space-3;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tableControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.squareButton {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: $page-square-size;
+  height: $page-square-size;
+  padding: 0;
+  border: $border-width-default solid $color-border;
+  border-radius: $square-radius;
+  background: $color-surface;
+  color: $color-text-secondary;
+  font-family: inherit;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover:not(:disabled):not(.currentPage) {
+    border-color: $color-purple-500;
+  }
+
+  &:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+}
+
+.currentPage {
+  border-color: $color-purple-700;
+  background: $color-purple-700;
+  color: $color-text-inverse;
+  cursor: default;
+}
+
+// The phone layout has room for the current page only (Figma 204:1132).
+@container job-table (width < #{$table-medium}) {
+  .otherPage {
+    display: none;
+  }
+}
+
+@container job-table (width >= #{$table-medium}) {
+  .tablePagination {
+    min-height: 58px;
+    padding: $space-2 18px;
+  }
+}
+
+.rowsPerPage {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: $color-text-secondary;
+  font-size: $font-size-table-label;
+  white-space: nowrap;
+}
+
+// Compact 32px trigger in place of the shared Select's 48px filter field.
+.rowsPerPage .rowsSelect {
+  width: auto;
+
+  button {
+    min-width: 0;
+    min-height: $page-square-size;
+    height: $page-square-size;
+    padding: 0 30px 0 9px;
+    border-radius: $square-radius;
+    color: $color-text-primary;
+    font-family: inherit;
+    font-size: $font-size-xs;
+    font-weight: 600;
+  }
+
+  svg {
+    right: 9px;
+    width: 14px;
+    height: 14px;
+    color: $color-text-secondary;
+  }
+}

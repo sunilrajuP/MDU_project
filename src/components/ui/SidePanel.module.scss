@@ -1,0 +1,165 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// "Job panel" (Figma 212:1453 desktop, 212:1542 tablet). The panel fills a phone screen; from tablet up it is a
+// right-hand drawer, 384px wide on the 1280px tablet frame and 472px on the 1920px desktop frame.
+$panel-width-tablet: 384px;
+$panel-width-desktop: 472px;
+$panel-roomy: 440px; // panel width from which the desktop paddings apply
+$header-height: 76px;
+$close-size: 36px;
+$footer-height: 76px;
+$footer-button-height: 46px;
+$backdrop: rgba($color-navy-900, 0.72);
+
+.root {
+  position: fixed;
+  inset: 0;
+  z-index: $z-index-sheet-scrim;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  background: $backdrop;
+  animation: fade-in 0.2s ease-out;
+}
+
+.panel {
+  container: side-panel / inline-size;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: $z-index-sheet;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  background: $color-surface-muted;
+  color: $color-text-primary;
+  box-shadow: $shadow-lg;
+  animation: slide-in 0.22s ease-out;
+
+  @include tablet-up {
+    width: clamp(#{$panel-width-tablet}, 25vw, #{$panel-width-desktop});
+    border-left: $border-width-default solid $color-border;
+  }
+}
+
+.header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  min-height: $header-height;
+  padding: 0 $space-4;
+  border-bottom: $border-width-default solid $color-border;
+  background: $color-surface;
+}
+
+.title {
+  margin: 0;
+  overflow: hidden;
+  font-size: $font-size-lg;
+  font-weight: 600;
+  line-height: 31px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  // Focused programmatically so the new view is announced; it is not interactive, so no ring.
+  &:focus {
+    outline: none;
+  }
+}
+
+.close {
+  @include focus-visible-ring;
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: $close-size;
+  height: $close-size;
+  padding: 0;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-primary;
+  cursor: pointer;
+
+  // Larger hit area than the drawn 36px square, for touch.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+
+  &:hover {
+    border-color: $color-purple-500;
+  }
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: $space-4 14px;
+}
+
+.footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: $space-3;
+  min-height: $footer-height;
+  padding: $space-3 $space-4 calc(#{$space-3} + env(safe-area-inset-bottom, 0px));
+  border-top: $border-width-default solid $color-border;
+  background: $color-surface;
+
+  > button {
+    flex: 1;
+    min-width: 0;
+    min-height: $footer-button-height;
+    padding: 0 $space-4;
+    font-size: $font-size-sm;
+  }
+}
+
+@container side-panel (width >= #{$panel-roomy}) {
+  .header {
+    padding: 0 $space-5;
+  }
+
+  .content {
+    padding: $space-4 18px;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .panel {
+    animation: none;
+  }
+}

@@ -69,6 +69,7 @@ export function AddressAutocomplete({ label, value, selected, required, onChange
       e.preventDefault();
       choose(items[active]);
     } else if (e.key === 'Escape') {
+      e.preventDefault(); // closes only the suggestions, not a dialog or panel around the field
       setOpen(false);
     }
   }

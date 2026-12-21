@@ -1,11 +1,12 @@
 @use '../../styles/tokens' as *;
 @use '../../styles/mixins' as *;
 
+// The cards are sized for the Job panel; keep them at a readable width on the full page too.
 .page {
   display: flex;
   flex-direction: column;
-  gap: $space-4;
-
+  gap: 14px;
+  max-width: 720px;
 }
 
 .label {

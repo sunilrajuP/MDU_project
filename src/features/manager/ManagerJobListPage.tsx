@@ -1,19 +1,24 @@
-import { useMemo } from 'react';
-import { Link, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, Search, X } from 'lucide-react';
-import { useGetJobsQuery } from '@/api/baseApi';
-import { useAppSelector } from '@/store/hooks';
+import { useMemo, useState } from 'react';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, Filter, Search, X } from 'lucide-react';
+import { baseApi, useGetJobsQuery, useGetUsersQuery } from '@/api/baseApi';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { selectAllUsers } from '@/features/teamlead/teamSlice';
-import { isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
-import { JobCard } from '@/features/jobs/components/JobCard';
+import { getJobTileKey, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
+import { JobTable, JobTableRow } from '@/features/jobs/components/JobTable';
+import { JobPanel, type JobPanelMode } from '@/features/jobs/components/JobPanel';
+import { AssignJobsDialog, type AssignOutcome } from '@/features/jobs/components/AssignJobsDialog';
+import { LeadFilterDialog, type LeadFilterOption } from '@/features/jobs/components/LeadFilterDialog';
 import { Select } from '@/components/ui/Select';
-import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
+import { useNotification, type Notification } from '@/components/ui/notificationContext';
+import { JobPagination } from '@/features/jobs/components/JobPagination';
+import { TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '@/features/jobs/tablePageSizes';
 import { FILTERS, type StatusFilterKey } from '@/features/jobs/components/StatusFilterBar';
 import { PATHS } from '@/app/paths';
-import { canEditJob } from '@/config/rules/assignment';
-import type { Job, JobStatus } from '@/types/domain';
-import styles from './ManagerDashboardPage.module.scss';
+import { canEditJob, isJobLocked } from '@/config/rules/assignment';
+import type { Job, JobStatus, User } from '@/types/domain';
+import styles from './ManagerJobListPage.module.scss';
 
 const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
   new: ['new'],
@@ -22,6 +27,35 @@ const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
   submitted: ['submitted', 'pending_qc'],
   returned: ['returned'],
 };
+
+// Lead filter keys for jobs without a named lead; named leads use `lead:<name>`.
+const UNASSIGNED_LEAD = 'unassigned';
+const UNKNOWN_LEAD = 'unknown';
+
+/** The Team Lead name the Lead column shows for a job, when it has one. */
+function leadNameOf(job: Job, users: User[]): string | undefined {
+  return job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
+    ? users.find((user) => user.id === job.assignedTo?.userId)?.name : undefined);
+}
+
+function leadKeyOf(job: Job, users: User[]): string {
+  const name = leadNameOf(job, users)?.trim();
+  if (name) return `lead:${name.toLocaleLowerCase()}`;
+  return job.leadAssignmentKnown === false ? UNKNOWN_LEAD : UNASSIGNED_LEAD;
+}
+
+const jobCount = (count: number) => `${count} ${count === 1 ? 'job' : 'jobs'}`;
+
+function assignmentNotification(assigneeName: string, outcomes: AssignOutcome[]): Notification {
+  const synced = outcomes.filter((outcome) => outcome.saved?.syncStatus === 'synced').length;
+  const queued = outcomes.filter((outcome) => outcome.saved && outcome.saved.syncStatus !== 'synced').length;
+  const failed = outcomes.filter((outcome) => outcome.error);
+  const parts: string[] = [];
+  if (synced) parts.push(`Assigned ${jobCount(synced)} to ${assigneeName}.`);
+  if (queued) parts.push(`${jobCount(queued)} saved on this device; the assignment to ${assigneeName} will sync when you're online.`);
+  if (failed.length) parts.push(`${jobCount(failed.length)} could not be assigned: ${failed[0].error}`);
+  return { kind: failed.length ? 'error' : 'success', message: parts.join(' ') };
+}
 
 export function ManagerJobListPage() {
   const { filter: filterParam } = useParams();
@@ -32,16 +66,25 @@ export function ManagerJobListPage() {
 
 function JobList({ filter }: { filter: StatusFilterKey }) {
   const actor = useAppSelector(selectCurrentActor);
-  const detailsPath = PATHS.MANAGEMENT_JOB_DETAILS_ROUTE;
-  const editPath = PATHS.MANAGEMENT_EDIT_JOB_ROUTE;
   const users = useAppSelector(selectAllUsers);
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const notify = useNotification();
+  // "View More" and "Edit Job" open the job in a side panel over the table (Figma "Job panel").
+  const [panel, setPanel] = useState<{ jobRef: string; mode: JobPanelMode } | null>(null);
+  const [dialog, setDialog] = useState<'assign' | 'filter' | null>(null);
+  // Ticked rows (by job id) and the Lead filter. Both are kept out of the URL: they hold people's names and
+  // working state that a shared link shouldn't carry.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [leadFilter, setLeadFilter] = useState<ReadonlySet<string>>(() => new Set());
 
-  // Search, sort and page live in the URL so returning from Edit/Details restores the same view.
-  const location = useLocation();
+  // Search, sort, page and page size live in the URL so a reload or shared link restores the same view.
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
   const sort = params.get('sort') === 'schedule' ? 'schedule' : 'created';
   const page = Math.max(1, Number(params.get('page')) || 1);
+  const rowsParam = Number(params.get('rows'));
+  const pageSize = TABLE_PAGE_SIZES.find((size) => size === rowsParam) ?? TABLE_PAGE_SIZE;
   // One update per change (router updates aren't queued); changing search/sort resets to page 1.
   const update = (changes: Record<string, string>) =>
     setParams((prev) => {
@@ -51,18 +94,26 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       }
       return next;
     }, { replace: true });
-  const setSearch = (value: string) => update({ q: value, page: '' });
+  const setSearch = (value: string) => {
+    // A new search hides rows, so a selection made before it would include jobs no longer on screen.
+    setSelectedIds(new Set());
+    update({ q: value, page: '' });
+  };
   const setSort = (value: 'created' | 'schedule') => update({ sort: value === 'schedule' ? value : '', page: '' });
   const setPage = (value: number) => update({ page: value > 1 ? String(value) : '' });
+  const setPageSize = (value: number) => update({ rows: value === TABLE_PAGE_SIZE ? '' : String(value), page: '' });
 
   const { data, isFetching, isError } = useGetJobsQuery(undefined, {
     refetchOnMountOrArgChange: true,
   });
+  // Managers filter by any Team Lead, including ones with no jobs in this list yet.
+  useGetUsersQuery({ role: 'teamlead' }, { skip: actor?.role !== 'Manager' });
   const apiJobs = !isFetching && !isError ? data?.jobs ?? [] : [];
 
   const scopedJobs = scopeJobsToActor(apiJobs, actor);
 
-  const visibleJobs = useMemo(() => {
+  // The dashboard tile's jobs, before the search and Lead filter.
+  const tileJobs = useMemo(() => {
     let list = scopedJobs.filter((j) => j.status !== 'approved');
     if (filter === 'overdue') {
       list = list.filter(isJobOverdue);
@@ -71,20 +122,59 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       if (statuses) list = list.filter((j) => statuses.includes(j.status));
       if (filter === 'new' || filter === 'assigned') list = list.filter((j) => !isJobOverdue(j));
     }
+    return list;
+  }, [scopedJobs, filter]);
+
+  const leadOptions = useMemo<LeadFilterOption[]>(() => {
+    const options = new Map<string, LeadFilterOption>();
+    if (actor?.role === 'Manager') {
+      for (const user of users) {
+        const name = user.name.trim();
+        if (user.role === 'TeamLead' && name) {
+          options.set(`lead:${name.toLocaleLowerCase()}`, { key: `lead:${name.toLocaleLowerCase()}`, label: name, count: 0 });
+        }
+      }
+    }
+    for (const job of tileJobs) {
+      const key = leadKeyOf(job, users);
+      const option = options.get(key);
+      if (option) {
+        option.count += 1;
+      } else {
+        let label = leadNameOf(job, users)?.trim() ?? '';
+        if (key === UNASSIGNED_LEAD) label = 'Unassigned';
+        if (key === UNKNOWN_LEAD) label = 'Not available';
+        options.set(key, { key, label, count: 1 });
+      }
+    }
+    // Named leads A–Z, then Unassigned, then Not available.
+    const rank = (key: string) => (key === UNASSIGNED_LEAD ? 1 : key === UNKNOWN_LEAD ? 2 : 0);
+    return [...options.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
+  }, [actor?.role, users, tileJobs]);
+
+  // A ticked lead that is no longer listed (e.g. after switching tiles) stops filtering.
+  const activeLeadKeys = useMemo(
+    () => new Set(leadOptions.filter((option) => leadFilter.has(option.key)).map((option) => option.key)),
+    [leadOptions, leadFilter],
+  );
+
+  const visibleJobs = useMemo(() => {
+    let list = tileJobs;
+    if (activeLeadKeys.size) list = list.filter((j) => activeLeadKeys.has(leadKeyOf(j, users)));
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter((j) => j.siteName.toLowerCase().includes(q) || j.address.toLowerCase().includes(q));
     }
     if (sort === 'schedule') {
       // Earliest scheduled date first; jobs without a date go last.
-      return list.sort((a, b) => {
+      return [...list].sort((a, b) => {
         const aDate = a.scheduledDate?.slice(0, 10) ?? '';
         const bDate = b.scheduledDate?.slice(0, 10) ?? '';
         if (!aDate || !bDate) return Number(!aDate) - Number(!bDate);
         return aDate.localeCompare(bDate);
       });
     }
-    return list.sort((a, b) => {
+    return [...list].sort((a, b) => {
       const aDate = a.createdDate?.slice(0, 10) ?? '';
       const bDate = b.createdDate?.slice(0, 10) ?? '';
       const dateOrder = bDate.localeCompare(aDate);
@@ -92,87 +182,234 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       // The API can return date-only creation values; server job IDs break same-day ties.
       return b.id.localeCompare(a.id, undefined, { numeric: true });
     });
-  }, [scopedJobs, filter, search, sort]);
+  }, [tileJobs, activeLeadKeys, users, search, sort]);
 
-  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / JOB_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
   const currentPage = Math.min(page, totalPages);
-  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
-  const pageJobs = visibleJobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
-  const getEditPath = (job: Job) => {
-    if (!actor) return undefined;
-    if (actor.role === 'Manager') return job.status !== 'in_progress' ? editPath : undefined;
-    if (actor.role === 'TeamLead') return canEditJob(actor, job) ? editPath : undefined;
-    return undefined;
+  const firstIndex = (currentPage - 1) * pageSize;
+  const pageJobs = visibleJobs.slice(firstIndex, firstIndex + pageSize);
+  const mayEdit = (job: Job) => {
+    if (actor?.role === 'Manager') return job.status !== 'in_progress';
+    if (actor?.role === 'TeamLead') return canEditJob(actor, job);
+    return false;
   };
+  // A job can be ticked for assignment exactly when its row offers Edit Job.
+  const isSelectable = (job: Job) => mayEdit(job) && !isJobLocked(job);
+  const selectedJobs = visibleJobs.filter((job) => selectedIds.has(job.id) && isSelectable(job));
+  const pageSelectable = pageJobs.filter(isSelectable);
+  const pageSelected = pageSelectable.filter((job) => selectedIds.has(job.id)).length;
+  let pageSelection: 'none' | 'some' | 'all' = 'some';
+  if (pageSelected === 0) pageSelection = 'none';
+  else if (pageSelected === pageSelectable.length) pageSelection = 'all';
 
+  const openPanel = (job: Job, mode: JobPanelMode) => setPanel({ jobRef: job.jobRef || job.id, mode });
+
+  function toggleJob(job: Job, checked: boolean) {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(job.id); else next.delete(job.id);
+      return next;
+    });
+  }
+
+  function togglePage() {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const job of pageSelectable) {
+        if (pageSelection === 'all') next.delete(job.id); else next.add(job.id);
+      }
+      return next;
+    });
+  }
+
+  function openAssign() {
+    if (selectedJobs.length === 0) {
+      notify?.showNotification({ kind: 'error', message: 'Tick the jobs you want to assign first.' });
+      return;
+    }
+    setDialog('assign');
+  }
+
+  function applyLeadFilter(keys: Set<string>) {
+    setLeadFilter(keys);
+    setSelectedIds(new Set());
+    setDialog(null);
+    update({ page: '' });
+  }
+
+  // The table shows the job list as last fetched; put saved jobs in it so their rows update in place.
+  function replaceInJobList(saved: Job[]) {
+    if (saved.length === 0) return;
+    dispatch(baseApi.util.updateQueryData('getJobs', undefined, (draft) => {
+      for (const job of saved) {
+        const index = draft.jobs.findIndex((entry) => entry.id === job.id);
+        if (index >= 0) draft.jobs[index] = job;
+      }
+    }));
+  }
+
+  function handleSaved(saved: Job) {
+    replaceInJobList([saved]);
+    // If the edit moved the job to another tile (e.g. Overdue -> Yet to Assign), show that tile's list instead,
+    // so the job stays in view; the panel stays open on its details.
+    const tile = getJobTileKey(saved);
+    if (filter !== 'total' && tile && tile !== filter) {
+      navigate(`${PATHS.MANAGEMENT_JOBS_ROUTE}/${tile}`, { replace: true });
+    }
+  }
+
+  function handleAssigned({ assigneeName, outcomes }: { assigneeName: string; outcomes: AssignOutcome[] }) {
+    replaceInJobList(outcomes.flatMap((outcome) => (outcome.saved ? [outcome.saved] : [])));
+    // Jobs that failed stay ticked so they can be tried again.
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const outcome of outcomes) if (outcome.saved) next.delete(outcome.job.id);
+      return next;
+    });
+    setDialog(null);
+    notify?.showNotification(assignmentNotification(assigneeName, outcomes));
+  }
 
   return (
     <div className={styles.page} data-layout="dashboard">
-      <div className={styles.topRow}>
+      <div className={styles.controls}>
         <Link to={PATHS.MANAGEMENT_DASHBOARD} className={styles.backLink}>
           <ChevronLeft size={14} aria-hidden="true" />
           Back
         </Link>
-      </div>
 
-      <div className={styles.searchRow}>
-        <div className={styles.searchBox}>
-          <Search size={18} />
-          <input
-            className={styles.searchInput}
-            placeholder="Search sites or address"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-            }}
-          />
-          {search && (
+        <div className={styles.toolbar}>
+          <div className={styles.searchGroup}>
+            <div className={styles.searchBox}>
+              <Search className={styles.searchIcon} size={19} aria-hidden="true" />
+              <input
+                className={styles.searchInput}
+                placeholder="Search sites or address"
+                aria-label="Search sites or address"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                }}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className={styles.clearSearchButton}
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setSearch('');
+                  }}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              )}
+            </div>
             <button
               type="button"
-              className={styles.clearSearchButton}
-              aria-label="Clear search"
-              onClick={() => {
-                setSearch('');
-              }}
+              className={`${styles.toolbarButton} ${styles.assignButton}`}
+              aria-haspopup="dialog"
+              aria-label={selectedJobs.length ? `Assign, ${selectedJobs.length} selected` : undefined}
+              onClick={openAssign}
             >
-              <X size={18} aria-hidden="true" />
+              Assign
+              {selectedJobs.length > 0 && <span className={styles.count}>{selectedJobs.length}</span>}
             </button>
-          )}
+          </div>
+
+          <div className={styles.tableControls}>
+            <button
+              type="button"
+              className={`${styles.toolbarButton} ${styles.filterButton} ${activeLeadKeys.size ? styles.filterActive : ''}`}
+              aria-haspopup="dialog"
+              aria-label={activeLeadKeys.size ? `Filters, ${activeLeadKeys.size} active` : undefined}
+              onClick={() => setDialog('filter')}
+            >
+              <Filter size={18} aria-hidden="true" />
+              Filters
+              {activeLeadKeys.size > 0 && <span className={styles.count}>{activeLeadKeys.size}</span>}
+            </button>
+            <Select
+              variant="filter"
+              label="Sort jobs"
+              className={styles.sortSelect}
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as 'created' | 'schedule');
+              }}
+              options={[
+                { value: 'created', label: 'Default' },
+                { value: 'schedule', label: 'Schedule date' },
+              ]}
+            />
+          </div>
         </div>
-        <Select
-          variant="filter"
-          label="Sort jobs"
-          value={sort}
-          onChange={(e) => {
-            setSort(e.target.value as 'created' | 'schedule');
-          }}
-          options={[
-            { value: 'created', label: 'Default' },
-            { value: 'schedule', label: 'Schedule date' },
-          ]}
-        />
       </div>
 
       {isFetching && <p className={styles.empty}>Loading jobs…</p>}
       {isError && <p className={styles.empty} role="alert">Could not load jobs from the server.</p>}
       {!isFetching && !isError && visibleJobs.length === 0 && <p className={styles.empty}>No jobs match this filter.</p>}
 
-      <div className={styles.list}>
-        {pageJobs.map((job) => (
-          <JobCard
-            key={job.id}
-            job={job}
-            detailsPath={detailsPath}
-            editPath={getEditPath(job)}
-            fromPath={`${location.pathname}${location.search}`}
-            assigneeTeamLead={job.assigneeName ?? (job.assignedTo?.role === 'TeamLead'
-              ? users.find((u) => u.id === job.assignedTo?.userId)?.name : undefined)}
-            latestSurveyorName={job.latestSurveyorName}
-            createdByName={job.createdByName ?? users.find((u) => u.id === job.createdBy?.userId)?.name}
-          />
-        ))}
-      </div>
-      <JobPagination total={visibleJobs.length} page={currentPage} onPageChange={setPage} />
+      {pageJobs.length > 0 && (
+        <JobTable
+          sortedBySchedule={sort === 'schedule'}
+          selection={{ state: pageSelection, disabled: pageSelectable.length === 0, onToggleAll: togglePage }}
+          footer={(
+            <JobPagination
+              variant="table"
+              total={visibleJobs.length}
+              page={currentPage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          )}
+        >
+          {pageJobs.map((job) => (
+            <JobTableRow
+              key={job.id}
+              job={job}
+              onView={() => openPanel(job, 'view')}
+              onEdit={mayEdit(job) ? () => openPanel(job, 'edit') : undefined}
+              selection={{
+                checked: selectedIds.has(job.id) && isSelectable(job),
+                disabled: !isSelectable(job),
+                onChange: (checked) => toggleJob(job, checked),
+              }}
+              assigneeTeamLead={leadNameOf(job, users)}
+              latestSurveyorName={job.latestSurveyorName}
+              createdByName={job.createdByName ?? users.find((u) => u.id === job.createdBy?.userId)?.name}
+            />
+          ))}
+        </JobTable>
+      )}
+
+      {panel && (
+        <JobPanel
+          jobRef={panel.jobRef}
+          mode={panel.mode}
+          onModeChange={(mode) => setPanel((current) => (current ? { ...current, mode } : current))}
+          onClose={() => setPanel(null)}
+          onSaved={handleSaved}
+        />
+      )}
+
+      {dialog === 'assign' && actor && (
+        <AssignJobsDialog
+          actor={actor}
+          jobs={selectedJobs}
+          onClose={() => setDialog(null)}
+          onAssigned={handleAssigned}
+        />
+      )}
+
+      {dialog === 'filter' && (
+        <LeadFilterDialog
+          options={leadOptions}
+          selected={activeLeadKeys}
+          onApply={applyLeadFilter}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }

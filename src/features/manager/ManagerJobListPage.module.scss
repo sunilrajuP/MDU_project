@@ -1,0 +1,233 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// "New Design" Total Sites page (Figma 196:214 desktop "Sites content", 204:944 mobile).
+$toolbar-height-desktop: 54px;
+$search-width-desktop: 484px;
+$assign-width: 105px;
+$sort-width-desktop: 257px;
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+
+  @include tablet-up {
+    gap: $space-6;
+  }
+
+  @include desktop-up {
+    flex: 1;
+    gap: $space-8;
+    margin-top: $space-2;
+  }
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+}
+
+.backLink {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: $space-1;
+  border-radius: $radius-xs;
+  color: $color-nav-active;
+  font-weight: 600;
+}
+
+// Mobile (Figma 204:1150): search on its own row, then Assign and Filters side by side, then the sort.
+// Tablet and desktop (Figma 198:634 / 196:265): search + Assign on the left, Filters + sort on the right;
+// on a narrow tablet the right-hand group wraps under the search.
+.toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $space-2;
+
+  @include tablet-up {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+  }
+}
+
+.searchGroup,
+.tableControls {
+  display: contents;
+
+  @include tablet-up {
+    display: flex;
+    align-items: center;
+    gap: $space-3;
+    min-width: 0;
+  }
+}
+
+.searchGroup {
+  @include tablet-up {
+    flex: 1 1 360px;
+    max-width: $search-width-desktop + $space-3 + $assign-width;
+  }
+}
+
+.tableControls {
+  @include tablet-up {
+    flex: 0 1 auto;
+    margin-left: auto;
+  }
+}
+
+.toolbarButton {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: $space-2;
+  min-height: $touch-target-min;
+  padding: 0 14px;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  color: $color-text-primary;
+  font-family: inherit;
+  font-size: $font-size-sm;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  @include tablet-up {
+    flex-shrink: 0;
+    min-width: $assign-width;
+  }
+
+  @include desktop-up {
+    min-height: $toolbar-height-desktop;
+  }
+}
+
+.assignButton {
+  background: $color-purple-700;
+}
+
+.filterButton {
+  background: $color-surface;
+}
+
+.filterActive {
+  border-color: $color-purple-500;
+}
+
+// Selected / active count next to the button label.
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: $radius-pill;
+  font-size: $font-size-table-label;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.assignButton .count {
+  background: rgba($color-text-inverse, 0.22);
+}
+
+.filterButton .count {
+  background: $color-purple-700;
+  color: $color-text-inverse;
+}
+
+.searchBox {
+  @include touch-target;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  min-width: 0;
+  padding: 0 14px;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-secondary;
+
+  &:hover {
+    border-color: $color-purple-700;
+  }
+
+  &:focus-within {
+    border-color: $color-purple-500;
+  }
+
+  @include tablet-up {
+    flex: 1 1 auto;
+  }
+
+  @include desktop-up {
+    min-height: $toolbar-height-desktop;
+  }
+}
+
+.searchIcon {
+  flex-shrink: 0;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: $color-text-secondary;
+  font-size: $font-size-sm;
+
+  &::placeholder {
+    color: $color-text-faint;
+  }
+
+  @include tablet-up {
+    font-size: $font-size-base;
+  }
+}
+
+.clearSearchButton {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
+}
+
+// Overrides the shared Select's filter width/height to match the toolbar ("Default" dropdown).
+.toolbar .sortSelect {
+  grid-column: 1 / -1;
+
+  @include desktop-up {
+    flex: 0 0 $sort-width-desktop;
+    width: $sort-width-desktop;
+
+    button {
+      min-height: $toolbar-height-desktop;
+    }
+  }
+}
+
+.empty {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-md;
+}

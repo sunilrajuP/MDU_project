@@ -1,0 +1,125 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+// Shared by the job list's Assign and Filters dialogs: a list of people, each row a checkbox and a name.
+
+.fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: $space-3;
+  padding: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+  font-weight: 500;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  min-height: 52px;
+  padding: $space-2 14px;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-primary;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    border-color: $color-purple-700;
+  }
+}
+
+.optionChecked {
+  border-color: $color-purple-700;
+  background: $color-purple-accent;
+}
+
+.avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: $color-purple-100;
+  color: $color-nav-active;
+  font-size: $font-size-xs;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: $font-size-table-cell;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex-shrink: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-table-label;
+  font-weight: 500;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.status {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-table-cell;
+}
+
+.error {
+  margin: $space-3 0 0;
+  color: $color-danger;
+  font-size: $font-size-table-cell;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $space-3;
+
+  button {
+    min-height: 46px;
+    font-size: $font-size-sm;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option {
+    transition: none;
+  }
+}
