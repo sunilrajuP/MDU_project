@@ -1,5 +1,6 @@
 import { getDb } from '../db/getDb';
 import type { AuthSessionRecord } from '../db/schema';
+import { clearJobContext } from '@/app/jobContext';
 
 type Session = Omit<AuthSessionRecord, 'id'>;
 
@@ -33,6 +34,7 @@ export const authRepo = {
   },
 
   async clear(): Promise<void> {
+    clearJobContext();
     await getDb().authSession.delete('current');
   },
 };

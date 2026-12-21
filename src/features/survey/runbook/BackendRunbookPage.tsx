@@ -16,6 +16,7 @@ import { StatusChip } from '@/components/ui/StatusChip';
 import { backendSurveyRepo, pendingAnswer, withLocalUnitDraft } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import { runbookRepo } from '@/data/repos/runbookRepo';
+import { uiStateRepo } from '@/data/repos/uiStateRepo';
 import { mediaRepo } from '@/data/repos/mediaRepo';
 import { outboxRepo } from '@/data/repos/outboxRepo';
 import { kickSync, queueAnswers, queueFloorConfiguration, queueSubmit } from '../sync/outboxClient';
@@ -506,6 +507,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [selectedFloor, setSelectedFloor] = useState('');
   const [configuringFloors, setConfiguringFloors] = useState<SurveySection['id'] | null>(null);
   const [floorPhotoRevision, setFloorPhotoRevision] = useState(0);
+  const [uiRestored, setUiRestored] = useState(false);
   const recordRef = useRef<BackendSurveyRecord | undefined>(undefined);
   const writes = useRef<Promise<void>>(Promise.resolve());
   const writeCount = useRef(0);
@@ -526,6 +528,25 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     active.current = true;
     return () => { active.current = false; };
   }, []);
+
+  // Restore the working context (open section, floor, open checklist groups) saved before a refresh. It comes from
+  // Dexie, never the API, and nothing is saved until it has been read so the defaults cannot overwrite it.
+  useEffect(() => {
+    let live = true;
+    void uiStateRepo.getRunbook(userId, jobRef).then((saved) => {
+      if (!live) return;
+      if (saved) {
+        setExpanded(saved.expanded as SectionKey | null);
+        setSelectedFloor(saved.selectedFloor);
+        setPreflightOpen(saved.preflightOpen);
+      }
+    }).catch(() => undefined).finally(() => { if (live) setUiRestored(true); });
+    return () => { live = false; };
+  }, [userId, jobRef]);
+  useEffect(() => {
+    if (!uiRestored) return;
+    void uiStateRepo.setRunbook(userId, jobRef, { expanded, selectedFloor, preflightOpen }).catch(() => undefined);
+  }, [uiRestored, userId, jobRef, expanded, selectedFloor, preflightOpen]);
 
   useEffect(() => {
     let active = true;

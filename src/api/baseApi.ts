@@ -49,6 +49,23 @@ const notImplemented = (what: string): { error: ApiErrorShape } => ({
   error: { status: 501, message: `${what} is not available: no backend route is configured.` },
 });
 
+/** Appends the per-item reasons of a validation failure ("1 problem(s) found") so the surveyor/developer can see which. */
+function validationDetails(body: unknown): string {
+  const errors = (body as { errors?: unknown } | null)?.errors;
+  if (!errors || typeof errors !== "object") return "";
+  const text = (Array.isArray(errors) ? errors : Object.values(errors)).flatMap((entry: unknown) => {
+    if (typeof entry === "string") return [entry];
+    if (Array.isArray(entry)) return entry.filter((value): value is string => typeof value === "string");
+    if (entry && typeof entry === "object") {
+      const fields = entry as Record<string, unknown>;
+      const reason = [fields.detail, fields.message, fields.error, fields.reason].find((v) => typeof v === "string");
+      return reason ? [`${fields.itemId !== undefined ? `item ${String(fields.itemId)}: ` : ""}${String(reason)}`] : [];
+    }
+    return [];
+  }).slice(0, 5);
+  return text.length ? ` (${text.join("; ")})` : "";
+}
+
 function loginErrorMessage(body: unknown): string | undefined {
   if (typeof body === "string") return body.trim() ? body : undefined;
   if (!body || typeof body !== "object") return undefined;
@@ -301,7 +318,7 @@ async function requestJson<T>(
       status: res.status,
       message: serverUnavailable
         ? "Unable to connect to the server. Please try again in a few moments."
-        : String(backendMessage || "Request failed. Please try again."),
+        : String(backendMessage || "Request failed. Please try again.") + validationDetails(body),
     };
     return { error };
   }

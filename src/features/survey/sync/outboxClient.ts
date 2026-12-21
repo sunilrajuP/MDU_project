@@ -107,10 +107,16 @@ export interface MediaTarget {
   jobId: number | string;
   sessionId: number | string;
   itemId: number;
+  /** Floor code (e.g. `B1`) the question belongs to; the media API reads it from the multipart `floorId` field. */
+  floorId?: number | string;
+  /** Unit label (e.g. `B1-01`) for unit questions; absent for floor questions, which must not send a unit. */
+  unitId?: string;
 }
 
 const targetPayload = (id: string, target: MediaTarget) =>
-  ({ mediaId: id, jobId: String(target.jobId), sessionId: String(target.sessionId), itemId: target.itemId });
+  ({ mediaId: id, jobId: String(target.jobId), sessionId: String(target.sessionId), itemId: target.itemId,
+    ...(target.floorId !== undefined && target.floorId !== '' ? { floorId: String(target.floorId) } : {}),
+    ...(target.unitId ? { unitId: target.unitId } : {}) });
 
 export async function queueMediaUpload(record: Pick<MediaRecord, 'id' | 'jobRef'>, target: MediaTarget): Promise<void> {
   const who = await owner(record.jobRef);

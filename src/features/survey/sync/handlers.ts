@@ -204,14 +204,24 @@ const media = (kind: 'media' | 'markup'): Handler => async (record) => {
   // The session may have been created offline under a temporary id; the id map holds the real one once it exists.
   const sessionId = await outboxRepo.resolveId('survey', String(record.payload.sessionId ?? ''));
   const base = `/api/jobs/${encodeURIComponent(jobId)}/survey-sessions/${encodeURIComponent(sessionId)}/media`;
+  // Scope comes from the queued target. Entries queued before it was stored fall back to the media's own context, and a
+  // unit's label (what the API expects) is looked up from the local draft by the unit's id.
+  const floorId = String(record.payload.floorId ?? item.context.floorCode ?? '');
+  let unitId = record.payload.unitId ? String(record.payload.unitId) : '';
+  if (!unitId && item.context.unitId) {
+    const local = await backendSurveyRepo.get(record.userId, record.jobRef);
+    const units = [local?.localUnitDraft, ...(local?.archivedUnitDrafts ?? [])].flatMap((draft) => draft?.units ?? []);
+    unitId = units.find((unit) => unit.id === item.context.unitId)?.label ?? '';
+  }
   const upload = async (part: 'photo' | 'markup', file: Blob): Promise<SendOutcome | undefined> => {
     const form = new FormData();
     form.append('itemId', String(itemId));
     form.append('kind', part === 'markup' ? 'MARKUP' : item.kind === 'video' ? 'VIDEO' : 'PHOTO');
-    if (item.context.floorCode && /^\d+$/.test(item.context.floorCode)) form.append('floorId', item.context.floorCode);
+    if (floorId) form.append('floorId', floorId);
+    if (unitId) form.append('unitId', unitId);
     form.append('clientRequestId', keyFor(record, part));
     form.append('metadata', JSON.stringify({
-      clientMediaId: item.id, capturedAt: item.capturedAt, floorCode: item.context.floorCode, unitId: item.context.unitId,
+      clientMediaId: item.id, capturedAt: item.capturedAt, floorCode: floorId || undefined, unitId: unitId || undefined,
       photoNumber: item.photoNumber,
     }));
     form.append('file', file, `${item.id}-${part}.${item.mimeType.split('/')[1] ?? 'bin'}`);

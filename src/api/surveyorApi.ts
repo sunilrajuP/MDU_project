@@ -775,14 +775,32 @@ export const surveyorApi = createApi({
       // Dexie is the source of truth: the form shows the device copy, and the server only refreshes it
       // (a refresh never overwrites an edit that is still queued).
       async queryFn(jobRef, { dispatch }) {
-        const res = await apiRequest<SiteInformationDto>(
-          `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
-          dispatch,
-        );
-        // 404 = nothing saved yet for this job: show an empty form for the surveyor to fill in.
-        if ('error' in res && res.error.status !== 404) return res;
-        const dto = 'error' in res ? {} : res.data;
-        return { data: { siteInfo: fromSiteInformationDto(dto), options: { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS } } };
+        const options = { parking: PARKING_OPTIONS, buildingType: BUILDING_TYPE_OPTIONS, ground: GROUND_OPTIONS };
+        const encodedId = await resolveJobId(jobRef);
+        const jobId = decodeURIComponent(encodedId);
+        const stored = await siteInfoStore.read(jobId);
+        const fromDevice = () => ({ data: { siteInfo: fromSiteInformationDto(stored?.dto ?? {}), options } });
+
+        // Offline: no request at all. Show the saved copy, or an empty form when nothing has been downloaded yet.
+        // Edits are queued in the outbox and sync when the connection returns.
+        if (!isNetworkAvailable()) return fromDevice();
+
+        const res = await apiRequest<SiteInformationDto>(`/api/jobs/${encodedId}/site-information`, dispatch);
+        if ('error' in res) {
+          // Server unreachable (status 0): fall back to the device copy instead of failing the page.
+          if (res.error.status === 0 && stored) return fromDevice();
+          // 404 = nothing saved yet for this job: show an empty form for the surveyor to fill in.
+          if (res.error.status !== 404) return res;
+          return { data: { siteInfo: fromSiteInformationDto(stored?.dto ?? {}), options } };
+        }
+        // Refresh the device copy; a queued local edit stays on top of what the server returned.
+        const { outboxRepo } = await import('@/data/repos/outboxRepo');
+        const session = await authRepo.get();
+        const queued = session
+          ? (await outboxRepo.forJob(session.userId, jobRef)).some((entry) => ['siteInfo', 'location', 'progress'].includes(entry.entityType))
+          : false;
+        const saved = await siteInfoStore.saveFromServer(jobId, res.data, queued);
+        return { data: { siteInfo: fromSiteInformationDto(saved.dto), options } };
       },
       providesTags: (_r, _e, jobRef) => [{ type: 'SiteInfo', id: jobRef }],
     }),

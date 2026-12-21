@@ -4,7 +4,10 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+// `vite --mode offline` (npm run dev:offline) turns the dev server's HMR websocket off. Vite's dev client calls
+// location.reload() whenever that socket drops and reconnects, which is exactly what going offline and back online
+// (or a flaky dev tunnel) does. Production builds contain no such client.
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
 
@@ -54,6 +57,7 @@ export default defineConfig({
   },
 
 server: {
+  hmr: mode === 'offline' ? false : undefined,
   proxy: {
     '/api': {
       target: 'https://g1v28jg8-5204.inc1.devtunnels.ms/',
@@ -62,5 +66,4 @@ server: {
     },
   },
 },
-});
- 
+}));
