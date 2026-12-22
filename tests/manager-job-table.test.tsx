@@ -422,7 +422,7 @@ describe('selecting and assigning jobs', () => {
   });
 });
 
-describe('filtering by team lead', () => {
+describe('filtering by team lead or surveyor', () => {
   const JOBS = [
     makeJob(4, { siteName: 'Alpha', assigneeName: 'Yashwanth' }),
     makeJob(3, { siteName: 'Beta', assigneeName: 'Priya' }),
@@ -436,7 +436,7 @@ describe('filtering by team lead', () => {
     return screen.getByRole('dialog', { name: 'Filter' });
   }
 
-  function listedLeads(dialog: HTMLElement) {
+  function listedPeople(dialog: HTMLElement) {
     return within(dialog).queryAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
   }
 
@@ -445,7 +445,7 @@ describe('filtering by team lead', () => {
 
     let dialog = openFilter();
     // Team leads A–Z (including one with no jobs yet), then jobs with no lead; names match case-insensitively.
-    expect(listedLeads(dialog)).toEqual(['Kiran', 'Priya', 'Yashwanth', 'Unassigned']);
+    expect(listedPeople(dialog)).toEqual(['Kiran', 'Priya', 'Yashwanth', 'Unassigned']);
 
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yashwanth' }));
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Unassigned' }));
@@ -471,11 +471,11 @@ describe('filtering by team lead', () => {
     const search = within(dialog).getByRole('textbox', { name: 'Search team leads' });
 
     fireEvent.change(search, { target: { value: ' YASH' } });
-    expect(listedLeads(dialog)).toEqual(['Yashwanth']);
+    expect(listedPeople(dialog)).toEqual(['Yashwanth']);
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yashwanth' }));
 
     fireEvent.change(search, { target: { value: 'zz' } });
-    expect(listedLeads(dialog)).toEqual([]);
+    expect(listedPeople(dialog)).toEqual([]);
     expect(within(dialog).getByText('No team leads match “zz”.')).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
@@ -509,10 +509,32 @@ describe('filtering by team lead', () => {
 
     fireEvent.click(section);
     expect(section.getAttribute('aria-expanded')).toBe('false');
-    expect(listedLeads(dialog)).toEqual([]);
+    expect(listedPeople(dialog)).toEqual([]);
 
     fireEvent.click(section);
-    expect(listedLeads(dialog)).toHaveLength(4);
+    expect(listedPeople(dialog)).toHaveLength(4);
+  });
+
+  it('lets a Team Lead filter by surveyor instead of team lead', () => {
+    const jobs = [
+      makeJob(4, { siteName: 'Alpha', assigneeName: 'Yashwanth', latestSurveyorName: 'Sowmya' }),
+      makeJob(3, { siteName: 'Beta', assigneeName: 'Priya', latestSurveyorName: 'Ravi' }),
+      makeJob(2, { siteName: 'Gamma', assigneeName: 'Yashwanth' }),
+      makeJob(1, { siteName: 'Delta', assigneeName: 'Yashwanth', latestSurveyorName: 'sowmya ' }),
+    ];
+    renderList(jobs, { role: 'TeamLead', users: [...USERS, { id: '32', name: 'Meena', role: 'Surveyor' }] });
+
+    const dialog = openFilter();
+    expect(within(dialog).getByRole('button', { name: 'Surveyor' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(dialog).queryByRole('button', { name: 'Team Lead' })).toBeNull();
+    expect(within(dialog).getByRole('textbox', { name: 'Search surveyors' })).toBeTruthy();
+    // Surveyors on the roster (Meena has no jobs yet) and on the jobs, A–Z, then jobs with no surveyor; no team leads.
+    expect(listedPeople(dialog)).toEqual(['Meena', 'Ravi', 'Sowmya', 'Unassigned']);
+
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Sowmya' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(rowNames()).toEqual(['Alpha', 'Delta']);
+    expect(screen.getByRole('button', { name: 'Filters, 1 active' })).toBeTruthy();
   });
 
   it('keeps the current filter when the dialog is closed without applying', () => {

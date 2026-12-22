@@ -7,6 +7,7 @@ import { PATHS } from '@/app/paths';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
+import { CountSelect } from '@/components/ui/CountSelect';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
@@ -55,6 +56,14 @@ const PHOTO_SECTIONS = new Set<SectionKey>(['external']);
 
 // Only these sections collect a per-question note.
 const NOTE_SECTIONS = new Set<SectionKey>(['whs', 'external', 'internal']);
+
+// NBN Design Inputs' site counts (the number fields of the built-in NBN section). Its other questions
+// (Fibre TV, MDU solution, design choices, notes, plans) are not counts.
+const NBN_COUNT_PROMPTS = new Set(['floors (above ground)', 'basement levels', 'total eup (letterbox)', 'common areas', 'business / p2p']);
+
+/** Text questions answered with a count: 1–5 from a list, or a number typed after choosing Other. */
+const isCountQuestion = (key: SectionKey, item: SurveyItem) =>
+  key === 'bfd' || (key === 'nbnDesign' && NBN_COUNT_PROMPTS.has(item.prompt.trim().replace(/\s+/g, ' ').toLowerCase()));
 
 const answerKey =(sectionId: number, itemId: number) => `${sectionId}:${itemId}`;
 const FLOOR_CONFIGURATION_ANSWER_ITEM_ID = 4;
@@ -287,8 +296,10 @@ function mandatoryItemComplete(item: SurveyItem, value: string): boolean {
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time'; mandatory?: boolean; validate?: boolean; promptInHeader?: boolean }>) {
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false, asCount = false,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time'; mandatory?: boolean; validate?: boolean; promptInHeader?: boolean;
+  /** Answer a plain text question with a count: 1–5 from a list, or a number typed after choosing Other. */
+  asCount?: boolean }>) {
   const missing = validate && !mandatoryItemComplete(item, answer.value);
   const errorId = `survey-error-${item.sectionId}-${item.id}${idSuffix}`;
   if (item.answerType === 'PHOTO') {
@@ -372,6 +383,19 @@ function Question({
             />
           )}
         </div>
+      ) : item.answerType === 'TEXT' && asCount ? (
+        <CountSelect
+          id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
+          label={item.prompt}
+          hideLabel={promptInHeader}
+          labelSuffix={<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} />}
+          required={item.isRequired || mandatory}
+          error={missing ? 'Field is required.' : undefined}
+          errorId={errorId}
+          value={answer.value}
+          disabled={disabled}
+          onChange={(value) => onChange({ ...answer, value })}
+        />
       ) : item.answerType === 'TEXT' ? (
         <Input
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
@@ -1405,6 +1429,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                           mandatory={key === 'whs' || key === 'bfd'}
                           validate={validatedCards.includes(section.id)}
                           showRequiredTag={key === 'bfd' && item.prompt === 'Potential business (P2P) locations?'}
+                          asCount={isCountQuestion(key, item)}
                           showNote={NOTE_SECTIONS.has(key)}
                           photoTarget={PHOTO_SECTIONS.has(key) || (key === 'nbnDesign' && item.answerType === 'PHOTO')
                             ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,

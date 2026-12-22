@@ -1,0 +1,57 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// Only what CountSelect adds: its field, trigger, panel and options use Select's styles so the two look alike.
+
+.placeholder {
+  color: $color-text-faint;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// "+ Other (please specify)": icon, label, then the tick pushed to the end.
+// Nested so it beats Select's `.option` whatever order the two stylesheets load in.
+.list .otherOption {
+  justify-content: flex-start;
+}
+
+.plus {
+  flex-shrink: 0;
+  color: $color-purple-500;
+}
+
+.check {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.otherField {
+  padding: $space-2 $space-1 $space-1;
+}
+
+.otherInput {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-xs;
+  background: $color-surface-muted;
+  color: $color-text-primary;
+  font: inherit;
+  // 16px so focusing the field doesn't zoom the page on iOS.
+  font-size: $font-size-sm;
+
+  &::placeholder {
+    color: $color-text-faint;
+  }
+
+  &:focus {
+    border-color: $color-purple-500;
+    outline: 2px solid rgba($color-purple-500, 0.35);
+    outline-offset: 0;
+  }
+}

@@ -745,7 +745,7 @@ describe('backend survey runbook', () => {
     store.dispatch(surveyorApi.util.resetApiState());
   });
 
-  it('shows an asterisk for required BFD fields', async () => {
+  it('answers BFD counts from a 1–5 list, or a number typed after choosing Other', async () => {
     const data = survey();
     data.sections.push({
       id: 2, code: 'BFD_WIZARD', title: 'BFD Selection Wizard', sortOrder: 2,
@@ -763,8 +763,76 @@ describe('backend survey runbook', () => {
     renderPage(makeStore());
     fireEvent.click(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: false }));
 
-    expect(screen.getByRole('textbox', { name: /^Potential business \(P2P\) locations\?\s*\*$/ }).getAttribute('aria-required')).toBe('true');
-    expect(screen.getByRole('textbox', { name: /^Optional field\s*\*$/ }).getAttribute('aria-required')).toBe('true');
+    const p2p = screen.getByRole('combobox', { name: /^Potential business \(P2P\) locations\?\s*\*$/ });
+    const optional = screen.getByRole('combobox', { name: /^Optional field\s*\*$/ });
+    expect(p2p.getAttribute('aria-required')).toBe('true');
+    expect(optional.getAttribute('aria-required')).toBe('true');
+
+    fireEvent.click(optional);
+    fireEvent.click(screen.getByRole('option', { name: '4' }));
+    fireEvent.click(p2p);
+    expect(screen.getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['1', '2', '3', '4', '5', 'Other (please specify)']);
+    fireEvent.click(screen.getByRole('option', { name: 'Other (please specify)' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Potential business (P2P) locations? (other number)' }), { target: { value: '12' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /other number/ }), { key: 'Enter' });
+
+    expect(p2p.textContent).toBe('12');
+    expect(optional.textContent).toBe('4');
+    await waitFor(async () => {
+      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(saved?.pending['2:19']?.value).toBe('12');
+      expect(saved?.pending['2:20']?.value).toBe('4');
+    });
+  });
+
+  it('answers the NBN Design site counts from the 1–5 list and keeps other NBN questions as text', async () => {
+    const data = survey();
+    const nbnItem = (id: number, prompt: string, isRequired: boolean, responseValue: string | null = null): SurveyItem => ({
+      id, sectionId: 6, code: `NBN_${id}`, prompt, answerType: 'TEXT', isRequired, minPhotos: 0, flagOn: null,
+      sortOrder: id, responseValue, isAnswered: responseValue !== null, isFlagged: false, note: null,
+    });
+    data.sections.push({
+      id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
+      repeatPerFloor: false, isCompleted: false,
+      items: [
+        nbnItem(1, 'Floors (Above Ground)', true),
+        nbnItem(2, 'Basement levels', true),
+        nbnItem(3, 'Total EUP (letterbox)', true, '22'),
+        nbnItem(4, 'Common areas', false),
+        nbnItem(5, 'Business / P2P', false),
+        nbnItem(6, 'Design notes', false),
+      ],
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+
+    for (const name of [/^Floors \(Above Ground\)\s*\*$/, /^Basement levels\s*\*$/, /^Total EUP \(letterbox\)\s*\*$/, /^Common areas$/, /^Business \/ P2P$/]) {
+      expect(screen.getByRole('combobox', { name })).toBeTruthy();
+    }
+    expect(screen.queryByRole('combobox', { name: /Design notes/ })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Design notes' })).toBeTruthy();
+    // A saved count above 5 shows as itself.
+    const eup = screen.getByRole('combobox', { name: /^Total EUP \(letterbox\)\s*\*$/ });
+    expect(eup.textContent).toBe('22');
+
+    const floors = screen.getByRole('combobox', { name: /^Floors \(Above Ground\)\s*\*$/ });
+    fireEvent.click(floors);
+    fireEvent.click(screen.getByRole('option', { name: '5' }));
+    const commonAreas = screen.getByRole('combobox', { name: 'Common areas' });
+    fireEvent.click(commonAreas);
+    fireEvent.click(screen.getByRole('option', { name: 'Other (please specify)' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Common areas (other number)' }), { target: { value: '9' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: /other number/ }), { key: 'Enter' });
+
+    expect(floors.textContent).toBe('5');
+    expect(commonAreas.textContent).toBe('9');
+    await waitFor(async () => {
+      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
+      expect(saved?.pending['6:1']?.value).toBe('5');
+      expect(saved?.pending['6:4']?.value).toBe('9');
+    });
   });
 
   it('labels required text, choices and photos consistently while excluding optional questions', async () => {

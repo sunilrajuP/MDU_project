@@ -9,7 +9,7 @@ import { getJobTileKey, isJobOverdue, scopeJobsToActor } from '@/features/jobs/j
 import { JobTable, JobTableRow } from '@/features/jobs/components/JobTable';
 import { JobPanel, type JobPanelMode } from '@/features/jobs/components/JobPanel';
 import { AssignJobsDialog, type AssignOutcome } from '@/features/jobs/components/AssignJobsDialog';
-import { LeadFilterDialog, type LeadFilterOption } from '@/features/jobs/components/LeadFilterDialog';
+import { AssigneeFilterDialog, type AssigneeFilterOption, type AssigneeRole } from '@/features/jobs/components/AssigneeFilterDialog';
 import { Select } from '@/components/ui/Select';
 import { useNotification, type Notification } from '@/components/ui/notificationContext';
 import { JobPagination } from '@/features/jobs/components/JobPagination';
@@ -28,9 +28,9 @@ const FILTER_TO_STATUS: Partial<Record<StatusFilterKey, JobStatus[]>> = {
   returned: ['returned'],
 };
 
-// Lead filter keys for jobs without a named lead; named leads use `lead:<name>`.
-const UNASSIGNED_LEAD = 'unassigned';
-const UNKNOWN_LEAD = 'unknown';
+// Filter keys for jobs without a named assignee; named people use `person:<name>`.
+const UNASSIGNED = 'unassigned';
+const UNKNOWN = 'unknown';
 
 /** The Team Lead name the Lead column shows for a job, when it has one. */
 function leadNameOf(job: Job, users: User[]): string | undefined {
@@ -38,10 +38,18 @@ function leadNameOf(job: Job, users: User[]): string | undefined {
     ? users.find((user) => user.id === job.assignedTo?.userId)?.name : undefined);
 }
 
-function leadKeyOf(job: Job, users: User[]): string {
-  const name = leadNameOf(job, users)?.trim();
-  if (name) return `lead:${name.toLocaleLowerCase()}`;
-  return job.leadAssignmentKnown === false ? UNKNOWN_LEAD : UNASSIGNED_LEAD;
+/** The name the filtered column shows for a job: the Lead column for Team Leads, the Surveyor column for Surveyors. */
+function assigneeNameOf(job: Job, users: User[], by: AssigneeRole): string | undefined {
+  return by === 'Surveyor' ? job.latestSurveyorName : leadNameOf(job, users);
+}
+
+const personKey = (name: string) => `person:${name.trim().toLocaleLowerCase()}`;
+
+function assigneeKeyOf(job: Job, users: User[], by: AssigneeRole): string {
+  const name = assigneeNameOf(job, users, by)?.trim();
+  if (name) return personKey(name);
+  // Only the lead can be unknown: the server hasn't said whether the job has one.
+  return by === 'TeamLead' && job.leadAssignmentKnown === false ? UNKNOWN : UNASSIGNED;
 }
 
 const jobCount = (count: number) => `${count} ${count === 1 ? 'job' : 'jobs'}`;
@@ -73,10 +81,13 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
   // "View More" and "Edit Job" open the job in a side panel over the table (Figma "Job panel").
   const [panel, setPanel] = useState<{ jobRef: string; mode: JobPanelMode } | null>(null);
   const [dialog, setDialog] = useState<'assign' | 'filter' | null>(null);
-  // Ticked rows (by job id) and the Lead filter. Both are kept out of the URL: they hold people's names and
+  // Ticked rows (by job id) and the assignee filter. Both are kept out of the URL: they hold people's names and
   // working state that a shared link shouldn't carry.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [leadFilter, setLeadFilter] = useState<ReadonlySet<string>>(() => new Set());
+  const [assigneeFilter, setAssigneeFilter] = useState<ReadonlySet<string>>(() => new Set());
+  // Each role filters by the people it assigns to: a Manager by Team Lead, a Team Lead by Surveyor.
+  const filterBy: AssigneeRole = actor?.role === 'TeamLead' ? 'Surveyor' : 'TeamLead';
+  const assigns = actor?.role === 'Manager' || actor?.role === 'TeamLead';
 
   // Search, sort, page and page size live in the URL so a reload or shared link restores the same view.
   const [params, setParams] = useSearchParams();
@@ -106,8 +117,8 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
   const { data, isFetching, isError } = useGetJobsQuery(undefined, {
     refetchOnMountOrArgChange: true,
   });
-  // Managers filter by any Team Lead, including ones with no jobs in this list yet.
-  useGetUsersQuery({ role: 'teamlead' }, { skip: actor?.role !== 'Manager' });
+  // The filter lists every Team Lead (or Surveyor) on the roster, including ones with no jobs in this list yet.
+  useGetUsersQuery({ role: filterBy === 'Surveyor' ? 'surveyor' : 'teamlead' }, { skip: !assigns });
   const apiJobs = !isFetching && !isError ? data?.jobs ?? [] : [];
 
   const scopedJobs = scopeJobsToActor(apiJobs, actor);
@@ -125,38 +136,36 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
     return list;
   }, [scopedJobs, filter]);
 
-  const leadOptions = useMemo<LeadFilterOption[]>(() => {
-    const options = new Map<string, LeadFilterOption>();
-    if (actor?.role === 'Manager') {
+  const assigneeOptions = useMemo<AssigneeFilterOption[]>(() => {
+    const options = new Map<string, AssigneeFilterOption>();
+    if (assigns) {
       for (const user of users) {
         const name = user.name.trim();
-        if (user.role === 'TeamLead' && name) {
-          options.set(`lead:${name.toLocaleLowerCase()}`, { key: `lead:${name.toLocaleLowerCase()}`, label: name });
-        }
+        if (user.role === filterBy && name) options.set(personKey(name), { key: personKey(name), label: name });
       }
     }
     for (const job of tileJobs) {
-      const key = leadKeyOf(job, users);
+      const key = assigneeKeyOf(job, users, filterBy);
       if (options.has(key)) continue;
-      let label = leadNameOf(job, users)?.trim() ?? '';
-      if (key === UNASSIGNED_LEAD) label = 'Unassigned';
-      if (key === UNKNOWN_LEAD) label = 'Not available';
+      let label = assigneeNameOf(job, users, filterBy)?.trim() ?? '';
+      if (key === UNASSIGNED) label = 'Unassigned';
+      if (key === UNKNOWN) label = 'Not available';
       options.set(key, { key, label });
     }
-    // Named leads A–Z, then Unassigned, then Not available.
-    const rank = (key: string) => (key === UNASSIGNED_LEAD ? 1 : key === UNKNOWN_LEAD ? 2 : 0);
+    // Named people A–Z, then Unassigned, then Not available.
+    const rank = (key: string) => (key === UNASSIGNED ? 1 : key === UNKNOWN ? 2 : 0);
     return [...options.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
-  }, [actor?.role, users, tileJobs]);
+  }, [assigns, filterBy, users, tileJobs]);
 
-  // A ticked lead that is no longer listed (e.g. after switching tiles) stops filtering.
-  const activeLeadKeys = useMemo(
-    () => new Set(leadOptions.filter((option) => leadFilter.has(option.key)).map((option) => option.key)),
-    [leadOptions, leadFilter],
+  // A ticked person who is no longer listed (e.g. after switching tiles) stops filtering.
+  const activeAssigneeKeys = useMemo(
+    () => new Set(assigneeOptions.filter((option) => assigneeFilter.has(option.key)).map((option) => option.key)),
+    [assigneeOptions, assigneeFilter],
   );
 
   const visibleJobs = useMemo(() => {
     let list = tileJobs;
-    if (activeLeadKeys.size) list = list.filter((j) => activeLeadKeys.has(leadKeyOf(j, users)));
+    if (activeAssigneeKeys.size) list = list.filter((j) => activeAssigneeKeys.has(assigneeKeyOf(j, users, filterBy)));
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter((j) => j.siteName.toLowerCase().includes(q) || j.address.toLowerCase().includes(q));
@@ -178,7 +187,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       // The API can return date-only creation values; server job IDs break same-day ties.
       return b.id.localeCompare(a.id, undefined, { numeric: true });
     });
-  }, [tileJobs, activeLeadKeys, users, search, sort]);
+  }, [tileJobs, activeAssigneeKeys, users, filterBy, search, sort]);
 
   const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -226,8 +235,8 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
     setDialog('assign');
   }
 
-  function applyLeadFilter(keys: Set<string>) {
-    setLeadFilter(keys);
+  function applyAssigneeFilter(keys: Set<string>) {
+    setAssigneeFilter(keys);
     setSelectedIds(new Set());
     setDialog(null);
     update({ page: '' });
@@ -315,14 +324,14 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
           <div className={styles.tableControls}>
             <button
               type="button"
-              className={`${styles.toolbarButton} ${styles.filterButton} ${activeLeadKeys.size ? styles.filterActive : ''}`}
+              className={`${styles.toolbarButton} ${styles.filterButton} ${activeAssigneeKeys.size ? styles.filterActive : ''}`}
               aria-haspopup="dialog"
-              aria-label={activeLeadKeys.size ? `Filters, ${activeLeadKeys.size} active` : undefined}
+              aria-label={activeAssigneeKeys.size ? `Filters, ${activeAssigneeKeys.size} active` : undefined}
               onClick={() => setDialog('filter')}
             >
               <Filter size={18} aria-hidden="true" />
               Filters
-              {activeLeadKeys.size > 0 && <span className={styles.count}>{activeLeadKeys.size}</span>}
+              {activeAssigneeKeys.size > 0 && <span className={styles.count}>{activeAssigneeKeys.size}</span>}
             </button>
             <Select
               variant="filter"
@@ -399,10 +408,11 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       )}
 
       {dialog === 'filter' && (
-        <LeadFilterDialog
-          options={leadOptions}
-          selected={activeLeadKeys}
-          onApply={applyLeadFilter}
+        <AssigneeFilterDialog
+          role={filterBy}
+          options={assigneeOptions}
+          selected={activeAssigneeKeys}
+          onApply={applyAssigneeFilter}
           onClose={() => setDialog(null)}
         />
       )}
