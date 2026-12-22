@@ -4,7 +4,7 @@
 // Figma "My Jobs · Mobile · Table" (390 wide): rows 12px from the frame edge, 10px between columns,
 // Scheduled Date 96 and Action 42 wide, the site column takes the rest.
 // The layout follows the table's own width (container queries), like the Manager job table.
-$table-medium: 720px; // adds Status and names the action
+$table-medium: 720px; // splits Site Name / Site Address, adds Status and names the action
 $table-wide: 900px; // adds Assigned Date
 $edge: $space-3;
 $column-gap: 10px;
@@ -63,7 +63,9 @@ $action-height: 36px;
 }
 
 // Column widths include the 10px gap before each column (and the 12px edge after the last).
-.colSite {
+// From the medium width the site name and address split the remaining width between them.
+.colSite,
+.colAddress {
   width: auto;
 }
 
@@ -135,6 +137,22 @@ $action-height: 36px;
   white-space: nowrap;
 }
 
+// In its own column the address has less width than under the site name, so it wraps to two lines.
+.addressColumn {
+  align-items: flex-start;
+  margin-top: 0;
+  line-height: 1.2;
+
+  .addressText {
+    display: -webkit-box;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}
+
 .date {
   font-size: $font-size-table-label;
 
@@ -204,6 +222,11 @@ $action-height: 36px;
 @container surveyor-jobs (width >= #{$table-medium}) {
   .fromMedium {
     display: table-cell;
+  }
+
+  // The address moves out from under the site name into the Site Address column.
+  .untilMedium {
+    display: none;
   }
 
   .colDate {

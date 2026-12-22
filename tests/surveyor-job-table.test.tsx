@@ -50,11 +50,14 @@ describe('surveyor job table', () => {
     renderTable([upcoming, overdue]);
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
-      'Site Name / Address', 'Status', 'Assigned Date', 'Scheduled Date', 'Action',
+      'Site Name / Address', 'Site Address', 'Status', 'Assigned Date', 'Scheduled Date', 'Action',
     ]);
     const [, firstRow] = within(table).getAllByRole('row');
-    expect(within(firstRow).getByText('Town hall')).toBeTruthy();
-    expect(within(firstRow).getByText('Aparna Sarovar')).toBeTruthy();
+    const [siteCell, addressCell] = within(firstRow).getAllByRole('cell');
+    expect(within(siteCell).getByText('Town hall')).toBeTruthy();
+    // Under the site name on mobile, in its own Site Address column on wider tables (CSS picks one).
+    expect(within(siteCell).getByText('Aparna Sarovar')).toBeTruthy();
+    expect(addressCell.textContent).toBe('Aparna Sarovar');
     expect(within(firstRow).getByText(formatDate(upcoming.scheduledDate))).toBeTruthy();
     expect(within(firstRow).getByRole('button', { name: 'Start Survey for Town hall' })).toBeTruthy();
     expect(table.parentElement?.contains(screen.getByText('Page 1 of 1'))).toBe(true);
@@ -73,7 +76,7 @@ describe('surveyor job table', () => {
 
   it('opens the job when its row is clicked', () => {
     renderTable([upcoming]);
-    fireEvent.click(screen.getByText('Aparna Sarovar'));
+    fireEvent.click(screen.getAllByText('Aparna Sarovar')[0]);
     expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} {"jobRef":"MDU-1","startSurvey":false}`)).toBeTruthy();
   });
 

@@ -19,7 +19,8 @@ interface SurveyorJobTableProps {
 
 /**
  * The Surveyor's job list as a table (Figma "My Jobs · Mobile · Table"): site name and address, scheduled date
- * (red once overdue) and an action button. Wider screens add Status, then Assigned Date, and name the action.
+ * (red once overdue) and an action button. Wider screens split the site name and address into two columns, add
+ * Status, then Assigned Date, and name the action.
  */
 export function SurveyorJobTable({ jobs, footer }: Readonly<SurveyorJobTableProps>) {
   const navigate = useNavigate();
@@ -41,7 +42,10 @@ export function SurveyorJobTable({ jobs, footer }: Readonly<SurveyorJobTableProp
       <table className={styles.table}>
         <thead>
           <tr>
-            <th scope="col" className={styles.colSite}>Site Name / Address</th>
+            <th scope="col" className={styles.colSite}>
+              Site Name<span className={styles.untilMedium}> / Address</span>
+            </th>
+            <th scope="col" className={`${styles.colAddress} ${styles.fromMedium}`}>Site Address</th>
             <th scope="col" className={`${styles.colStatus} ${styles.fromMedium}`}>Status</th>
             <th scope="col" className={`${styles.colDate} ${styles.fromWide}`}>Assigned Date</th>
             <th scope="col" className={styles.colDate}>Scheduled Date</th>
@@ -71,10 +75,11 @@ function JobRow({ job, onOpen }: Readonly<{ job: SurveyorJobSummary; onOpen: (jo
     <tr className={action ? styles.openable : undefined} onClick={action ? () => onOpen(job) : undefined}>
       <td className={styles.site}>
         <span className={styles.siteName} title={job.siteName}>{job.siteName}</span>
-        <span className={styles.address} title={address}>
-          <MapPin className={styles.pin} size={16} aria-hidden="true" />
-          <span className={styles.addressText}>{address}</span>
-        </span>
+        {/* Mobile stacks the address under the site name; wider tables give it its own column. */}
+        <SiteAddress address={address} className={`${styles.address} ${styles.untilMedium}`} />
+      </td>
+      <td className={`${styles.site} ${styles.fromMedium}`}>
+        <SiteAddress address={address} className={`${styles.address} ${styles.addressColumn}`} />
       </td>
       <td className={styles.fromMedium}>
         <StatusBadge status={surveyorDisplayStatus(job)} />
@@ -103,5 +108,14 @@ function JobRow({ job, onOpen }: Readonly<{ job: SurveyorJobSummary; onOpen: (jo
         )}
       </td>
     </tr>
+  );
+}
+
+function SiteAddress({ address, className }: Readonly<{ address: string; className: string }>) {
+  return (
+    <span className={className} title={address}>
+      <MapPin className={styles.pin} size={16} aria-hidden="true" />
+      <span className={styles.addressText}>{address}</span>
+    </span>
   );
 }
