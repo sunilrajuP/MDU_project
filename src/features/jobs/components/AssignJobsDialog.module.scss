@@ -1,7 +1,7 @@
 @use '../../../styles/tokens' as *;
 @use '../../../styles/mixins' as *;
 
-// Shared by the job list's Assign and Filters dialogs: a list of people, each row a checkbox and a name.
+// The job list's Assign dialog: a list of people, each row a checkbox-style radio, an initial and a name.
 
 .fieldset {
   min-width: 0;
@@ -72,22 +72,6 @@
   font-size: $font-size-table-cell;
   font-weight: 600;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.count {
-  flex-shrink: 0;
-  color: $color-text-secondary;
-  font-size: $font-size-table-label;
-  font-weight: 500;
-}
-
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
   white-space: nowrap;
 }
 

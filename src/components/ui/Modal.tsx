@@ -16,8 +16,11 @@ interface ModalProps {
   closeLabel?: string;
   /** Removes body padding so a multi-step child can own its own layout and sticky footer. */
   flush?: boolean;
-  /** `sm` is a compact confirmation card, centred on every screen size. */
-  size?: 'lg' | 'sm';
+  /**
+   * `sm` is a compact confirmation card, centred on every screen size.
+   * `xs` is a narrower picker panel (e.g. filters): smaller title, one surface colour, no rules under the header or above the footer.
+   */
+  size?: 'lg' | 'sm' | 'xs';
 }
 
 /**
@@ -58,10 +61,12 @@ export function Modal({
   }
 
   return createPortal(
-    <div className={[styles.scrim, size === 'sm' ? styles.scrimSm : ''].filter(Boolean).join(' ')}>
+    <div className={[styles.scrim, size === 'lg' ? '' : styles.scrimSm].filter(Boolean).join(' ')}>
       <div
         ref={panelRef}
-        className={[styles.panel, size === 'sm' ? styles.panelSm : ''].filter(Boolean).join(' ')}
+        className={[styles.panel, size === 'lg' ? '' : styles.panelSm, size === 'xs' ? styles.panelXs : '']
+          .filter(Boolean)
+          .join(' ')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

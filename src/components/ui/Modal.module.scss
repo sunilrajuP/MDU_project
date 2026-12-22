@@ -117,3 +117,28 @@
   border-top: $border-width-default solid $color-border;
   background: $color-surface;
 }
+
+// Narrow picker panel (e.g. the job list's Filter): one surface, compact title, content inset from the edges.
+.panelXs {
+  max-width: 380px;
+
+  .header {
+    padding: $space-2 $space-2 $space-2 $space-5;
+    border-bottom: 0;
+  }
+
+  .title {
+    font-size: $font-size-md;
+    font-weight: 700;
+  }
+
+  .body {
+    padding: 0 $space-5;
+    background: $color-surface;
+  }
+
+  .footer {
+    padding: $space-5;
+    border-top: 0;
+  }
+}

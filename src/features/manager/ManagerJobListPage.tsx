@@ -131,21 +131,17 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       for (const user of users) {
         const name = user.name.trim();
         if (user.role === 'TeamLead' && name) {
-          options.set(`lead:${name.toLocaleLowerCase()}`, { key: `lead:${name.toLocaleLowerCase()}`, label: name, count: 0 });
+          options.set(`lead:${name.toLocaleLowerCase()}`, { key: `lead:${name.toLocaleLowerCase()}`, label: name });
         }
       }
     }
     for (const job of tileJobs) {
       const key = leadKeyOf(job, users);
-      const option = options.get(key);
-      if (option) {
-        option.count += 1;
-      } else {
-        let label = leadNameOf(job, users)?.trim() ?? '';
-        if (key === UNASSIGNED_LEAD) label = 'Unassigned';
-        if (key === UNKNOWN_LEAD) label = 'Not available';
-        options.set(key, { key, label, count: 1 });
-      }
+      if (options.has(key)) continue;
+      let label = leadNameOf(job, users)?.trim() ?? '';
+      if (key === UNASSIGNED_LEAD) label = 'Unassigned';
+      if (key === UNKNOWN_LEAD) label = 'Not available';
+      options.set(key, { key, label });
     }
     // Named leads A–Z, then Unassigned, then Not available.
     const rank = (key: string) => (key === UNASSIGNED_LEAD ? 1 : key === UNKNOWN_LEAD ? 2 : 0);

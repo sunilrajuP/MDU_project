@@ -431,38 +431,95 @@ describe('filtering by team lead', () => {
   ];
   const USERS: User[] = [...TEAM, { id: '23', name: 'Kiran', role: 'TeamLead' }];
 
-  it('shows only the jobs of the ticked team leads, and Clear all removes the filter', () => {
+  function openFilter(name = 'Filters') {
+    fireEvent.click(screen.getByRole('button', { name }));
+    return screen.getByRole('dialog', { name: 'Filter' });
+  }
+
+  function listedLeads(dialog: HTMLElement) {
+    return within(dialog).queryAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
+  }
+
+  it('shows only the jobs of the ticked team leads, and Reset All removes the filter', () => {
     renderList(JOBS, { role: 'Manager', users: USERS });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    let dialog = screen.getByRole('dialog', { name: 'Filter by Team Lead' });
+    let dialog = openFilter();
     // Team leads A–Z (including one with no jobs yet), then jobs with no lead; names match case-insensitively.
-    const names = ['Kiran, 0 jobs', 'Priya, 1 job', 'Yashwanth, 2 jobs', 'Unassigned, 1 job'];
-    expect(within(dialog).getAllByRole('checkbox')).toEqual(names.map((name) => within(dialog).getByRole('checkbox', { name })));
+    expect(listedLeads(dialog)).toEqual(['Kiran', 'Priya', 'Yashwanth', 'Unassigned']);
 
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Yashwanth/ }));
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Unassigned/ }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yashwanth' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Unassigned' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(rowNames()).toEqual(['Alpha', 'Gamma', 'Delta']);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filters, 2 active' }));
-    dialog = screen.getByRole('dialog', { name: 'Filter by Team Lead' });
-    expect((within(dialog).getByRole('checkbox', { name: /^Yashwanth/ }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }));
+    dialog = openFilter('Filters, 2 active');
+    expect((within(dialog).getByRole('checkbox', { name: 'Yashwanth' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset All' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 
     expect(rowNames()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
   });
 
+  it('narrows the team lead list to the search text, keeping ticks that are out of view', () => {
+    renderList(JOBS, { role: 'Manager', users: USERS });
+
+    const dialog = openFilter();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Priya' }));
+    const search = within(dialog).getByRole('textbox', { name: 'Search team leads' });
+
+    fireEvent.change(search, { target: { value: ' YASH' } });
+    expect(listedLeads(dialog)).toEqual(['Yashwanth']);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yashwanth' }));
+
+    fireEvent.change(search, { target: { value: 'zz' } });
+    expect(listedLeads(dialog)).toEqual([]);
+    expect(within(dialog).getByText('No team leads match “zz”.')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(rowNames()).toEqual(['Alpha', 'Beta', 'Delta']);
+  });
+
+  it('unticks the Team Lead section with Clear, without applying until Apply', () => {
+    renderList(JOBS, { role: 'Manager', users: USERS });
+
+    let dialog = openFilter();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Priya' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(rowNames()).toEqual(['Beta']);
+
+    dialog = openFilter('Filters, 1 active');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+    expect(within(dialog).getAllByRole('checkbox').some((box) => (box as HTMLInputElement).checked)).toBe(false);
+    expect(rowNames()).toEqual(['Beta']);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(rowNames()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
+  });
+
+  it('collapses and expands the Team Lead section', () => {
+    renderList(JOBS, { role: 'Manager', users: USERS });
+
+    const dialog = openFilter();
+    const section = within(dialog).getByRole('button', { name: 'Team Lead' });
+    expect(section.getAttribute('aria-expanded')).toBe('true');
+    expect(within(dialog).getByRole('group', { name: 'Team Lead' })).toBeTruthy();
+
+    fireEvent.click(section);
+    expect(section.getAttribute('aria-expanded')).toBe('false');
+    expect(listedLeads(dialog)).toEqual([]);
+
+    fireEvent.click(section);
+    expect(listedLeads(dialog)).toHaveLength(4);
+  });
+
   it('keeps the current filter when the dialog is closed without applying', () => {
     renderList(JOBS, { role: 'Manager', users: USERS });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    const dialog = screen.getByRole('dialog', { name: 'Filter by Team Lead' });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Priya/ }));
+    const dialog = openFilter();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Priya' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
 
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -473,9 +530,9 @@ describe('filtering by team lead', () => {
     renderList(JOBS, { role: 'Manager', users: USERS });
 
     fireEvent.click(checkbox('Select Alpha'));
-    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: /^Yashwanth/ }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply' }));
+    const dialog = openFilter();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yashwanth' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
 
     expect(checkbox('Select Alpha').checked).toBe(false);
     expect(screen.getByRole('button', { name: 'Assign' })).toBeTruthy();

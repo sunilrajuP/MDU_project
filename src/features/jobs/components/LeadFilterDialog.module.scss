@@ -1,0 +1,206 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+// The job list's Filter panel: collapsible sections, each an inset box with a search field, a scrolling
+// checkbox list and a Clear link; pill-shaped Reset All and Apply buttons underneath.
+
+// About five and a half rows show before the list scrolls, so the cut-off row hints there is more.
+$visible-rows: 5.5;
+
+.section {
+  border-top: $border-width-default solid $color-border;
+
+  &:last-child {
+    border-bottom: $border-width-default solid $color-border;
+  }
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: inherit;
+}
+
+.sectionToggle {
+  @include focus-visible-ring;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 $space-1;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-primary;
+  font: inherit;
+  font-size: $font-size-xs;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+// Solid triangle: points down when the section is closed, up when it is open.
+.caret {
+  flex-shrink: 0;
+  width: 0;
+  height: 0;
+  border-top: 6px solid $color-purple-500;
+  border-right: 5px solid transparent;
+  border-left: 5px solid transparent;
+  transition: transform 0.15s ease;
+
+  .sectionToggle[aria-expanded='true'] & {
+    transform: rotate(180deg);
+  }
+}
+
+.sectionBody {
+  margin-bottom: $space-3;
+  padding: $space-3;
+  border-radius: $radius-xs;
+  background: $color-surface-muted;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  min-height: 40px;
+  padding: 0 $space-3;
+  border: $border-width-default solid transparent;
+  border-radius: $radius-xs;
+  background: $color-surface-raised;
+
+  &:focus-within {
+    border-color: $color-purple-500;
+  }
+}
+
+.searchIcon {
+  flex-shrink: 0;
+  color: $color-purple-500;
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: $color-text-primary;
+  font: inherit;
+  // 16px on phones so focusing the field doesn't zoom the page on iOS.
+  font-size: $font-size-sm;
+
+  &::placeholder {
+    color: $color-text-faint;
+  }
+
+  @include tablet-up {
+    font-size: $font-size-xs;
+  }
+}
+
+.list {
+  --row-height: 44px;
+  max-height: calc(var(--row-height) * #{$visible-rows});
+  margin: $space-2 0 0;
+  padding: 0 $space-1 0 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-color: $color-border transparent;
+  scrollbar-width: thin;
+
+  @include tablet-up {
+    --row-height: 40px;
+  }
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  min-height: var(--row-height);
+  padding: 0 $space-1;
+  border-radius: $radius-xs;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: $color-purple-accent;
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin: $space-3 $space-1;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+}
+
+.clearRow {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: $space-1;
+}
+
+.clear {
+  @include focus-visible-ring;
+  min-height: 32px;
+  padding: 0 $space-1;
+  border: 0;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-purple-500;
+  font: inherit;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-nav-active;
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: $space-4;
+
+  button {
+    flex: 0 1 132px;
+    min-height: 44px;
+    padding: 0 $space-4;
+    border-radius: $radius-pill;
+    font-size: $font-size-xs;
+  }
+
+  // Outline pill in the accent colour, as in the design (the shared outline button has a grey border).
+  .reset {
+    border-color: $color-purple-500;
+    background: transparent;
+    color: $color-purple-500;
+
+    &:hover:not(:disabled) {
+      background: $color-purple-accent;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .caret {
+    transition: none;
+  }
+}

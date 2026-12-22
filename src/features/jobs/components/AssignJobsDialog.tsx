@@ -6,7 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { useAppDispatch } from '@/store/hooks';
 import { assignJobLocalFirst } from '@/features/jobs/jobsThunks';
 import { useAssignmentTargets } from '@/features/jobs/useAssignmentTargets';
-import styles from './JobListDialog.module.scss';
+import styles from './AssignJobsDialog.module.scss';
 
 /** What happened to one selected job: `saved` when the assignment was kept (synced or queued), else `error`. */
 export interface AssignOutcome {
