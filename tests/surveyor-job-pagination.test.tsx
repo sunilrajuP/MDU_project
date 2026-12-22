@@ -93,6 +93,38 @@ describe('surveyor job pagination', () => {
     expect(jobRows()).toHaveLength(7);
   });
 
+  it('sorts by site name or address from the headers: A–Z, then Z–A, then by scheduled date again', () => {
+    query.jobs = [
+      { ...makeJob(1), siteName: 'Charlie', address: '2 B Road' },
+      { ...makeJob(2), siteName: 'alpha', address: '3 C Road' },
+      { ...makeJob(3), siteName: 'Bravo', address: '1 A Road' },
+    ];
+    render(<MemoryRouter><MyJobsPage /></MemoryRouter>);
+    const siteNames = () => jobRows().map((row) => row.querySelector('td span')?.textContent);
+    const siteHeader = () => screen.getByRole('button', { name: 'Site Name' }).closest('th');
+    expect(siteNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Site Name' }));
+    expect(siteNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+    expect(siteHeader()?.getAttribute('aria-sort')).toBe('ascending');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Site Name' }));
+    expect(siteNames()).toEqual(['Charlie', 'Bravo', 'alpha']);
+    expect(siteHeader()?.getAttribute('aria-sort')).toBe('descending');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Site Name' }));
+    expect(siteNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+    expect(siteHeader()?.getAttribute('aria-sort')).toBeNull();
+
+    // One Address header sits in the mobile Site Name / Address column, the other heads the Address column.
+    const [mobileAddress, addressColumn] = screen.getAllByRole('button', { name: 'Address' });
+    fireEvent.click(addressColumn);
+    expect(siteNames()).toEqual(['Bravo', 'Charlie', 'alpha']);
+    expect(addressColumn.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(mobileAddress);
+    expect(siteNames()).toEqual(['alpha', 'Charlie', 'Bravo']);
+  });
+
   it('updates the returned banner to match the first job on each page', () => {
     query.jobs = Array.from({ length: 16 }, (_, index) => makeJob(index + 1, 'returned'));
     render(<MemoryRouter><MyJobsPage /></MemoryRouter>);

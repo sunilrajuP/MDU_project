@@ -4,11 +4,14 @@ import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
+import { latestPinnedAddress } from '@/api/pinnedAddress';
 import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
 import { JobPagination } from '@/features/jobs/components/JobPagination';
+import { nextColumnSort, sortByText, type ColumnSort } from '@/features/jobs/sorting';
 import { TABLE_PAGE_SIZE } from '@/features/jobs/tablePageSizes';
+import type { SurveyorJobSummary } from '@/types/surveyor';
 import { ReturnedBanner } from './ReturnedView';
-import { SurveyorJobTable } from './SurveyorJobTable';
+import { SurveyorJobTable, type SurveyorJobSortColumn } from './SurveyorJobTable';
 import { isSurveyorJobOverdue } from './jobPresentation';
 import styles from './MyJobsPage.module.scss';
 
@@ -26,9 +29,27 @@ export const TOOLBAR_SLOT_ID = 'surveyor-toolbar-slot';
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+// The text each sortable column sorts by: the address is the one the table shows.
+const SORT_TEXT: Record<SurveyorJobSortColumn, (job: SurveyorJobSummary) => string> = {
+  site: (job) => job.siteName,
+  address: (job) => latestPinnedAddress(job.jobRef, job.address),
+};
+
+/** Nearest scheduled date first; unscheduled jobs last. */
+function compareSchedule(a: SurveyorJobSummary, b: SurveyorJobSummary): number {
+  const at = a.scheduledDate ? Date.parse(a.scheduledDate) : Number.NaN;
+  const bt = b.scheduledDate ? Date.parse(b.scheduledDate) : Number.NaN;
+  if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
+  if (Number.isNaN(at)) return 1;
+  if (Number.isNaN(bt)) return -1;
+  return at - bt;
+}
+
 export function MyJobsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [page, setPage] = useState(1);
+  // Null keeps the default order (by scheduled date); a header click sorts A–Z, then Z–A, then back to null.
+  const [sort, setSort] = useState<ColumnSort<SurveyorJobSortColumn> | null>(null);
   const { data, isLoading, isError, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
 
   const surveyorName = data?.assignedTo.name ?? '';
@@ -37,7 +58,7 @@ export function MyJobsPage() {
   useEffect(() => setSlot(document.getElementById(TOOLBAR_SLOT_ID)), []);
 
   const query = search.trim().toLowerCase();
-  const jobs = (data?.jobs ?? [])
+  const bySchedule = (data?.jobs ?? [])
     .filter((job) => {
       if (filter === 'all') return true;
       if (filter === 'overdue') return isSurveyorJobOverdue(job);
@@ -46,15 +67,9 @@ export function MyJobsPage() {
       return job.status === filter;
     })
     .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query))
-    // Nearest scheduled date first; unscheduled jobs last.
-    .sort((a, b) => {
-      const at = a.scheduledDate ? Date.parse(a.scheduledDate) : Number.NaN;
-      const bt = b.scheduledDate ? Date.parse(b.scheduledDate) : Number.NaN;
-      if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
-      if (Number.isNaN(at)) return 1;
-      if (Number.isNaN(bt)) return -1;
-      return at - bt;
-    });
+    .sort(compareSchedule);
+  // Jobs with the same site name or address stay in scheduled order.
+  const jobs = sort ? sortByText(bySchedule, SORT_TEXT[sort.key], sort.direction) : bySchedule;
   const isReturnedView = filter === 'returned';
   const totalPages = Math.max(1, Math.ceil(jobs.length / TABLE_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -128,6 +143,11 @@ export function MyJobsPage() {
           ) : (
             <SurveyorJobTable
               jobs={pageJobs}
+              sort={sort}
+              onSort={(column) => {
+                setSort((current) => nextColumnSort(current, column));
+                setPage(1);
+              }}
               footer={(
                 <JobPagination
                   variant="compact"

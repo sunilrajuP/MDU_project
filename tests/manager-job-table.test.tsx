@@ -292,6 +292,51 @@ describe('management job table', () => {
     expect(header?.getAttribute('aria-sort')).toBe('ascending');
   });
 
+  describe('sorting by Job Title or Location', () => {
+    const JOBS = [
+      makeJob(3, { siteName: 'Charlie', address: '2 B Road' }),
+      makeJob(2, { siteName: 'alpha', address: '3 C Road' }),
+      makeJob(1, { siteName: 'Bravo', address: '1 A Road' }),
+    ];
+    const header = (name: string) => screen.getByRole('button', { name }).closest('th');
+
+    it('sorts A–Z, then Z–A, then returns to the default order when a header is clicked', () => {
+      renderList(JOBS);
+      expect(rowNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Job Title' }));
+      expect(rowNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+      expect(header('Job Title')?.getAttribute('aria-sort')).toBe('ascending');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Job Title' }));
+      expect(rowNames()).toEqual(['Charlie', 'Bravo', 'alpha']);
+      expect(header('Job Title')?.getAttribute('aria-sort')).toBe('descending');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Job Title' }));
+      expect(rowNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+      expect(header('Job Title')?.getAttribute('aria-sort')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Location' }));
+      expect(rowNames()).toEqual(['Bravo', 'Charlie', 'alpha']);
+      expect(header('Location')?.getAttribute('aria-sort')).toBe('ascending');
+      expect(header('Job Title')?.getAttribute('aria-sort')).toBeNull();
+      expect(screen.getByRole('combobox', { name: 'Sort jobs' }).textContent).toContain('Location');
+    });
+
+    it('sorts from the Sort jobs menu', () => {
+      renderList(JOBS);
+      fireEvent.click(screen.getByRole('combobox', { name: 'Sort jobs' }));
+      fireEvent.click(screen.getByRole('option', { name: 'Job title' }));
+      expect(rowNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+    });
+
+    it('restores a Z–A sort from the link', () => {
+      renderList(JOBS, { search: '?sort=address&dir=desc' });
+      expect(rowNames()).toEqual(['alpha', 'Charlie', 'Bravo']);
+      expect(header('Location')?.getAttribute('aria-sort')).toBe('descending');
+    });
+  });
+
   it('shows no table or pagination when search matches nothing', () => {
     renderList([makeJob(1)]);
     fireEvent.change(screen.getByPlaceholderText('Search sites or address'), { target: { value: 'no matches' } });

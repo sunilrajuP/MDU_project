@@ -1,0 +1,32 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// Looks like the header text it replaces; the arrow is faint until the column is the sort key.
+.button {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-text-primary;
+  }
+}
+
+.icon {
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+
+.active .icon {
+  opacity: 1;
+}

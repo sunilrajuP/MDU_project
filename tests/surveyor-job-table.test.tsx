@@ -50,7 +50,7 @@ describe('surveyor job table', () => {
     renderTable([upcoming, overdue]);
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
-      'Site Name / Address', 'Site Address', 'Status', 'Assigned Date', 'Scheduled Date', 'Action',
+      'Site Name / Address', 'Address', 'Status', 'Assigned Date', 'Scheduled Date', 'Action',
     ]);
     const [, firstRow] = within(table).getAllByRole('row');
     const [siteCell, addressCell] = within(firstRow).getAllByRole('cell');

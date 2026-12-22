@@ -2,8 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { ArrowDown, ChevronRight, MapPin, Pencil } from 'lucide-react';
 import type { Job } from '@/types/domain';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { SortButton } from '@/components/ui/SortButton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { getDisplayJobStatus } from '@/features/jobs/jobStatus';
+import type { ColumnSort } from '@/features/jobs/sorting';
 import { useJobSummary } from '@/features/jobs/useJobSummary';
 import { formatDate } from '@/utils/date';
 import styles from './JobTable.module.scss';
@@ -23,9 +25,14 @@ export interface JobRowSelection {
   onChange: (checked: boolean) => void;
 }
 
+/** The columns whose headers sort the table when clicked: Job Title (the site name) and Location. */
+export type JobTableSortColumn = 'site' | 'address';
+
 interface JobTableProps {
-  /** Marks the Scheduled Date column as the sort key (earliest first). */
-  sortedBySchedule?: boolean;
+  /** The column the rows are sorted by; the Scheduled Date is always earliest first. Omit for the default order. */
+  sort?: ColumnSort<JobTableSortColumn | 'schedule'>;
+  /** Called when a Job Title or Location header is clicked; without it those headers are plain text. */
+  onSort?: (column: JobTableSortColumn) => void;
   /** Adds the leading checkbox column (Figma "Select"). */
   selection?: JobTableSelection;
   /** Rendered inside the table card below the rows, e.g. pagination. */
@@ -34,7 +41,12 @@ interface JobTableProps {
   children: ReactNode;
 }
 
-export function JobTable({ sortedBySchedule = false, selection, footer, children }: Readonly<JobTableProps>) {
+export function JobTable({ sort, onSort, selection, footer, children }: Readonly<JobTableProps>) {
+  const sortedBy = (column: JobTableSortColumn | 'schedule') => (sort?.key === column ? sort.direction : undefined);
+  const sortable = (column: JobTableSortColumn, label: string) => (onSort
+    ? <SortButton direction={sortedBy(column)} onClick={() => onSort(column)}>{label}</SortButton>
+    : label);
+
   return (
     <div className={styles.card}>
       <table className={styles.table}>
@@ -53,15 +65,17 @@ export function JobTable({ sortedBySchedule = false, selection, footer, children
                 </label>
               </th>
             )}
-            <th scope="col">Job Title</th>
-            <th scope="col" className={`${styles.optional} ${styles.colLocation}`}>Location</th>
+            <th scope="col" aria-sort={sortedBy('site')}>{sortable('site', 'Job Title')}</th>
+            <th scope="col" className={`${styles.optional} ${styles.colLocation}`} aria-sort={sortedBy('address')}>
+              {sortable('address', 'Location')}
+            </th>
             <th scope="col" className={`${styles.optional} ${styles.colLead}`}>Lead</th>
             <th scope="col" className={`${styles.optional} ${styles.colSurveyor}`}>Surveyor</th>
-            <th scope="col" className={styles.colDate} aria-sort={sortedBySchedule ? 'ascending' : undefined}>
+            <th scope="col" className={styles.colDate} aria-sort={sortedBy('schedule')}>
               <span className={styles.headerLabel}>
                 <span className={styles.labelLong}>Scheduled Date</span>
                 <span className={styles.labelShort}>Date</span>
-                {sortedBySchedule && <ArrowDown className={styles.sortIcon} size={13} aria-hidden="true" />}
+                {sort?.key === 'schedule' && <ArrowDown className={styles.sortIcon} size={13} aria-hidden="true" />}
               </span>
             </th>
             <th scope="col" className={styles.colStatus}>Status</th>

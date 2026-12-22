@@ -1,8 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, MapPin } from 'lucide-react';
+import { SortButton } from '@/components/ui/SortButton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { latestPinnedAddress } from '@/api/pinnedAddress';
+import type { ColumnSort } from '@/features/jobs/sorting';
 import type { SurveyorJobSummary } from '@/types/surveyor';
 import { formatDate } from '@/utils/date';
 import { isSurveyorJobOverdue, jobAction, jobActionState, surveyorDisplayStatus } from './jobPresentation';
@@ -10,9 +12,16 @@ import { OverdueNotice } from './OverdueNotice';
 import { SyncBadge } from './SyncBadge';
 import styles from './SurveyorJobTable.module.scss';
 
+/** The columns whose headers sort the table when clicked. */
+export type SurveyorJobSortColumn = 'site' | 'address';
+
 interface SurveyorJobTableProps {
   /** The rows of the current page. */
   jobs: SurveyorJobSummary[];
+  /** The column the rows are sorted by; omit (or null) for the default order. */
+  sort?: ColumnSort<SurveyorJobSortColumn> | null;
+  /** Called when a Site Name or Address header is clicked; without it the headers are plain text. */
+  onSort?: (column: SurveyorJobSortColumn) => void;
   /** Pagination, shown under the rows inside the table frame. */
   footer?: ReactNode;
 }
@@ -22,9 +31,13 @@ interface SurveyorJobTableProps {
  * (red once overdue) and an action button. Wider screens split the site name and address into two columns, add
  * Status, then Assigned Date, and name the action.
  */
-export function SurveyorJobTable({ jobs, footer }: Readonly<SurveyorJobTableProps>) {
+export function SurveyorJobTable({ jobs, sort, onSort, footer }: Readonly<SurveyorJobTableProps>) {
   const navigate = useNavigate();
   const [overdueJob, setOverdueJob] = useState<SurveyorJobSummary | null>(null);
+  const sortedBy = (column: SurveyorJobSortColumn) => (sort?.key === column ? sort.direction : undefined);
+  const sortable = (column: SurveyorJobSortColumn, label: string) => (onSort
+    ? <SortButton direction={sortedBy(column)} onClick={() => onSort(column)}>{label}</SortButton>
+    : label);
 
   function openJob(job: SurveyorJobSummary) {
     const action = jobAction(job);
@@ -42,10 +55,14 @@ export function SurveyorJobTable({ jobs, footer }: Readonly<SurveyorJobTableProp
       <table className={styles.table}>
         <thead>
           <tr>
-            <th scope="col" className={styles.colSite}>
-              Site Name<span className={styles.untilMedium}> / Address</span>
+            {/* On mobile this one column holds both, so its header sorts by either. */}
+            <th scope="col" className={styles.colSite} aria-sort={sortedBy('site')}>
+              {sortable('site', 'Site Name')}
+              <span className={styles.untilMedium}> / {sortable('address', 'Address')}</span>
             </th>
-            <th scope="col" className={`${styles.colAddress} ${styles.fromMedium}`}>Site Address</th>
+            <th scope="col" className={`${styles.colAddress} ${styles.fromMedium}`} aria-sort={sortedBy('address')}>
+              {sortable('address', 'Address')}
+            </th>
             <th scope="col" className={`${styles.colStatus} ${styles.fromMedium}`}>Status</th>
             <th scope="col" className={`${styles.colDate} ${styles.fromWide}`}>Assigned Date</th>
             <th scope="col" className={styles.colDate}>Scheduled Date</th>
