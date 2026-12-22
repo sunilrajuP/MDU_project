@@ -14,8 +14,11 @@ interface JobPaginationProps {
   total: number;
   page: number;
   onPageChange: (page: number) => void;
-  /** `table` is the compact footer used inside a job table: page buttons, then the rows-per-page control. */
-  variant?: 'default' | 'table';
+  /**
+   * `table` is the footer used inside a job table: page buttons, then the rows-per-page control.
+   * `compact` is the Surveyor My Jobs table footer (Figma "My Jobs / Pagination"): arrows around "Page 1 of 2".
+   */
+  variant?: 'default' | 'table' | 'compact';
   /** Rows per page (defaults to `JOB_PAGE_SIZE`). */
   pageSize?: number;
   /** Table variant: shows the "Rows per page" control when given. */
@@ -36,6 +39,22 @@ export function JobPagination({
   if (total === 0) return null;
 
   const summary = `Showing ${firstIndex + 1} – ${Math.min(firstIndex + pageSize, total)} of ${total}`;
+
+  if (variant === 'compact') {
+    return (
+      <nav className={styles.compactPagination} aria-label="Job pages">
+        {/* The design shows only "Page 1 of 2"; the range is still announced when the page changes. */}
+        <span className={styles.srOnly} aria-live="polite">{summary}</span>
+        <button type="button" aria-label="Previous page" className={styles.squareButton} disabled={page === 1} onClick={() => onPageChange(page - 1)}>
+          <ChevronLeft size={15} aria-hidden="true" />
+        </button>
+        <span className={styles.pageOf}>Page {page} of {totalPages}</span>
+        <button type="button" aria-label="Next page" className={styles.squareButton} disabled={page === totalPages} onClick={() => onPageChange(page + 1)}>
+          <ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </nav>
+    );
+  }
 
   if (variant === 'table') {
     const start = Math.max(1, Math.min(page - Math.floor(PAGE_WINDOW / 2), totalPages - PAGE_WINDOW + 1));

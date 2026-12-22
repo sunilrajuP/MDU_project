@@ -1,33 +1,46 @@
 @use '../../../styles/tokens' as *;
 @use '../../../styles/mixins' as *;
 
+// Figma "My Jobs · Mobile · Table": search and job filter stacked full width (gap 9), each 54px tall.
+$toolbar-control-height: 54px;
+
 .page {
   display: flex;
   flex-direction: column;
-  gap: $space-4;
-}
-
-// Summary on the left, filter dropdown pushed to the right on the same row.
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: $space-3;
 }
 
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+
+  // Wider screens have room for both on one row: the search takes the free width, the filter sits right.
+  @include tablet-up {
+    flex-direction: row;
+    align-items: center;
+    gap: $space-3;
+  }
+}
+
 .filter {
-  margin-left: auto;
   flex-shrink: 0;
+
+  // The job filter is the larger, bold "All Jobs" dropdown of the design.
+  button[role='combobox'] {
+    min-height: $toolbar-control-height;
+    border-radius: $radius-sm;
+    font-weight: 700;
+  }
 }
 
 .searchBox {
-  @include touch-target;
   display: flex;
-  flex: 1 1 100%; // mobile: one card per row, so the search is full width
+  flex: 1 1 auto;
   align-items: center;
-  gap: $space-2;
+  gap: $space-3;
   min-width: 0;
+  min-height: $toolbar-control-height;
   box-sizing: border-box;
   padding: 0 $space-3;
   border: 1px solid $color-border;
@@ -39,15 +52,13 @@
     border-color: $color-purple-700;
   }
 
-  // Exactly one job card wide: the grid is 2 columns on tablet, 3 on desktop (see .list).
-  @include tablet-up {
-    flex: 0 0 calc((100% - #{$space-3}) / 2);
-    max-width: calc((100% - #{$space-3}) / 2);
+  &:focus-within {
+    border-color: $color-purple-500;
   }
 
-  @include desktop-up {
-    flex-basis: calc((100% - 2 * #{$space-2}) / 3);
-    max-width: calc((100% - 2 * #{$space-2}) / 3);
+  @include tablet-up {
+    max-width: 560px;
+    margin-right: auto;
   }
 }
 
@@ -57,8 +68,12 @@
   border: none;
   outline: none;
   background: transparent;
-  color: $color-text-secondary;
+  color: $color-text-primary;
   font-size: $font-size-base;
+
+  &::placeholder {
+    color: $color-text-faint;
+  }
 }
 
 .clearSearchButton {
@@ -68,6 +83,7 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  margin-right: -$space-2;
   padding: 0;
   border: 0;
   border-radius: $radius-xs;
@@ -87,20 +103,4 @@
   margin: 0;
   color: $color-text-secondary;
   font-size: $font-size-md;
-}
-
-.list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: $space-3;
-
-  @include tablet-up {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  @include desktop-up {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: start;
-    gap: $space-2;
-  }
 }

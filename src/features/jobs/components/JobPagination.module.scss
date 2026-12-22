@@ -94,6 +94,19 @@ $table-medium: 720px; // matches the job table's tablet layout breakpoint
   }
 }
 
+.compactPagination {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pageOf {
+  padding: 0 $space-1;
+  color: $color-text-secondary;
+  font-size: $font-size-table-label;
+  white-space: nowrap;
+}
+
 .currentPage {
   border-color: $color-purple-700;
   background: $color-purple-700;

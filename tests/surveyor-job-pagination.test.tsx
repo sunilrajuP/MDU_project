@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MyJobsPage } from '@/features/survey/jobs/MyJobsPage';
@@ -15,13 +15,20 @@ vi.mock('@/api/surveyorApi', () => ({
   }),
 }));
 
+/** A calendar day (yyyy-mm-dd) relative to today, so the jobs never turn overdue. */
+function daysFromToday(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function makeJob(index: number, status: SurveyorJobSummary['status'] = 'not_started'): SurveyorJobSummary {
   return {
     jobRef: `MDU-${index}`,
     siteName: `Site ${index}`,
     address: `Address ${index}`,
     status,
-    scheduledDate: '2026-12-26',
+    scheduledDate: daysFromToday(4),
     progress: null,
     sync: { state: 'synced', lastSyncedAt: '2026-11-25T00:00:00Z' },
     returned: status === 'returned'
@@ -30,56 +37,70 @@ function makeJob(index: number, status: SurveyorJobSummary['status'] = 'not_star
   };
 }
 
+/** Job rows of the table (the header row left out). */
+const jobRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+
+function chooseFilter(label: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: 'Filter jobs' }));
+  fireEvent.click(screen.getByRole('option', { name: label }));
+}
+
 beforeEach(() => {
+  // jsdom has no scrolling; the filter menu scrolls its highlighted option into view.
+  Element.prototype.scrollIntoView ??= vi.fn();
   query.jobs = Array.from({ length: 31 }, (_, index) =>
     makeJob(index + 1, index < 17 ? 'not_started' : 'returned'));
 });
 
 describe('surveyor job pagination', () => {
-  it('shows 15 jobs per page and resets the page when the filter changes', () => {
+  it('shows 10 jobs per page under the table and resets the page when the filter changes', () => {
     render(<MemoryRouter><MyJobsPage /></MemoryRouter>);
-    expect(screen.getAllByRole('article')).toHaveLength(15);
-    const list = screen.getAllByRole('article')[0].parentElement?.parentElement;
-    expect(screen.getByRole('navigation', { name: 'Job pages' }).previousElementSibling).toBe(list);
-    expect(screen.getByText('Showing 1 – 15 of 31')).toBeTruthy();
+    expect(jobRows()).toHaveLength(10);
+    const pages = screen.getByRole('navigation', { name: 'Job pages' });
+    // The page controls sit inside the table frame, under the rows.
+    expect(screen.getByRole('table').parentElement?.contains(pages)).toBe(true);
+    expect(within(pages).getByText('Page 1 of 4')).toBeTruthy();
+    expect(screen.getByText('Showing 1 – 10 of 31')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Previous page' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(screen.getByText('Showing 16 – 30 of 31')).toBeTruthy();
-    expect(screen.getByText('Site 16')).toBeTruthy();
+    expect(screen.getByText('Showing 11 – 20 of 31')).toBeTruthy();
+    expect(screen.getByText('Page 2 of 4')).toBeTruthy();
+    expect(screen.getByText('Site 11')).toBeTruthy();
     expect(screen.queryByText('Site 1')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('Filter jobs'), { target: { value: 'not_started' } });
-    expect(screen.getByText('Showing 1 – 15 of 17')).toBeTruthy();
+    chooseFilter('Not Started');
+    expect(screen.getByText('Showing 1 – 10 of 17')).toBeTruthy();
     expect(screen.getByText('Site 1')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(screen.getByText('Showing 16 – 17 of 17')).toBeTruthy();
+    expect(screen.getByText('Showing 11 – 17 of 17')).toBeTruthy();
+    expect(jobRows()).toHaveLength(7);
     expect((screen.getByRole('button', { name: 'Next page' }) as HTMLButtonElement).disabled).toBe(true);
 
-    fireEvent.change(screen.getByLabelText('Filter jobs'), { target: { value: 'returned' } });
-    expect(screen.getByText('Showing 1 – 14 of 14')).toBeTruthy();
+    chooseFilter('Returned');
+    expect(screen.getByText('Showing 1 – 10 of 14')).toBeTruthy();
     expect(screen.getByText('Reason 18')).toBeTruthy();
   });
 
   it('clamps the current page when jobs disappear', () => {
     const view = render(<MemoryRouter><MyJobsPage /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    for (let step = 0; step < 3; step += 1) fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(screen.getByText('Showing 31 – 31 of 31')).toBeTruthy();
     query.jobs = query.jobs.slice(0, 7);
     view.rerender(<MemoryRouter><MyJobsPage /></MemoryRouter>);
     expect(screen.getByText('Showing 1 – 7 of 7')).toBeTruthy();
-    expect(screen.getAllByRole('article')).toHaveLength(7);
+    expect(screen.getByText('Page 1 of 1')).toBeTruthy();
+    expect(jobRows()).toHaveLength(7);
   });
 
   it('updates the returned banner to match the first job on each page', () => {
     query.jobs = Array.from({ length: 16 }, (_, index) => makeJob(index + 1, 'returned'));
     render(<MemoryRouter><MyJobsPage /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Filter jobs'), { target: { value: 'returned' } });
+    chooseFilter('Returned');
     expect(screen.getByText('Reason 1')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(screen.getByText('Showing 16 – 16 of 16')).toBeTruthy();
-    expect(screen.getByText('Reason 16')).toBeTruthy();
+    expect(screen.getByText('Showing 11 – 16 of 16')).toBeTruthy();
+    expect(screen.getByText('Reason 11')).toBeTruthy();
     expect(screen.queryByText('Reason 1')).toBeNull();
   });
 });

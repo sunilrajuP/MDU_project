@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
 import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
-import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
-import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
-import { SurveyorJobCard } from './SurveyorJobCard';
+import { JobPagination } from '@/features/jobs/components/JobPagination';
+import { TABLE_PAGE_SIZE } from '@/features/jobs/tablePageSizes';
+import { ReturnedBanner } from './ReturnedView';
+import { SurveyorJobTable } from './SurveyorJobTable';
 import { isSurveyorJobOverdue } from './jobPresentation';
 import styles from './MyJobsPage.module.scss';
 
@@ -55,11 +56,11 @@ export function MyJobsPage() {
       return at - bt;
     });
   const isReturnedView = filter === 'returned';
-  const totalPages = Math.max(1, Math.ceil(jobs.length / JOB_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(jobs.length / TABLE_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   if (page !== currentPage) setPage(currentPage);
-  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
-  const pageJobs = jobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
+  const firstIndex = (currentPage - 1) * TABLE_PAGE_SIZE;
+  const pageJobs = jobs.slice(firstIndex, firstIndex + TABLE_PAGE_SIZE);
 
   const summary = isReturnedView
     ? `${surveyorName} · ${plural(jobs.length, 'returned job')}`
@@ -70,7 +71,7 @@ export function MyJobsPage() {
       <div className={styles.toolbar}>
         {data && slot && createPortal(<p className={styles.summary}>{summary}</p>, slot)}
         <div className={styles.searchBox}>
-          <Search size={18} aria-hidden="true" />
+          <Search size={19} aria-hidden="true" />
           <input
             className={styles.searchInput}
             type="text"
@@ -125,17 +126,19 @@ export function MyJobsPage() {
           {jobs.length === 0 ? (
             <p className={styles.empty}>No jobs match this filter.</p>
           ) : (
-            <div className={styles.list}>
-              {pageJobs.map((job) =>
-                isReturnedView ? (
-                  <ReturnedJobCard key={job.jobRef} job={job} surveyorName={surveyorName} />
-                ) : (
-                  <SurveyorJobCard key={job.jobRef} job={job} />
-                ),
+            <SurveyorJobTable
+              jobs={pageJobs}
+              footer={(
+                <JobPagination
+                  variant="compact"
+                  total={jobs.length}
+                  page={currentPage}
+                  pageSize={TABLE_PAGE_SIZE}
+                  onPageChange={setPage}
+                />
               )}
-            </div>
+            />
           )}
-          <JobPagination total={jobs.length} page={currentPage} onPageChange={setPage} />
         </>
       )}
     </div>

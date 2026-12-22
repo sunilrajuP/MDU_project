@@ -25,6 +25,11 @@ export interface JobAction {
   to: string;
 }
 
+/** Router state the job screens read: which job, and whether its survey has already been started. */
+export function jobActionState(job: SurveyorJobSummary) {
+  return { jobRef: job.jobRef, startSurvey: job.status !== 'not_started' };
+}
+
 /**
  * The card button. Not started jobs go through the Job Overview (location + contacts) first;
  * started and returned jobs resume straight in the runbook. Submitted jobs have no action.

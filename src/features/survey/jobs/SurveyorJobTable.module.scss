@@ -1,0 +1,237 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+// Figma "My Jobs · Mobile · Table" (390 wide): rows 12px from the frame edge, 10px between columns,
+// Scheduled Date 96 and Action 42 wide, the site column takes the rest.
+// The layout follows the table's own width (container queries), like the Manager job table.
+$table-medium: 720px; // adds Status and names the action
+$table-wide: 900px; // adds Assigned Date
+$edge: $space-3;
+$column-gap: 10px;
+$header-height: 44px;
+$row-height: 72px;
+$action-width: 42px;
+$action-height: 36px;
+
+.frame {
+  container: surveyor-jobs / inline-size;
+  overflow: hidden;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-lg;
+  background: $color-surface;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+
+  th,
+  td {
+    box-sizing: border-box;
+    padding: 0 0 0 $column-gap;
+    border-bottom: $border-width-default solid $color-border;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th:first-child,
+  td:first-child {
+    padding-left: $edge;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-right: $edge;
+  }
+
+  th {
+    height: $header-height;
+    background: $color-surface-raised;
+    color: $color-text-secondary;
+    font-size: $font-size-sm;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+
+  td {
+    height: $row-height;
+    padding-top: $space-2;
+    padding-bottom: $space-2;
+  }
+}
+
+// Column widths include the 10px gap before each column (and the 12px edge after the last).
+.colSite {
+  width: auto;
+}
+
+.colStatus {
+  width: 150px;
+}
+
+.colDate {
+  width: $column-gap + 96px;
+}
+
+.colAction {
+  width: $column-gap + $action-width + $edge;
+}
+
+.fromMedium,
+.fromWide {
+  display: none;
+}
+
+.openable {
+  cursor: pointer;
+
+  td {
+    transition: background-color 0.12s ease;
+  }
+
+  &:hover td,
+  &:focus-within td {
+    background: $color-surface-raised;
+  }
+}
+
+.site {
+  min-width: 0;
+}
+
+.siteName {
+  display: -webkit-box;
+  overflow: hidden;
+  color: $color-text-primary;
+  font-size: $font-size-table-cell;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+  color: $color-text-secondary;
+  font-size: $font-size-table-cell;
+}
+
+.pin {
+  flex-shrink: 0;
+}
+
+.addressText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.date {
+  font-size: $font-size-table-label;
+
+  > * + * {
+    margin-top: $space-1;
+  }
+}
+
+.upcoming,
+.overdue,
+.unscheduled {
+  display: block;
+  white-space: nowrap;
+}
+
+.upcoming {
+  color: $color-pill-progress-text;
+}
+
+.overdue {
+  color: $color-pill-overdue-text;
+}
+
+.unscheduled {
+  color: $color-text-faint;
+}
+
+.action {
+  white-space: nowrap;
+}
+
+.actionButton {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: $action-width;
+  height: $action-height;
+  padding: 0;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-purple-500;
+  font-family: inherit;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: $color-purple-500;
+  }
+}
+
+.actionLabel {
+  display: none;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 58px;
+  padding: $space-2 $space-4;
+}
+
+@container surveyor-jobs (width >= #{$table-medium}) {
+  .fromMedium {
+    display: table-cell;
+  }
+
+  .colDate {
+    width: $column-gap + 130px;
+  }
+
+  // Names the action ("Start Survey", "Continue Survey", "Rework") next to the chevron.
+  .colAction {
+    width: $column-gap + 168px + $edge;
+  }
+
+  .actionButton {
+    padding: 0 $space-3;
+  }
+
+  .actionLabel {
+    display: inline;
+  }
+}
+
+@container surveyor-jobs (width >= #{$table-wide}) {
+  .fromWide {
+    display: table-cell;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .openable td {
+    transition: none;
+  }
+}
