@@ -10,14 +10,17 @@ import styles from './SyncStatusPill.module.scss';
 export function SyncStatusPill() {
   const status = useSyncStatus();
   const [open, setOpen] = useState(false);
-  const label = statusLabel(status);
+  // With a network connection the pill only says "Online"; Syncing / Sync failed / etc. show only while offline
+  // (the sync details sheet, opened from the pill, still lists every failed or waiting item).
+  const shown = status.online ? { ...status, state: 'online' as const } : status;
+  const label = statusLabel(shown);
 
   return (
     <>
       <button
         type="button"
-        data-status={status.state}
-        className={[styles.pill, status.state !== 'online' ? styles[status.state] : ''].join(' ')}
+        data-status={shown.state}
+        className={[styles.pill, shown.state !== 'online' ? styles[shown.state] : ''].join(' ')}
         aria-haspopup="dialog"
         aria-label={`${label}. Open sync details`}
         onClick={() => setOpen(true)}

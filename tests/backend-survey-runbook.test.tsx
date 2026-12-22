@@ -1663,7 +1663,7 @@ describe('backend survey runbook', () => {
     });
   });
 
-  it('retains the floor configuration answer for other repeat-floor sections', async () => {
+  it('omits the floor configuration answer from a repeat-floor section that does not declare item 4', async () => {
     const data = survey();
     const section = data.sections[1];
     section.code = 'FLOOR_PLANS';
@@ -1683,10 +1683,8 @@ describe('backend survey runbook', () => {
     }));
     renderPage(makeStore());
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(requests[0][0].answers[0]).toEqual({
-      itemId: 4, value: JSON.stringify([{ code: 'GF', name: 'Ground floor', kind: 'above' }]),
-      isFlagged: false, note: '',
-    });
+    // The backend rejects it ("Item 4 does not belong to section 5"); floors sync via site-information.
+    expect(requests[0][0].answers.some((answer) => answer.itemId === 4)).toBe(false);
   });
 
   it('keeps independently answered units on this device across an offline reload', async () => {

@@ -271,7 +271,10 @@ function mergeSessionResponses(survey: BackendSurvey, dto: SessionResponsesDto):
       items: section.items.map((item) => {
         const response = saved.get(`${section.id}:${item.id}`);
         // GET /survey can flag an item answered yet omit its value for another surveyor, so only a real value wins.
-        if (!response || item.responseValue) return item;
+        // The session's stored response is the source of truth, so it also replaces an older value the survey carried
+        // (otherwise a changed answer, e.g. Yes -> No, could never be confirmed after a save).
+        if (!response || !response.value) return item;
+        if (item.responseValue === response.value) return item;
         return {
           ...item,
           responseValue: response.value ?? null,
@@ -457,6 +460,24 @@ export type SaveAnswersArgs = {
   base?: BackendSurvey;
 };
 
+/**
+ * Rewrites "(Item 36 (CODE): reason)" in a backend validation error to name the section and question,
+ * e.g. "(Section 4 "Entry": "Existing ICD / NTD at entry if present" [CODE]: reason)", so it is easy to debug.
+ */
+function describeFailedItems(error: ApiErrorShape, base: BackendSurvey | undefined, sectionId: number): ApiErrorShape {
+  const sections = base?.sections ?? [];
+  const sectionIndex = sections.findIndex((entry) => entry.id === sectionId);
+  const section = sectionIndex >= 0 ? sections[sectionIndex] : undefined;
+  const message = error.message.replace(/Item (\d+) \(([^)]*)\)/g, (_whole, rawId: string, code: string) => {
+    const id = Number(rawId);
+    const item = [...(section?.items ?? []), ...(section?.unitItems ?? []), ...(section?.floorItems ?? [])]
+      .find((entry) => entry.id === id);
+    const where = section ? `Section ${section.id} "${section.title}"` : `Section ${sectionId}`;
+    return `${where}, question "${item?.prompt || `item ${id}`}" [${code}]`;
+  });
+  return message === error.message ? error : { ...error, message };
+}
+
 /** PUT one section's answers and confirm the server stored them. Shared by the RTK mutation and the outbox. */
 export async function requestSaveBackendSurveyAnswers(
   { jobId, userId, sessionId, sectionId, cards, base }: SaveAnswersArgs,
@@ -481,7 +502,7 @@ export async function requestSaveBackendSurveyAnswers(
       })),
     }, userId,
   );
-  if ('error' in result) return result;
+  if ('error' in result) return { error: describeFailedItems(result.error, base, sectionId) };
   let survey = parseBackendSurvey(result.data);
   if (!survey || survey.jobId !== jobId || survey.sessionId !== sessionId) {
     // The PUT succeeded but its reply is not the survey we expect (an idempotent replay, a trimmed reply, ...).
@@ -491,15 +512,17 @@ export async function requestSaveBackendSurveyAnswers(
     }
     survey = base;
   }
-  const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
+  const unconfirmedAnswers = (current: BackendSurvey) => cards.flatMap((card) => {
     const section = current.sections.find((entry) => entry.id === card.sectionId);
-    return !section || card.answers.some((answer) => {
+    if (!section) return card.answers;
+    return card.answers.filter((answer) => {
       const scoped = section.savedAnswers?.find((savedAnswer) =>
         savedAnswer.itemId === answer.itemId &&
         savedAnswer.floorCode === answer.floorCode &&
         savedAnswer.unitId === answer.unitId);
       if (answer.floorCode || answer.unitId || (section.repeatPerFloor && answer.itemId === 4)) {
-        if (!scoped) return true;
+        // A blank, unflagged, note-less answer is not stored (or echoed) by the server, so no echo is expected.
+        if (!scoped) return !!answer.value || answer.isFlagged || !!answer.note;
         const scopedItems = answer.unitId
           ? section.unitItems ?? section.items
           : section.code === 'INTERNAL_NETWORK'
@@ -521,6 +544,7 @@ export async function requestSaveBackendSurveyAnswers(
         (item.note ?? '') !== answer.note;
     });
   });
+  const unconfirmed = (current: BackendSurvey) => unconfirmedAnswers(current).length > 0;
   // The save response can omit stored values (e.g. answers made by another surveyor), so confirm against
   // the session's saved responses before treating the save as unconfirmed.
   if (unconfirmed(survey)) {
@@ -531,7 +555,24 @@ export async function requestSaveBackendSurveyAnswers(
     if (!('error' in saved)) survey = mergeSessionResponses(survey, saved.data);
   }
   if (unconfirmed(survey)) {
-    return { error: { status: 422, message: 'The server did not confirm the saved answers.' } };
+    const section = survey.sections.find((entry) => entry.id === sectionId);
+    const shown = (value: string | null | undefined) => (value ? `"${value.length > 40 ? `${value.slice(0, 40)}…` : value}"` : 'empty');
+    const lines = unconfirmedAnswers(survey).slice(0, 3).map((answer) => {
+      const question = [...(section?.items ?? []), ...(section?.floorItems ?? []), ...(section?.unitItems ?? [])]
+        .find((entry) => entry.id === answer.itemId);
+      const stored = section?.savedAnswers?.find((savedAnswer) =>
+        savedAnswer.itemId === answer.itemId && savedAnswer.floorCode === answer.floorCode &&
+        savedAnswer.unitId === answer.unitId)?.value ?? (answer.floorCode || answer.unitId ? undefined : question?.responseValue);
+      const where = [answer.floorCode && `floor ${answer.floorCode}`, answer.unitId && `unit ${answer.unitId}`].filter(Boolean).join(', ');
+      return `"${question?.prompt ?? `item ${answer.itemId}`}" [${question?.code ?? answer.itemId}]${where ? ` (${where})` : ''}: sent ${shown(answer.value)}, server has ${stored === undefined ? 'nothing' : shown(stored)}`;
+    });
+    const more = unconfirmedAnswers(survey).length - lines.length;
+    return {
+      error: {
+        status: 422,
+        message: `The server did not confirm the saved answers in Section ${sectionId}${section ? ` "${section.title}"` : ''}: ${lines.join('; ')}${more > 0 ? `; and ${more} more` : ''}.`,
+      },
+    };
   }
   return { data: survey };
 }

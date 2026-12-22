@@ -7,6 +7,8 @@ export interface StorageHealth {
   persisted: boolean | undefined;
   usage?: number;
   quota?: number;
+  /** quota - usage, as the browser estimates it. An estimate only: the browser can refuse writes before it is reached. */
+  available?: number;
   /** usage / quota, 0..1 */
   fraction?: number;
   low: boolean;
@@ -38,10 +40,25 @@ export async function readStorageHealth(): Promise<StorageHealth> {
     const estimate = await navigator.storage?.estimate?.();
     if (estimate?.usage !== undefined && estimate.quota) {
       const fraction = estimate.usage / estimate.quota;
-      return { persisted, usage: estimate.usage, quota: estimate.quota, fraction, low: fraction >= LOW_FRACTION };
+      const available = Math.max(0, estimate.quota - estimate.usage);
+      return { persisted, usage: estimate.usage, quota: estimate.quota, available, fraction, low: fraction >= LOW_FRACTION };
     }
   } catch {
     /* estimate unavailable */
   }
   return { persisted, low: false };
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+  return `${Math.round(bytes / 1024 ** 2).toLocaleString('en-US')} MB`;
+}
+
+/** One-line diagnostics, e.g. "Storage: 999 MB used of 11,239 MB (10.00 GB available) · persistent storage: no". */
+export function describeStorage(health: StorageHealth): string {
+  const persistence = health.persisted === undefined ? 'unknown' : health.persisted ? 'yes' : 'no';
+  const space = health.usage !== undefined && health.quota !== undefined
+    ? `${formatBytes(health.usage)} used of ${formatBytes(health.quota)} (${formatBytes(health.available ?? 0)} available, browser estimate)`
+    : 'usage not reported by this browser';
+  return `Storage: ${space} · persistent storage: ${persistence}`;
 }

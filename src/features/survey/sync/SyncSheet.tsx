@@ -8,7 +8,7 @@ import { formatClock } from '../format';
 import { describeRecord, describeStatus } from './describe';
 import { resumeSync } from './uploadPause';
 import { kickSync } from './outboxClient';
-import { readStorageHealth, type StorageHealth } from './storage';
+import { describeStorage, readStorageHealth, type StorageHealth } from './storage';
 import type { SyncStatus } from './useSyncStatus';
 import styles from './SyncSheet.module.scss';
 
@@ -64,6 +64,7 @@ export function SyncSheet({ status, onClose }: Readonly<{ status: SyncStatus; on
           )}
           {storage?.persisted === false && <span className={styles.warn}>This browser may clear offline data when space runs low. Install the app or allow storage to keep it safe.</span>}
           {storage?.low && <span className={styles.warn}>Device storage is almost full. New photos may not save.</span>}
+          {storage && <span>{describeStorage(storage)}</span>}
         </div>
 
         {status.records.length === 0 ? (

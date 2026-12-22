@@ -56,33 +56,35 @@ describe('SyncStatusPill', () => {
     expect(pill().getAttribute('data-status')).toBe('offline');
   });
 
-  it('shows Syncing (n left) while items are waiting online', async () => {
+  it('shows only Online while items are waiting and the network is up', async () => {
     await add({ entityType: 'siteInfo', entityId: '1' });
     await add({ entityType: 'location', entityId: '1' });
     renderPill();
-    await waitFor(() => expect(pill().textContent).toBe('Syncing (2 left)'));
+    await waitFor(() => expect(pill().textContent).toBe('Online'));
+    expect(pill().getAttribute('data-status')).toBe('online');
   });
 
-  it('shows Sync failed (n) when items failed', async () => {
+  it('shows only Online when items failed and the network is up', async () => {
     const record = await add({ entityType: 'siteInfo', entityId: '1' });
     await outboxRepo.fail(record!.id, { message: 'Phone is invalid', status: 422, permanent: true });
     renderPill();
-    await waitFor(() => expect(pill().textContent).toBe('Sync failed (1)'));
+    await waitFor(() => expect(pill().textContent).toBe('Online'));
+    expect(pill().getAttribute('data-status')).toBe('online');
   });
 
-  it('does not follow the dev network toggle, except to say sync is held while work is waiting', async () => {
+  it('does not follow the dev network toggle, even while work is waiting', async () => {
     renderPill();
     act(() => setSimulatedOffline(true));
     await waitFor(() => expect(pill().textContent).toBe('Online'));
     await add({ entityType: 'siteInfo', entityId: '1' });
-    await waitFor(() => expect(pill().textContent).toBe('Online · sync paused (1)'));
+    await waitFor(() => expect(pill().textContent).toBe('Online'));
   });
 
-  it('asks to sign in when the queue is paused by an expired session', async () => {
+  it('stays Online when the queue is paused by an expired session', async () => {
     await add({ entityType: 'siteInfo', entityId: '1' });
     renderPill();
     act(() => pauseSync('auth'));
-    await waitFor(() => expect(pill().textContent).toBe('Sign in to sync (1)'));
+    await waitFor(() => expect(pill().textContent).toBe('Online'));
   });
 
   it('announces status changes in a polite live region', async () => {
@@ -101,8 +103,9 @@ describe('Sync details sheet', () => {
     const bad = await add({ entityType: 'siteInfo', entityId: '1' });
     await outboxRepo.fail(bad!.id, { message: 'Phone is invalid', status: 422, permanent: true });
     renderPill();
-    await waitFor(() => expect(pill().textContent).toBe('Sync failed (1)'));
+    await waitFor(() => expect(pill().textContent).toBe('Online'));
     fireEvent.click(pill());
+    await screen.findByText('Phone is invalid'); // the failed item has loaded into the sheet
     return { ok, bad };
   }
 

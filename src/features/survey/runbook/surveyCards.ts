@@ -12,6 +12,10 @@ export const answerKey = (sectionId: number, itemId: number) => `${sectionId}:${
 export const FLOOR_CONFIGURATION_ANSWER_ITEM_ID = 4;
 export const NO_ITEMS: SurveyItem[] = [];
 
+const declaresFloorConfigItem = (section: SurveySection) =>
+  [...section.items, ...(section.floorItems ?? []), ...(section.unitItems ?? [])]
+    .some((item) => item.id === FLOOR_CONFIGURATION_ANSWER_ITEM_ID);
+
 export function answerFor(record: BackendSurveyRecord, section: SurveySection, item: SurveyItem): SurveyAnswer {
   return pendingAnswer(record, section.id, item.id) ?? {
     itemId: item.id,
@@ -53,7 +57,9 @@ export function cardsForSection(record: BackendSurveyRecord, sectionId: number):
           .flatMap((unit) => ordered(unitItems).filter(supported).map((item) =>
             localAnswer(unit.answers[item.id], item, { floorCode: unitFloor(unit), unitId: unit.label })));
         return [
-          ...(section.code === 'INTERNAL_NETWORK' ? [] : [{
+          // Item 4 is only valid in a section that declares it; the backend rejects it elsewhere
+          // ("Item 4 does not belong to section 5"). Floors are saved through site-information anyway.
+          ...(section.code === 'INTERNAL_NETWORK' || !declaresFloorConfigItem(section) ? [] : [{
             itemId: FLOOR_CONFIGURATION_ANSWER_ITEM_ID,
             value: JSON.stringify(floors),
             isFlagged: false,

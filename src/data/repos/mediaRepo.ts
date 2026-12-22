@@ -14,8 +14,13 @@ export function mediaItemKey(context: MediaContext): string {
 }
 
 async function nextPhotoNumber(jobRef: string): Promise<number> {
-  const records = await getDb().media.where('jobRef').equals(jobRef).toArray();
-  return records.reduce((max, record) => Math.max(max, record.photoNumber ?? 0), 0) + 1;
+  // Streams the job's rows keeping only the highest number, instead of holding every record (and its blob handles)
+  // in one array. Still runs inside the caller's transaction, so numbering stays race-free across tabs.
+  let max = 0;
+  await getDb().media.where('jobRef').equals(jobRef).each((record) => {
+    if ((record.photoNumber ?? 0) > max) max = record.photoNumber ?? 0;
+  });
+  return max + 1;
 }
 
 export const mediaRepo = {

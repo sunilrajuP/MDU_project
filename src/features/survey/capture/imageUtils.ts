@@ -129,6 +129,12 @@ export async function renderMarkedBlob(
   if (!ctx) throw new Error('Drawing is not supported on this device.');
   ctx.drawImage(image.element, 0, 0, width, height);
   drawObjects(ctx, objects, width, height, palette);
+  burnInText(ctx, width, height, burn);
+  return canvasToBlob(canvas);
+}
+
+/** Photo number + tag (top-left) and capture stamp (bottom-left), sized relative to the image width. */
+function burnInText(ctx: CanvasRenderingContext2D, width: number, height: number, burn: BurnInText) {
   const scale = width / 800;
   burnLabel(ctx, burn.stamp, 16 * scale, height - 16 * scale - (14 * scale + 12 * scale), scale);
   let tagX = 16 * scale;
@@ -136,7 +142,27 @@ export async function renderMarkedBlob(
     tagX += burnNumber(ctx, `#${burn.photoNumber}`, 16 * scale, 16 * scale, scale) + 8 * scale;
   }
   if (burn.tag) burnLabel(ctx, burn.tag, tagX, 16 * scale, scale);
-  return canvasToBlob(canvas);
+}
+
+/**
+ * A full-resolution copy of a photo with its number, tag and stamp burned in, used as the file uploaded as the
+ * "original" so the number is visible in the backend. It is a separate Blob: the original stored on the device is
+ * never modified. Callers fall back to the untouched original if this throws (no canvas, decode failure, ...).
+ */
+export async function renderNumberedOriginal(blob: Blob, burn: BurnInText): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Drawing is not supported on this device.');
+  const loaded = await loadImage(blob);
+  try {
+    canvas.width = loaded.width;
+    canvas.height = loaded.height;
+    ctx.drawImage(loaded.element, 0, 0, loaded.width, loaded.height);
+    burnInText(ctx, loaded.width, loaded.height, burn);
+    return await canvasToBlob(canvas, 'image/jpeg', 0.95);
+  } finally {
+    loaded.dispose();
+  }
 }
 
 /** Small JPEG preview (longest edge `maxEdge`) so photo lists do not decode full camera frames. */

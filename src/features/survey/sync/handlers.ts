@@ -17,6 +17,8 @@ import { outboxRepo } from '@/data/repos/outboxRepo';
 import { store, type AppDispatch } from '@/store';
 import type { SurveyAnswer } from '@/types/backendSurvey';
 import { cardsForSection, localDraftFor } from '../runbook/surveyCards';
+import { formatCaptureStamp } from '../capture/captureFormat';
+import { renderNumberedOriginal } from '../capture/imageUtils';
 import { fingerprint, flagConflict } from './conflicts';
 import { outcomeFromError, type Handler, type SendOutcome } from './engine';
 import { siteInfoStore } from './siteInfoStore';
@@ -224,13 +226,25 @@ const media = (kind: 'media' | 'markup'): Handler => async (record) => {
       clientMediaId: item.id, capturedAt: item.capturedAt, floorCode: floorId || undefined, unitId: unitId || undefined,
       photoNumber: item.photoNumber,
     }));
-    form.append('file', file, `${item.id}-${part}.${item.mimeType.split('/')[1] ?? 'bin'}`);
+    form.append('file', file, `${item.id}-${part}.${(file.type || item.mimeType).split('/')[1] ?? 'bin'}`);
     const result = await apiRequest<unknown>(base, dispatch, { method: 'POST', body: form, ...extraFor(record, part) }, record.userId);
     return 'error' in result ? fail(result.error) : undefined;
   };
 
   if (kind === 'media' && !record.payload.originalDone) {
-    const failure = await upload('photo', item.originalBlob);
+    // The uploaded "original" carries its photo number so it can be matched in the backend. The copy stored on the
+    // device is untouched; if the numbered copy cannot be drawn, the untouched original is sent instead.
+    let toUpload: Blob = item.originalBlob;
+    if (item.kind === 'photo' && item.photoNumber) {
+      try {
+        toUpload = await renderNumberedOriginal(item.originalBlob, {
+          stamp: formatCaptureStamp(item.capturedAt, item.capturedBy), tag: item.context.tag, photoNumber: item.photoNumber,
+        });
+      } catch {
+        toUpload = item.originalBlob;
+      }
+    }
+    const failure = await upload('photo', toUpload);
     if (failure) return failure;
     await outboxRepo.patchPayload(record.id, { originalDone: true });
   }

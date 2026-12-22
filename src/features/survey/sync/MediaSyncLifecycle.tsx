@@ -3,7 +3,7 @@ import { clearApiCaches } from '@/pwa/clearApiCaches';
 import { surveyorApi } from '@/api/surveyorApi';
 import { useNotification } from '@/components/ui/notificationContext';
 import { metaRepo } from '@/data/repos/metaRepo';
-import { isNetworkAvailable } from '@/dev/devNetwork';
+import { isNetworkAvailable, subscribeSimulatedNetwork } from '@/dev/devNetwork';
 import { selectAuth } from '@/features/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { onSyncEvent } from './mediaSyncEvents';
@@ -69,13 +69,23 @@ export function MediaSyncLifecycle() {
     };
   }, []);
 
+  // Routine online autosaves stay silent; the "All set" toast is only for changes that waited out an offline spell.
+  const wasOffline = useRef(!isNetworkAvailable());
+  useEffect(() => {
+    const markOffline = () => { if (!isNetworkAvailable()) wasOffline.current = true; };
+    window.addEventListener('offline', markOffline);
+    const unsubscribe = subscribeSimulatedNetwork(markOffline);
+    return () => { window.removeEventListener('offline', markOffline); unsubscribe(); };
+  }, []);
+
   useEffect(() => onSyncEvent((event) => {
     if (event.type !== 'drain-end' || (event.sent === 0 && event.failed === 0)) return;
     // Refresh job badges / site info now that the server has them.
     dispatch(surveyorApi.util.invalidateTags(['SurveyorJobs', 'SiteInfo']));
     if (event.failed > 0) {
       notify.current?.showNotification({ kind: 'error', message: `${plural(event.failed)} could not be synced. Open the status pill for details.` });
-    } else {
+    } else if (wasOffline.current) {
+      wasOffline.current = false;
       notify.current?.showNotification({ kind: 'success', message: `All set — ${plural(event.sent)} synced.` });
     }
   }), [dispatch]);
