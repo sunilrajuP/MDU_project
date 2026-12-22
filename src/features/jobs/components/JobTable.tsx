@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowDown, ChevronRight, MapPin, Pencil } from 'lucide-react';
+import { ChevronRight, MapPin, Pencil } from 'lucide-react';
 import type { Job } from '@/types/domain';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { SortButton } from '@/components/ui/SortButton';
@@ -25,13 +25,13 @@ export interface JobRowSelection {
   onChange: (checked: boolean) => void;
 }
 
-/** The columns whose headers sort the table when clicked: Job Title (the site name) and Location. */
-export type JobTableSortColumn = 'site' | 'address';
+/** The columns whose headers sort the table when clicked: Job Title (the site name), Location, Scheduled Date, Status. */
+export type JobTableSortColumn = 'site' | 'address' | 'schedule' | 'status';
 
 interface JobTableProps {
-  /** The column the rows are sorted by; the Scheduled Date is always earliest first. Omit for the default order. */
-  sort?: ColumnSort<JobTableSortColumn | 'schedule'>;
-  /** Called when a Job Title or Location header is clicked; without it those headers are plain text. */
+  /** The column the rows are sorted by. Omit for the default order. */
+  sort?: ColumnSort<JobTableSortColumn>;
+  /** Called when a sortable header is clicked; without it the headers are plain text. */
   onSort?: (column: JobTableSortColumn) => void;
   /** Adds the leading checkbox column (Figma "Select"). */
   selection?: JobTableSelection;
@@ -42,9 +42,13 @@ interface JobTableProps {
 }
 
 export function JobTable({ sort, onSort, selection, footer, children }: Readonly<JobTableProps>) {
-  const sortedBy = (column: JobTableSortColumn | 'schedule') => (sort?.key === column ? sort.direction : undefined);
-  const sortable = (column: JobTableSortColumn, label: string) => (onSort
-    ? <SortButton direction={sortedBy(column)} onClick={() => onSort(column)}>{label}</SortButton>
+  const sortedBy = (column: JobTableSortColumn) => (sort?.key === column ? sort.direction : undefined);
+  const sortable = (column: JobTableSortColumn, label: ReactNode) => (onSort
+    ? (
+      <SortButton direction={sortedBy(column)} order={column === 'schedule' ? 'date' : 'alphabetical'} onClick={() => onSort(column)}>
+        {label}
+      </SortButton>
+    )
     : label);
 
   return (
@@ -72,13 +76,14 @@ export function JobTable({ sort, onSort, selection, footer, children }: Readonly
             <th scope="col" className={`${styles.optional} ${styles.colLead}`}>Lead</th>
             <th scope="col" className={`${styles.optional} ${styles.colSurveyor}`}>Surveyor</th>
             <th scope="col" className={styles.colDate} aria-sort={sortedBy('schedule')}>
-              <span className={styles.headerLabel}>
-                <span className={styles.labelLong}>Scheduled Date</span>
-                <span className={styles.labelShort}>Date</span>
-                {sort?.key === 'schedule' && <ArrowDown className={styles.sortIcon} size={13} aria-hidden="true" />}
-              </span>
+              {sortable('schedule', (
+                <>
+                  <span className={styles.labelLong}>Scheduled Date</span>
+                  <span className={styles.labelShort}>Date</span>
+                </>
+              ))}
             </th>
-            <th scope="col" className={styles.colStatus}>Status</th>
+            <th scope="col" className={styles.colStatus} aria-sort={sortedBy('status')}>{sortable('status', 'Status')}</th>
             <th scope="col" className={`${styles.creatorColumn} ${styles.colCreator}`}>Created By</th>
             <th scope="col" className={styles.colActions}>
               <span className={styles.actionsLabel}>Actions</span>

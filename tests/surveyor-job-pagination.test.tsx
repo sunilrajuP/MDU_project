@@ -125,6 +125,36 @@ describe('surveyor job pagination', () => {
     expect(siteNames()).toEqual(['alpha', 'Charlie', 'Bravo']);
   });
 
+  it('lists the nearest scheduled date first and sorts by scheduled date or status from the headers', () => {
+    query.jobs = [
+      { ...makeJob(1, 'in_progress'), siteName: 'Charlie', scheduledDate: daysFromToday(6) },
+      { ...makeJob(2), siteName: 'alpha', scheduledDate: daysFromToday(4) },
+      { ...makeJob(3, 'returned'), siteName: 'Bravo', scheduledDate: daysFromToday(5) },
+    ];
+    render(<MemoryRouter><MyJobsPage /></MemoryRouter>);
+    const siteNames = () => jobRows().map((row) => row.querySelector('td span')?.textContent);
+    const scheduledDate = () => screen.getByRole('button', { name: 'Scheduled Date' });
+    expect(siteNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+    expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+
+    fireEvent.click(scheduledDate());
+    expect(siteNames()).toEqual(['Charlie', 'Bravo', 'alpha']);
+    expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(scheduledDate());
+    expect(siteNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+    expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+
+    // In Progress, Not Started, Returned.
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+    expect(siteNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+    expect(screen.getByRole('button', { name: 'Status' }).closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+    expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+    expect(siteNames()).toEqual(['Bravo', 'alpha', 'Charlie']);
+    fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+    expect(siteNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+  });
+
   it('updates the returned banner to match the first job on each page', () => {
     query.jobs = Array.from({ length: 16 }, (_, index) => makeJob(index + 1, 'returned'));
     render(<MemoryRouter><MyJobsPage /></MemoryRouter>);

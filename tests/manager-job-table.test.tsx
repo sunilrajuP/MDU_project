@@ -292,11 +292,11 @@ describe('management job table', () => {
     expect(header?.getAttribute('aria-sort')).toBe('ascending');
   });
 
-  describe('sorting by Job Title or Location', () => {
+  describe('sorting by Job Title, Location, Scheduled Date or Status', () => {
     const JOBS = [
-      makeJob(3, { siteName: 'Charlie', address: '2 B Road' }),
-      makeJob(2, { siteName: 'alpha', address: '3 C Road' }),
-      makeJob(1, { siteName: 'Bravo', address: '1 A Road' }),
+      makeJob(3, { siteName: 'Charlie', address: '2 B Road', scheduledDate: '2099-12-21', status: 'in_progress' }),
+      makeJob(2, { siteName: 'alpha', address: '3 C Road', scheduledDate: '2099-12-19', status: 'new' }),
+      makeJob(1, { siteName: 'Bravo', address: '1 A Road', scheduledDate: '2099-12-20', status: 'returned' }),
     ];
     const header = (name: string) => screen.getByRole('button', { name }).closest('th');
 
@@ -321,6 +321,28 @@ describe('management job table', () => {
       expect(header('Location')?.getAttribute('aria-sort')).toBe('ascending');
       expect(header('Job Title')?.getAttribute('aria-sort')).toBeNull();
       expect(screen.getByRole('combobox', { name: 'Sort jobs' }).textContent).toContain('Location');
+    });
+
+    it('sorts by scheduled date, earliest then latest first, and by status label', () => {
+      renderList(JOBS);
+      const scheduledDate = () => screen.getByRole('button', { name: /^Scheduled Date/ });
+
+      fireEvent.click(scheduledDate());
+      expect(rowNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+      expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBe('ascending');
+      fireEvent.click(scheduledDate());
+      expect(rowNames()).toEqual(['Charlie', 'Bravo', 'alpha']);
+      expect(scheduledDate().closest('th')?.getAttribute('aria-sort')).toBe('descending');
+      fireEvent.click(scheduledDate());
+      expect(rowNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+
+      // In Progress, Returned, Yet to Assign.
+      fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+      expect(rowNames()).toEqual(['Charlie', 'Bravo', 'alpha']);
+      expect(header('Status')?.getAttribute('aria-sort')).toBe('ascending');
+      fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+      expect(rowNames()).toEqual(['alpha', 'Bravo', 'Charlie']);
+      expect(screen.getByRole('combobox', { name: 'Sort jobs' }).textContent).toContain('Status');
     });
 
     it('sorts from the Sort jobs menu', () => {

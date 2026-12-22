@@ -1,12 +1,12 @@
 @use '../../styles/tokens' as *;
 @use '../../styles/mixins' as *;
 
-// Looks like the header text it replaces; the arrow is faint until the column is the sort key.
+// Looks like the header text it replaces; the arrow is faint until the column is the sort key. The label and
+// arrow flow as text, so where the header may wrap (white-space: normal) a narrow column puts the arrow on the
+// next line instead of cutting it off.
 .button {
   @include focus-visible-ring;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-block;
   max-width: 100%;
   padding: 0;
   border: 0;
@@ -14,7 +14,7 @@
   color: inherit;
   font: inherit;
   line-height: inherit;
-  text-align: left;
+  text-align: inherit;
   cursor: pointer;
 
   &:hover {
@@ -23,7 +23,9 @@
 }
 
 .icon {
-  flex-shrink: 0;
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: -2px;
   opacity: 0.5;
 }
 

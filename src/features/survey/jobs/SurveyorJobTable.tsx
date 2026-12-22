@@ -13,14 +13,14 @@ import { SyncBadge } from './SyncBadge';
 import styles from './SurveyorJobTable.module.scss';
 
 /** The columns whose headers sort the table when clicked. */
-export type SurveyorJobSortColumn = 'site' | 'address';
+export type SurveyorJobSortColumn = 'site' | 'address' | 'status' | 'schedule';
 
 interface SurveyorJobTableProps {
   /** The rows of the current page. */
   jobs: SurveyorJobSummary[];
-  /** The column the rows are sorted by; omit (or null) for the default order. */
-  sort?: ColumnSort<SurveyorJobSortColumn> | null;
-  /** Called when a Site Name or Address header is clicked; without it the headers are plain text. */
+  /** The column the rows are sorted by, marked in its header. */
+  sort?: ColumnSort<SurveyorJobSortColumn>;
+  /** Called when a sortable header is clicked; without it the headers are plain text. */
   onSort?: (column: SurveyorJobSortColumn) => void;
   /** Pagination, shown under the rows inside the table frame. */
   footer?: ReactNode;
@@ -36,7 +36,11 @@ export function SurveyorJobTable({ jobs, sort, onSort, footer }: Readonly<Survey
   const [overdueJob, setOverdueJob] = useState<SurveyorJobSummary | null>(null);
   const sortedBy = (column: SurveyorJobSortColumn) => (sort?.key === column ? sort.direction : undefined);
   const sortable = (column: SurveyorJobSortColumn, label: string) => (onSort
-    ? <SortButton direction={sortedBy(column)} onClick={() => onSort(column)}>{label}</SortButton>
+    ? (
+      <SortButton direction={sortedBy(column)} order={column === 'schedule' ? 'date' : 'alphabetical'} onClick={() => onSort(column)}>
+        {label}
+      </SortButton>
+    )
     : label);
 
   function openJob(job: SurveyorJobSummary) {
@@ -63,9 +67,13 @@ export function SurveyorJobTable({ jobs, sort, onSort, footer }: Readonly<Survey
             <th scope="col" className={`${styles.colAddress} ${styles.fromMedium}`} aria-sort={sortedBy('address')}>
               {sortable('address', 'Address')}
             </th>
-            <th scope="col" className={`${styles.colStatus} ${styles.fromMedium}`}>Status</th>
+            <th scope="col" className={`${styles.colStatus} ${styles.fromMedium}`} aria-sort={sortedBy('status')}>
+              {sortable('status', 'Status')}
+            </th>
             <th scope="col" className={`${styles.colDate} ${styles.fromWide}`}>Assigned Date</th>
-            <th scope="col" className={styles.colDate}>Scheduled Date</th>
+            <th scope="col" className={styles.colDate} aria-sort={sortedBy('schedule')}>
+              {sortable('schedule', 'Scheduled Date')}
+            </th>
             <th scope="col" className={styles.colAction}>Action</th>
           </tr>
         </thead>

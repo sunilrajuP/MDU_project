@@ -68,14 +68,11 @@ $status-dot-size: 12px;
   }
 }
 
-.headerLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.sortIcon {
-  flex-shrink: 0;
+// The Date and Status columns are narrow below the desktop width (Status is 40px on mobile), so their headers may
+// wrap: the sort arrow then sits under the label instead of being cut off.
+.table th.colDate,
+.table th.colStatus {
+  white-space: normal;
 }
 
 .labelLong {

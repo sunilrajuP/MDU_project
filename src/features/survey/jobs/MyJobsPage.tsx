@@ -4,15 +4,16 @@ import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
+import { statusLabel } from '@/components/ui/statusLabel';
 import { latestPinnedAddress } from '@/api/pinnedAddress';
 import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
 import { JobPagination } from '@/features/jobs/components/JobPagination';
-import { nextColumnSort, sortByText, type ColumnSort } from '@/features/jobs/sorting';
+import { nextColumnSort, sortByValue, type ColumnSort, type SortValue } from '@/features/jobs/sorting';
 import { TABLE_PAGE_SIZE } from '@/features/jobs/tablePageSizes';
 import type { SurveyorJobSummary } from '@/types/surveyor';
 import { ReturnedBanner } from './ReturnedView';
 import { SurveyorJobTable, type SurveyorJobSortColumn } from './SurveyorJobTable';
-import { isSurveyorJobOverdue } from './jobPresentation';
+import { isSurveyorJobOverdue, surveyorDisplayStatus } from './jobPresentation';
 import styles from './MyJobsPage.module.scss';
 
 type FilterKey = 'all' | 'not_started' | 'overdue' | 'in_progress' | 'returned';
@@ -29,27 +30,23 @@ export const TOOLBAR_SLOT_ID = 'surveyor-toolbar-slot';
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
-// The text each sortable column sorts by: the address is the one the table shows.
-const SORT_TEXT: Record<SurveyorJobSortColumn, (job: SurveyorJobSummary) => string> = {
+// What each sortable column sorts by: the address the table shows, the label of the status badge, and the
+// scheduled time (unscheduled jobs go last either way).
+const SORT_VALUE: Record<SurveyorJobSortColumn, (job: SurveyorJobSummary) => SortValue> = {
   site: (job) => job.siteName,
   address: (job) => latestPinnedAddress(job.jobRef, job.address),
+  status: (job) => statusLabel(surveyorDisplayStatus(job)),
+  schedule: (job) => (job.scheduledDate ? Date.parse(job.scheduledDate) : undefined),
 };
 
-/** Nearest scheduled date first; unscheduled jobs last. */
-function compareSchedule(a: SurveyorJobSummary, b: SurveyorJobSummary): number {
-  const at = a.scheduledDate ? Date.parse(a.scheduledDate) : Number.NaN;
-  const bt = b.scheduledDate ? Date.parse(b.scheduledDate) : Number.NaN;
-  if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
-  if (Number.isNaN(at)) return 1;
-  if (Number.isNaN(bt)) return -1;
-  return at - bt;
-}
+/** The default order: nearest scheduled date first. */
+const DEFAULT_SORT: ColumnSort<SurveyorJobSortColumn> = { key: 'schedule', direction: 'ascending' };
 
 export function MyJobsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [page, setPage] = useState(1);
-  // Null keeps the default order (by scheduled date); a header click sorts A–Z, then Z–A, then back to null.
-  const [sort, setSort] = useState<ColumnSort<SurveyorJobSortColumn> | null>(null);
+  // A header click sorts ascending (A–Z, earliest first), then descending, then back to the default order.
+  const [sort, setSort] = useState(DEFAULT_SORT);
   const { data, isLoading, isError, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
 
   const surveyorName = data?.assignedTo.name ?? '';
@@ -58,7 +55,7 @@ export function MyJobsPage() {
   useEffect(() => setSlot(document.getElementById(TOOLBAR_SLOT_ID)), []);
 
   const query = search.trim().toLowerCase();
-  const bySchedule = (data?.jobs ?? [])
+  const filtered = (data?.jobs ?? [])
     .filter((job) => {
       if (filter === 'all') return true;
       if (filter === 'overdue') return isSurveyorJobOverdue(job);
@@ -66,10 +63,10 @@ export function MyJobsPage() {
       if (filter === 'not_started') return job.status === 'not_started' && !isSurveyorJobOverdue(job);
       return job.status === filter;
     })
-    .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query))
-    .sort(compareSchedule);
-  // Jobs with the same site name or address stay in scheduled order.
-  const jobs = sort ? sortByText(bySchedule, SORT_TEXT[sort.key], sort.direction) : bySchedule;
+    .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query));
+  // Jobs with the same value in the sorted column stay in scheduled order.
+  const bySchedule = sortByValue(filtered, SORT_VALUE.schedule, 'ascending');
+  const jobs = sort === DEFAULT_SORT ? bySchedule : sortByValue(bySchedule, SORT_VALUE[sort.key], sort.direction);
   const isReturnedView = filter === 'returned';
   const totalPages = Math.max(1, Math.ceil(jobs.length / TABLE_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -145,7 +142,7 @@ export function MyJobsPage() {
               jobs={pageJobs}
               sort={sort}
               onSort={(column) => {
-                setSort((current) => nextColumnSort(current, column));
+                setSort((current) => nextColumnSort(current, column) ?? DEFAULT_SORT);
                 setPage(1);
               }}
               footer={(

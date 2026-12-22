@@ -6,13 +6,14 @@ import { latestPinnedAddress } from '@/api/pinnedAddress';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { selectAllUsers } from '@/features/teamlead/teamSlice';
-import { getJobTileKey, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
+import { getDisplayJobStatus, getJobTileKey, isJobOverdue, scopeJobsToActor } from '@/features/jobs/jobStatus';
 import { JobTable, JobTableRow, type JobTableSortColumn } from '@/features/jobs/components/JobTable';
-import { nextColumnSort, sortByText, type SortDirection } from '@/features/jobs/sorting';
+import { nextColumnSort, sortByValue, type SortDirection, type SortValue } from '@/features/jobs/sorting';
 import { JobPanel, type JobPanelMode } from '@/features/jobs/components/JobPanel';
 import { AssignJobsDialog, type AssignOutcome } from '@/features/jobs/components/AssignJobsDialog';
 import { AssigneeFilterDialog, type AssigneeFilterOption, type AssigneeRole } from '@/features/jobs/components/AssigneeFilterDialog';
 import { Select } from '@/components/ui/Select';
+import { statusLabel } from '@/components/ui/statusLabel';
 import { useNotification, type Notification } from '@/components/ui/notificationContext';
 import { JobPagination } from '@/features/jobs/components/JobPagination';
 import { TABLE_PAGE_SIZE, TABLE_PAGE_SIZES } from '@/features/jobs/tablePageSizes';
@@ -54,14 +55,15 @@ function assigneeKeyOf(job: Job, users: User[], by: AssigneeRole): string {
   return by === 'TeamLead' && job.leadAssignmentKnown === false ? UNKNOWN : UNASSIGNED;
 }
 
-type ListSort = 'created' | 'schedule' | JobTableSortColumn;
+type ListSort = 'created' | JobTableSortColumn;
 
-// The "Sort jobs" menu; the Job Title and Location headers also sort, and switch between A–Z and Z–A.
+// The "Sort jobs" menu sorts ascending; the column headers also sort, and switch between ascending and descending.
 const SORT_OPTIONS: { value: ListSort; label: string }[] = [
   { value: 'created', label: 'Default' },
   { value: 'schedule', label: 'Schedule date' },
   { value: 'site', label: 'Job title' },
   { value: 'address', label: 'Location' },
+  { value: 'status', label: 'Status' },
 ];
 
 /** Newest created first (the default order). The API can return date-only creation values; job IDs break same-day ties. */
@@ -73,19 +75,14 @@ function compareCreated(a: Job, b: Job): number {
   return b.id.localeCompare(a.id, undefined, { numeric: true });
 }
 
-/** Earliest scheduled date first; jobs without a date go last. */
-function compareSchedule(a: Job, b: Job): number {
-  const aDate = a.scheduledDate?.slice(0, 10) ?? '';
-  const bDate = b.scheduledDate?.slice(0, 10) ?? '';
-  if (!aDate || !bDate) return Number(!aDate) - Number(!bDate);
-  return aDate.localeCompare(bDate);
-}
-
-// The text each sortable column sorts by. Location is the job's address, or the address of its latest map pin
-// saved on this device: the rows' address from the server's site information is only fetched for the page on screen.
-const SORT_TEXT: Record<JobTableSortColumn, (job: Job) => string> = {
+// What each sortable column sorts by. Location is the job's address, or the address of its latest map pin saved on
+// this device: the rows' address from the server's site information is only fetched for the page on screen.
+// The schedule sorts by calendar day (jobs without one go last); the status by the label its badge shows.
+const SORT_VALUE: Record<JobTableSortColumn, (job: Job) => SortValue> = {
   site: (job) => job.siteName,
   address: (job) => latestPinnedAddress(job.jobRef || job.id, job.address),
+  schedule: (job) => job.scheduledDate?.slice(0, 10),
+  status: (job) => statusLabel(getDisplayJobStatus(job)),
 };
 
 const jobCount = (count: number) => `${count} ${count === 1 ? 'job' : 'jobs'}`;
@@ -129,9 +126,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
   const [params, setParams] = useSearchParams();
   const search = params.get('q') ?? '';
   const sort = SORT_OPTIONS.find((option) => option.value === params.get('sort'))?.value ?? 'created';
-  // Only Job Title and Location sort Z–A; the schedule is always earliest first.
-  const direction: SortDirection = (sort === 'site' || sort === 'address') && params.get('dir') === 'desc'
-    ? 'descending' : 'ascending';
+  const direction: SortDirection = sort !== 'created' && params.get('dir') === 'desc' ? 'descending' : 'ascending';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const rowsParam = Number(params.get('rows'));
   const pageSize = TABLE_PAGE_SIZES.find((size) => size === rowsParam) ?? TABLE_PAGE_SIZE;
@@ -151,7 +146,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
   };
   const setSort = (value: ListSort, dir: SortDirection = 'ascending') =>
     update({ sort: value === 'created' ? '' : value, dir: dir === 'descending' ? 'desc' : '', page: '' });
-  // A header click sorts A–Z, then Z–A, then returns to the default order.
+  // A header click sorts ascending (A–Z, earliest first), then descending, then returns to the default order.
   const sortByColumn = (column: JobTableSortColumn) => {
     const next = nextColumnSort<ListSort>({ key: sort, direction }, column);
     setSort(next?.key ?? 'created', next?.direction);
@@ -215,11 +210,9 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
       const q = search.trim().toLowerCase();
       list = list.filter((j) => j.siteName.toLowerCase().includes(q) || j.address.toLowerCase().includes(q));
     }
-    if (sort === 'schedule') return [...list].sort(compareSchedule);
     const byCreated = [...list].sort(compareCreated);
-    // Jobs with the same title or location stay in the default order.
-    if (sort === 'site' || sort === 'address') return sortByText(byCreated, SORT_TEXT[sort], direction);
-    return byCreated;
+    // Jobs with the same value in the sorted column stay in the default order.
+    return sort === 'created' ? byCreated : sortByValue(byCreated, SORT_VALUE[sort], direction);
   }, [tileJobs, activeAssigneeKeys, users, filterBy, search, sort, direction]);
 
   const totalPages = Math.max(1, Math.ceil(visibleJobs.length / pageSize));
