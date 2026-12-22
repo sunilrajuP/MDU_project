@@ -42,7 +42,7 @@ import { metaRepo } from '@/data/repos/metaRepo';
 import { isNetworkAvailable } from '@/dev/devNetwork';
 import { siteInfoStore } from '@/features/survey/sync/siteInfoStore';
 import type { Job } from '@/types/domain';
-import { normalizeChoice, parseBackendSurvey, parseChoiceOptions, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
+import { normalizeChoice, normalizeFloorCode, parseBackendSurvey, parseChoiceOptions, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
 
 // Backend site-information DTO (GET/PUT /api/jobs/{jobId}/site-information).
 export interface SiteInformationDto {
@@ -221,7 +221,7 @@ export interface SessionResponsesDto {
   responses?: {
     itemId: number;
     sectionId: number;
-    floorId?: number | null;
+    floorId?: number | string | null;
     floorCode?: string | null;
     unitId?: string | null;
     value?: string | null;
@@ -230,13 +230,20 @@ export interface SessionResponsesDto {
   }[];
 }
 
+/** The floor a stored response belongs to: floorCode, else a string floorId such as "339-GF" (job prefix removed). */
+function responseFloorCode(response: NonNullable<SessionResponsesDto['responses']>[number]): string | undefined {
+  const raw = response.floorCode || (typeof response.floorId === 'string' ? response.floorId : undefined);
+  return raw ? normalizeFloorCode(raw) : undefined;
+}
+
 function toSurveyAnswer(response: NonNullable<SessionResponsesDto['responses']>[number]): SurveyAnswer {
+  const floorCode = responseFloorCode(response);
   return {
     itemId: response.itemId,
     value: response.value ?? '',
     isFlagged: response.isFlagged ?? false,
     note: response.note ?? '',
-    ...(response.floorCode ? { floorCode: response.floorCode } : {}),
+    ...(floorCode ? { floorCode } : {}),
     ...(response.unitId ? { unitId: response.unitId } : {}),
   };
 }
@@ -250,7 +257,7 @@ function mergeSessionResponses(survey: BackendSurvey, dto: SessionResponsesDto):
   }
   const scopedBySection = new Map<number, SurveyAnswer[]>();
   for (const response of dto.responses ?? []) {
-    if (response.floorCode || response.unitId || response.itemId === 4) {
+    if (responseFloorCode(response) || response.unitId || response.itemId === 4) {
       const current = scopedBySection.get(response.sectionId) ?? [];
       current.push(toSurveyAnswer(response));
       scopedBySection.set(response.sectionId, current);

@@ -1,6 +1,7 @@
 import { getDb } from '../db/getDb';
 import type { BackendSurveyRecord } from '../db/schema';
 import { mediaItemKey } from './mediaRepo';
+import { serverDraftFrom } from './serverDraft';
 import type { BackendSurvey, LocalUnitDraft, SurveyAnswer } from '@/types/backendSurvey';
 
 const recordId = (userId: string, jobRef: string) => JSON.stringify([userId, jobRef]);
@@ -16,6 +17,63 @@ export function withLocalUnitDraft(record: BackendSurveyRecord, draft: LocalUnit
     else archived.push(previous);
   }
   return { ...record, localUnitDraft: draft, archivedUnitDrafts: archived };
+}
+
+const draftFor = (record: BackendSurveyRecord, sessionId: string, sectionId: number): LocalUnitDraft | undefined =>
+  [record.localUnitDraft, ...(record.archivedUnitDrafts ?? [])]
+    .find((entry) => entry?.sessionId === sessionId && entry.sectionId === sectionId);
+
+/**
+ * Brings the per-floor sections' local drafts in line with the server. The survey may have been changed by another
+ * surveyor (job reassigned), so a draft that was fully synced is replaced by the server's floors/units/answers.
+ * A draft with unsynced local edits is never touched. Units keep their local ids (from this or another surveyor's
+ * draft on the device) because the photos stored on the device are keyed by them.
+ */
+function refreshDraftsFromServer(record: BackendSurveyRecord, siblings: BackendSurveyRecord[]): BackendSurveyRecord {
+  const sessionId = record.survey.sessionId;
+  let next = record;
+  for (const section of record.survey.sections) {
+    const server = serverDraftFrom(sessionId, section);
+    if (!server) continue;
+    const own = draftFor(next, sessionId, section.id);
+    const key = `${sessionId}:${section.id}`;
+    if (own && next.syncedDrafts?.[key] !== JSON.stringify(own)) continue; // local edits not sent yet
+    const donors = [own, ...siblings.map((entry) => draftFor(entry, sessionId, section.id))]
+      .filter((entry): entry is LocalUnitDraft => !!entry);
+    const floorOf = (unit: { floorCode?: string }) => unit.floorCode ?? '';
+    // A floor the surveyor removed is blanked on the server, not deleted, so a floor that is not in this surveyor's
+    // own draft only comes back when it holds real data (another surveyor added it).
+    const hasData = (floorCode: string) =>
+      server.units.some((unit) => unit.floorCode === floorCode && Object.values(unit.answers).some((a) => a.value || a.note || a.isFlagged)) ||
+      Object.values(server.floorAnswers?.[floorCode] ?? {}).some((a) => a.value || a.note || a.isFlagged);
+    const keep = (floorCode: string) => !own?.floors || own.floors.some((floor) => floor.code === floorCode) || hasData(floorCode);
+    const kept = {
+      ...server,
+      units: server.units.filter((unit) => keep(unit.floorCode ?? '')),
+      floors: (server.floors ?? []).filter((floor) => keep(floor.code)),
+      floorAnswers: Object.fromEntries(Object.entries(server.floorAnswers ?? {}).filter(([code]) => keep(code))),
+    };
+    // Archived data of floors the surveyor removed stays on the device (it returns if the floor is added again).
+    const isKept = (floorCode: string) => !!kept.floors?.some((floor) => floor.code === floorCode);
+    const archivedUnits = (own?.units ?? []).filter((unit) => !isKept(unit.floorCode ?? ''));
+    const merged: LocalUnitDraft = {
+      ...kept,
+      floorAnswers: {
+        ...Object.fromEntries(Object.entries(own?.floorAnswers ?? {}).filter(([code]) => !isKept(code))),
+        ...kept.floorAnswers,
+      },
+      units: [...kept.units, ...archivedUnits].map((unit) => ({
+        ...unit,
+        id: donors.flatMap((donor) => donor.units)
+          .find((entry) => entry.label === unit.label && floorOf(entry) === floorOf(unit))?.id ?? unit.id,
+      })),
+      floors: [...(kept.floors ?? []), ...(own?.floors ?? []).filter((floor) =>
+        !kept.floors?.some((entry) => entry.code === floor.code))],
+    };
+    next = withLocalUnitDraft(next, merged);
+    next.syncedDrafts = { ...next.syncedDrafts, [key]: JSON.stringify(merged) };
+  }
+  return next;
 }
 
 export const backendSurveyRepo = {
@@ -43,6 +101,9 @@ export const backendSurveyRepo = {
         const restored = record.archivedUnitDrafts?.find((draft) => draft.sessionId === survey.sessionId);
         if (restored) record = withLocalUnitDraft(record, restored);
       }
+      const siblings = (await db.backendSurveys.toArray()).filter((entry) =>
+        entry.id !== id && entry.survey.jobRef === jobRef && entry.survey.sessionId === survey.sessionId);
+      record = refreshDraftsFromServer(record, siblings);
       await db.backendSurveys.put(record);
       return { record, discardedPending };
     });

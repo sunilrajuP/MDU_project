@@ -140,6 +140,11 @@ export function normalizeChoice(value: string): string {
   return value;
 }
 
+/** The server may store floor ids with the job prefix ("339-GF"); the app uses the bare code ("GF"). */
+export function normalizeFloorCode(code: string): string {
+  return code.replace(/^\d+-/, '');
+}
+
 export function parseBackendSurvey(value: unknown): BackendSurvey | undefined {
   let normalized = value;
   if (value !== null && typeof value === 'object' && 'sessionId' in value &&
@@ -151,22 +156,45 @@ export function parseBackendSurvey(value: unknown): BackendSurvey | undefined {
     normalized = {
       ...normalized,
       sections: normalized.sections.map((section: unknown) => {
-        if (!section || typeof section !== 'object' || !('savedAnswers' in section) ||
-            !Array.isArray(section.savedAnswers)) return section;
-        return {
-          ...section,
-          savedAnswers: section.savedAnswers.map((answer: unknown) => {
-            if (!answer || typeof answer !== 'object') return answer;
-            return {
-              ...answer,
-              ...('floorId' in answer && typeof answer.floorId === 'string' &&
-                !('floorCode' in answer && typeof answer.floorCode === 'string')
-                ? { floorCode: answer.floorId } : {}),
-              ...('unitId' in answer && answer.unitId === null ? { unitId: undefined } : {}),
-              ...('value' in answer && answer.value === null ? { value: '' } : {}),
-            };
-          }),
-        };
+        if (!section || typeof section !== 'object') return section;
+        const explicit: unknown[] = 'savedAnswers' in section && Array.isArray(section.savedAnswers)
+          ? section.savedAnswers : [];
+        // The survey endpoint can also carry scoped answers per item (item.answers[] with floorId/unitId).
+        const fromItems: unknown[] = 'items' in section && Array.isArray(section.items)
+          ? section.items.flatMap((item: unknown) => {
+            if (!item || typeof item !== 'object' || !('answers' in item) || !Array.isArray(item.answers)) return [];
+            const itemId = 'id' in item ? item.id : undefined;
+            return item.answers.flatMap((answer: unknown) => {
+              if (!answer || typeof answer !== 'object') return [];
+              const a = answer as Record<string, unknown>;
+              if (typeof a.floorId !== 'string' && typeof a.unitId !== 'string') return [];
+              return [{
+                itemId, value: a.value, isFlagged: a.isFlagged ?? false, note: a.note ?? '',
+                floorId: a.floorId, unitId: a.unitId,
+              }];
+            });
+          })
+          : [];
+        if (!explicit.length && !fromItems.length) return section;
+        const seen = new Set<string>();
+        const savedAnswers = [...explicit, ...fromItems].flatMap((answer: unknown) => {
+          if (!answer || typeof answer !== 'object') return [answer];
+          const a = answer as Record<string, unknown>;
+          const rawFloor = typeof a.floorCode === 'string' ? a.floorCode : typeof a.floorId === 'string' ? a.floorId : undefined;
+          const floorCode = rawFloor === undefined ? undefined : normalizeFloorCode(rawFloor);
+          const unitId = a.unitId === null ? undefined : a.unitId;
+          const key = `${String(a.itemId)}|${floorCode ?? ''}|${String(unitId ?? '')}`;
+          if (seen.has(key)) return [];
+          seen.add(key);
+          return [{
+            ...a,
+            ...(floorCode === undefined ? {} : { floorCode }),
+            unitId,
+            ...(a.value === null || a.value === undefined ? { value: '' } : {}),
+            ...(a.note === null || a.note === undefined ? { note: '' } : {}),
+          }];
+        });
+        return { ...section, savedAnswers };
       }),
     };
   }
