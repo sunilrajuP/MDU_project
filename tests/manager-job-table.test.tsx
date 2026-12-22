@@ -35,7 +35,7 @@ vi.mock('@/api/surveyorApi', async (importOriginal) => {
 
 vi.mock('@/features/jobs/jobsThunks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/jobs/jobsThunks')>();
-  return { ...actual, editJob: editJobMock, assignJobLocalFirst: assignJobMock };
+  return { ...actual, editJob: editJobMock, assignJobsLocalFirst: assignJobMock };
 });
 
 // Far enough ahead that no fixture is ever overdue.
@@ -303,17 +303,20 @@ describe('management job table', () => {
 
 describe('selecting and assigning jobs', () => {
   function mockAssignSucceeds() {
-    assignJobMock.mockImplementation(({ job, assignedTo }: { job: Job; assignedTo: { userId: string; role: 'TeamLead' } }) =>
+    assignJobMock.mockImplementation(({ jobs, assignedTo }: { jobs: Job[]; assignedTo: { userId: string; role: 'TeamLead' } }) =>
       (dispatch: (action: unknown) => void) => {
-        const saved: Job = {
-          ...job,
-          assignedTo,
-          assigneeName: TEAM.find((user) => user.id === assignedTo.userId)?.name,
-          status: 'assigned_teamlead',
-          syncStatus: 'synced',
-        };
-        dispatch(jobUpserted(saved));
-        return { unwrap: () => Promise.resolve(saved) };
+        const outcomes = jobs.map((job) => {
+          const saved: Job = {
+            ...job,
+            assignedTo,
+            assigneeName: TEAM.find((user) => user.id === assignedTo.userId)?.name,
+            status: 'assigned_teamlead',
+            syncStatus: 'synced',
+          };
+          dispatch(jobUpserted(saved));
+          return { job, saved };
+        });
+        return { unwrap: () => Promise.resolve(outcomes) };
       });
   }
 
@@ -379,9 +382,10 @@ describe('selecting and assigning jobs', () => {
       fireEvent.click(assign);
     });
 
-    expect(assignJobMock).toHaveBeenCalledTimes(2);
+    // Both jobs go in one assignment, which the sync sends as one reassign request.
+    expect(assignJobMock).toHaveBeenCalledTimes(1);
     expect(assignJobMock).toHaveBeenCalledWith(expect.objectContaining({
-      job: expect.objectContaining({ id: '2' }),
+      jobs: [expect.objectContaining({ id: '2' }), expect.objectContaining({ id: '1' })],
       assignedTo: { userId: '21', role: 'TeamLead' },
       actor: expect.objectContaining({ userId: '1', role: 'Manager' }),
     }));

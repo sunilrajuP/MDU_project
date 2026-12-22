@@ -457,8 +457,8 @@ describe('persistent job outbox and server metadata', () => {
     await (await reload()).dispatch(syncPendingJobs());
     expect(requests.at(-1)).toMatchObject({
       method: 'PATCH',
-      url: '/api/job/reassign_job/51',
-      body: { assignedSurveyorId: 8 },
+      url: '/api/job/reassign_job',
+      body: { jobIds: [51], assignedId: 8 },
     });
     expect((await jobsRepo.getById('51'))?.assignedTo?.role).toBe('TeamLead');
     expect((await jobsRepo.getById('51'))?.createdDate).toBe(job.createdDate);

@@ -4,16 +4,12 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Modal } from '@/components/ui/Modal';
 import { useAppDispatch } from '@/store/hooks';
-import { assignJobLocalFirst } from '@/features/jobs/jobsThunks';
+import { assignJobsLocalFirst, type AssignJobsOutcome } from '@/features/jobs/jobsThunks';
 import { useAssignmentTargets } from '@/features/jobs/useAssignmentTargets';
 import styles from './AssignJobsDialog.module.scss';
 
 /** What happened to one selected job: `saved` when the assignment was kept (synced or queued), else `error`. */
-export interface AssignOutcome {
-  job: Job;
-  saved?: Job;
-  error?: string;
-}
+export type AssignOutcome = AssignJobsOutcome;
 
 interface AssignJobsDialogProps {
   actor: AssignmentActor;
@@ -44,17 +40,12 @@ export function AssignJobsDialog({ actor, jobs, onClose, onAssigned }: Readonly<
     if (!target || submitting) return;
     setSubmitting(true);
     setError(undefined);
-    const outcomes: AssignOutcome[] = [];
-    // One at a time: each assignment is saved on this device first, then synced in order.
-    for (const job of jobs) {
-      try {
-        const saved = await dispatch(assignJobLocalFirst({ job, assignedTo: target.actor, actor })).unwrap();
-        outcomes.push(saved.syncStatus === 'failed'
-          ? { job, error: saved.syncError || 'The server did not accept the assignment.' }
-          : { job, saved });
-      } catch (failure) {
-        outcomes.push({ job, error: failureMessage(failure) });
-      }
+    let outcomes: AssignOutcome[];
+    // All the selected jobs are saved on this device first, then sent together in one reassign request.
+    try {
+      outcomes = await dispatch(assignJobsLocalFirst({ jobs, assignedTo: target.actor, actor })).unwrap();
+    } catch (failure) {
+      outcomes = jobs.map((job) => ({ job, error: failureMessage(failure) }));
     }
     setSubmitting(false);
     if (outcomes.every((outcome) => outcome.error)) {

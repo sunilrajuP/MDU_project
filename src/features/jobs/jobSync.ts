@@ -2,10 +2,19 @@ import type { ThunkAction, UnknownAction } from '@reduxjs/toolkit';
 import type { RootState } from '@/store';
 import { baseApi } from '@/api/baseApi';
 import { authRepo } from '@/data/repos/authRepo';
-import { jobSyncRepo } from '@/data/repos/jobSyncRepo';
+import { jobSyncRepo, reassignTarget } from '@/data/repos/jobSyncRepo';
 import { isNetworkAvailable } from '@/dev/devNetwork';
 import { selectCurrentActor } from '@/features/auth/authSlice';
 import { jobSyncCompleted, jobUpserted, syncFinished, syncStarted } from './jobsSlice';
+
+/** The message of a failed request, and whether retrying cannot help (a 4xx answer or a missing route). */
+function failureDetails(failure: unknown) {
+  const status = failure && typeof failure === 'object' && 'status' in failure
+    && typeof failure.status === 'number' ? failure.status : 0;
+  const message = failure && typeof failure === 'object' && 'message' in failure
+    && typeof failure.message === 'string' ? failure.message : 'Job sync failed.';
+  return { message, permanent: (status >= 400 && status < 500) || status === 501 };
+}
 
 export const syncPendingJobs = (): ThunkAction<Promise<void>, RootState, unknown, UnknownAction> =>
   async (dispatch, getState) => {
@@ -22,6 +31,26 @@ export const syncPendingJobs = (): ThunkAction<Promise<void>, RootState, unknown
           || currentActor?.userId !== actor.userId || currentActor.role !== actor.role) break;
         const entry = await jobSyncRepo.claim(actor);
         if (!entry) break;
+        const assignedId = reassignTarget(entry);
+        if (assignedId !== undefined) {
+          // Every job queued for the same assignee goes out in one PATCH /api/job/reassign_job.
+          const batch = [entry, ...await jobSyncRepo.claimSameReassignment(actor, entry)];
+          let reassigned;
+          try {
+            reassigned = await dispatch(baseApi.endpoints.reassignJob.initiate({
+              ids: batch.map((sent) => sent.entityId), assignedId,
+            })).unwrap();
+          } catch (failure) {
+            const { message, permanent } = failureDetails(failure);
+            for (const sent of batch) dispatch(jobUpserted(await jobSyncRepo.fail(sent, message, permanent)));
+            continue;
+          }
+          for (const [index, sent] of batch.entries()) {
+            const job = await jobSyncRepo.complete(sent, reassigned[index]);
+            dispatch(jobSyncCompleted({ previousId: sent.entityId, job }));
+          }
+          continue;
+        }
         let response;
         try {
           if (entry.kind === 'create') {
@@ -29,24 +58,14 @@ export const syncPendingJobs = (): ThunkAction<Promise<void>, RootState, unknown
               ...entry.createRequest!,
               clientRequestId: entry.clientRequestId, localJobId: entry.entityId,
             })).unwrap();
-          } else if (Object.keys(entry.changes).length === 1
-            && entry.changes.assignedSurveyorId !== undefined) {
-            response = await dispatch(baseApi.endpoints.reassignJob.initiate({
-              id: entry.entityId,
-              assignedSurveyorId: entry.changes.assignedSurveyorId,
-            })).unwrap();
           } else {
             response = await dispatch(baseApi.endpoints.updateJob.initiate({
               ...entry.changes, id: entry.entityId,
             })).unwrap();
           }
         } catch (failure) {
-          const status = failure && typeof failure === 'object' && 'status' in failure
-            && typeof failure.status === 'number' ? failure.status : 0;
-          const message = failure && typeof failure === 'object' && 'message' in failure
-            && typeof failure.message === 'string' ? failure.message : 'Job sync failed.';
-          const job = await jobSyncRepo.fail(entry, message, (status >= 400 && status < 500) || status === 501);
-          dispatch(jobUpserted(job));
+          const { message, permanent } = failureDetails(failure);
+          dispatch(jobUpserted(await jobSyncRepo.fail(entry, message, permanent)));
           continue;
         }
         const job = await jobSyncRepo.complete(entry, response);

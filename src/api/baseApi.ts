@@ -23,6 +23,7 @@ import type {
   LogoutRequest,
   RefreshTokenResponse,
   ReassignJobRequest,
+  ReassignJobResponse,
   TransitionJobRequest,
   TransitionJobResponse,
   UpdateJobRequest,
@@ -103,6 +104,18 @@ const API_STATUS_TO_JOB_STATUS: Record<string, JobStatus> = {
   YetToAssign: "new",
   NotStarted: "assigned_surveyor",
 };
+
+/** The jobs a reassign response echoes back: an array, `{ jobs }` / `{ data }`, or a single job. Otherwise none. */
+function reassignedApiJobs(body: unknown): ApiJob[] {
+  let list: unknown[] = [];
+  if (Array.isArray(body)) list = body;
+  else if (body && typeof body === "object") {
+    const wrapped = (body as { jobs?: unknown; data?: unknown }).jobs ?? (body as { data?: unknown }).data;
+    list = Array.isArray(wrapped) ? wrapped : [body];
+  }
+  return list.filter((item): item is ApiJob => Boolean(item) && typeof item === "object"
+    && Number.isSafeInteger(Number((item as ApiJob).id)) && typeof (item as ApiJob).status === "string");
+}
 
 // List responses omit survey metadata; preserve it from the local source of truth.
 function mapApiJob(job: ApiJob, existing?: Job, role?: Role, detail = false): Job {
@@ -622,28 +635,39 @@ export const baseApi = createApi({
       },
     }),
 
-    reassignJob: builder.mutation<UpdateJobResponse, ReassignJobRequest>({
-      async queryFn({ id, assignedSurveyorId }, { dispatch }) {
-        const res = await apiRequest<ApiJob>(
-          `/api/job/reassign_job/${encodeURIComponent(id)}`,
-          dispatch,
-          {
-            method: "PATCH",
-            body: { assignedSurveyorId },
-          },
-        );
+    // One request for one or many jobs: PATCH /api/job/reassign_job { jobIds, assignedId }.
+    reassignJob: builder.mutation<ReassignJobResponse, ReassignJobRequest>({
+      async queryFn({ ids, assignedId }, { dispatch }) {
+        const jobIds = ids.map(Number);
+        if (jobIds.length === 0 || jobIds.some((jobId) => !Number.isSafeInteger(jobId) || jobId <= 0)) {
+          return { error: { status: 422, message: "Only jobs saved on the server can be reassigned." } };
+        }
+        const res = await apiRequest<unknown>("/api/job/reassign_job", dispatch, {
+          method: "PATCH",
+          body: { jobIds, assignedId },
+        });
         if ("error" in res) return res;
-        const existing = await jobsRepo.getById(id);
+        const returned = reassignedApiJobs(res.data);
         const session = await authRepo.get();
-        const data = mapApiJob({
-          ...res.data,
-          assignedSurveyorId: res.data.assignedSurveyorId === undefined
-            ? assignedSurveyorId : res.data.assignedSurveyorId,
-          assigneeName: session?.role === "TeamLead"
-            ? res.data.assigneeName
-            : res.data.assigneeName ?? (assignedSurveyorId === null
-              ? null : existing?.assigneeName ?? null),
-        }, existing, session?.role);
+        const data: Job[] = [];
+        for (const id of ids) {
+          const existing = await jobsRepo.getById(id);
+          const server = returned.find((job) => String(job.id) === id);
+          if (server) {
+            data.push(mapApiJob({
+              ...server,
+              assignedSurveyorId: server.assignedSurveyorId === undefined ? assignedId : server.assignedSurveyorId,
+              assigneeName: session?.role === "TeamLead"
+                ? server.assigneeName
+                : server.assigneeName ?? (assignedId === null ? null : existing?.assigneeName ?? null),
+            }, existing, session?.role));
+          } else if (existing) {
+            // The response does not echo this job: the server accepted the assignment already saved on this device.
+            data.push({ ...existing, pendingEditBy: undefined });
+          } else {
+            return { error: { status: 500, message: `Job ${id} was reassigned but is not saved on this device.` } };
+          }
+        }
         return { data };
       },
     }),

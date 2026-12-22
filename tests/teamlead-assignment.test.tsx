@@ -58,18 +58,18 @@ beforeEach(async () => {
     }
     if (url === '/api/jobs') return Response.json([row]);
     if (url === '/api/job/21') return Response.json(row);
-    if (url === '/api/job/create_job' || url.includes('update_job') || url.includes('reassign_job')) {
+    if (url === '/api/job/create_job' || url.includes('update_job') || url === '/api/job/reassign_job') {
+      // PATCH /api/job/reassign_job takes { jobIds, assignedId } and answers with the reassigned jobs.
+      const reassign = url === '/api/job/reassign_job';
+      const changes = reassign ? { assignedSurveyorId: body.assignedId } : body;
       row = {
-        ...row, ...body,
-        latestSurveyorName: body.assignedSurveyorId === undefined ? row.latestSurveyorName
-          : body.assignedSurveyorId === null ? null : 'Surveyor',
+        ...row, ...changes,
+        latestSurveyorName: changes.assignedSurveyorId === undefined ? row.latestSurveyorName
+          : changes.assignedSurveyorId === null ? null : 'Surveyor',
       };
-      if (omitMutationSurveyorName) {
-        const response = { ...row };
-        delete response.latestSurveyorName;
-        return Response.json(response);
-      }
-      return Response.json(row);
+      const response = { ...row };
+      if (omitMutationSurveyorName) delete response.latestSurveyorName;
+      return Response.json(reassign ? [response] : response);
     }
     throw new Error(`Unexpected request: ${url}`);
   }));
