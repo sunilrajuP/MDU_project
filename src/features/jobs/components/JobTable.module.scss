@@ -164,7 +164,7 @@ $status-dot-size: 12px;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   color: $color-text-primary;
-  font-size: $font-size-sm;
+  font-size: $font-size-table-site-name;
   font-weight: 600;
   line-height: 1.25;
   overflow-wrap: anywhere;
@@ -364,10 +364,6 @@ $status-dot-size: 12px;
     width: 112px;
   }
 
-  .siteName {
-    font-size: $font-size-md;
-  }
-
   .date {
     font-size: $font-size-table-cell;
   }
@@ -441,10 +437,6 @@ $status-dot-size: 12px;
 
   .colActions {
     width: 240px;
-  }
-
-  .siteName {
-    font-size: $font-size-base;
   }
 
   // Figma pill: 15px bold, 5px x 13px padding; colours come from <StatusBadge>.
