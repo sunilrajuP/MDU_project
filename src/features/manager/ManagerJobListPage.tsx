@@ -359,7 +359,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
               Filters
               {activeAssigneeKeys.size > 0 && <span className={styles.count}>{activeAssigneeKeys.size}</span>}
             </button>
-            <Select
+            {/* <Select
               variant="filter"
               label="Sort jobs"
               className={styles.sortSelect}
@@ -368,7 +368,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
                 setSort(e.target.value as ListSort);
               }}
               options={SORT_OPTIONS}
-            />
+            /> */}
           </div>
         </div>
       </div>
