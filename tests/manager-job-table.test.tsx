@@ -9,6 +9,7 @@ import jobsReducer, { jobsHydrated, jobUpserted } from '@/features/jobs/jobsSlic
 import { ManagerJobListPage } from '@/features/manager/ManagerJobListPage';
 import teamReducer, { usersHydrated } from '@/features/teamlead/teamSlice';
 import { NotificationProvider } from '@/components/ui/NotificationProvider';
+import tableStyles from '@/features/jobs/components/JobTable.module.scss';
 import type { Job, User } from '@/types/domain';
 
 const editJobMock = vi.hoisted(() => vi.fn());
@@ -69,7 +70,9 @@ const TEAM: User[] = [
 
 function renderList(
   jobs: Job[],
-  { role = 'TeamLead', search = '', users = [] }: { role?: 'Manager' | 'TeamLead'; search?: string; users?: User[] } = {},
+  { role = 'TeamLead', search = '', users = [], filter = 'total' }: {
+    role?: 'Manager' | 'TeamLead'; search?: string; users?: User[]; filter?: string;
+  } = {},
 ) {
   const store = configureStore({
     reducer: { auth: authReducer, jobs: jobsReducer, team: teamReducer, api: baseApi.reducer },
@@ -81,7 +84,7 @@ function renderList(
   render(
     <Provider store={store}>
       <NotificationProvider>
-        <MemoryRouter initialEntries={[`/dashboard/jobs/total${search}`]}>
+        <MemoryRouter initialEntries={[`/dashboard/jobs/${filter}${search}`]}>
           <Routes>
             <Route path="/dashboard/jobs/:filter" element={<ManagerJobListPage />} />
           </Routes>
@@ -97,7 +100,10 @@ function checkbox(name: string) {
 }
 
 function rowNames() {
-  return bodyRows().map((row) => within(row).getAllByRole('cell')[1].textContent);
+  // The site cell also contains the mobile address. Read the job's named
+  // details action so ordering assertions still compare complete site names.
+  return bodyRows().map((row) => within(row).getByRole('button', { name: /^View more details for / })
+    .getAttribute('aria-label')!.replace('View more details for ', ''));
 }
 
 function bodyRows() {
@@ -138,24 +144,85 @@ describe('management job table', () => {
       }),
     ]);
 
-    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers).toEqual(['', 'Job Title', 'Location', 'Lead', 'Surveyor', 'Scheduled DateDate', 'Status', 'Created By', 'Actions']);
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers).toHaveLength(9);
+    // jsdom does not apply Sass: both responsive label variants are present.
+    for (const name of ['Job Title', 'Site Name', 'Address']) {
+      expect(within(headers[1]).getByRole('button', { name })).toBeTruthy();
+    }
+    expect([2, 3, 4, 6, 7].map((index) => headers[index].textContent)).toEqual([
+      'Location', 'Lead', 'Surveyor', 'Status', 'Created By',
+    ]);
+    expect(within(headers[5]).getByText('Scheduled Date')).toBeTruthy();
+    expect(within(headers[5]).getByText('Date', { exact: true })).toBeTruthy();
+    expect(within(headers[8]).getByText('Actions')).toBeTruthy();
+    expect(within(headers[8]).getByText('Action')).toBeTruthy();
 
     const [first, second] = bodyRows();
-    const firstCells = within(first).getAllByRole('cell').map((cell) => cell.textContent);
-    expect(firstCells.slice(0, 8)).toEqual([
-      '',
-      'Orchid Terrace 212',
+    const firstCells = within(first).getAllByRole('cell');
+    expect(within(firstCells[1]).getByText('Orchid Terrace 212')).toBeTruthy();
+    expect(within(firstCells[1]).getByText('Shoreditch Street, Amber Wollert VIC 3750')).toBeTruthy();
+    expect(firstCells.slice(2, 8).map((cell) => cell.textContent)).toEqual([
       'Shoreditch Street, Amber Wollert VIC 3750',
       'Yashwanth',
       'Unassigned',
-      '20/12/2099',
+      'Yet to Assign: 20/12/2099',
       'Yet to Assign',
       'Yashwanth',
     ]);
     expect(within(second).getByText('Sowmya')).toBeTruthy();
     expect(within(second).getByText('In Progress')).toBeTruthy();
     expect(within(second).getByText('Not available')).toBeTruthy();
+  });
+
+  it.each(['Manager', 'TeamLead'] as const)('keeps the full address with the site and reveals it on focus for %s', (role) => {
+    const address = '123 Very Long Shoreditch Street, Amber Wollert VIC 3750, Rear Entrance';
+    renderList([makeJob(1, { siteName: 'Orchid Terrace', address })], { role });
+    const siteCell = within(bodyRows()[0]).getAllByRole('cell')[1];
+    expect(within(siteCell).getByText('Orchid Terrace').getAttribute('title')).toBe('Orchid Terrace');
+    const addressText = within(siteCell).getByText(address);
+    const addressControl = addressText.parentElement!;
+    expect(addressControl.tabIndex).toBe(0);
+    expect(within(siteCell).queryByRole('tooltip', { hidden: true })).toBeNull();
+
+    fireEvent.focus(addressControl);
+    expect(within(siteCell).getByRole('tooltip', { hidden: true }).textContent).toBe(address);
+    fireEvent.keyDown(addressControl, { key: 'Escape' });
+    expect(within(siteCell).queryByRole('tooltip', { hidden: true })).toBeNull();
+    fireEvent.blur(addressControl);
+    fireEvent.mouseEnter(addressControl);
+    expect(within(siteCell).getByRole('tooltip', { hidden: true }).textContent).toBe(address);
+    fireEvent.mouseLeave(addressControl);
+    expect(within(siteCell).queryByRole('tooltip', { hidden: true })).toBeNull();
+  });
+
+  it('associates the scheduled date with the display status for mobile users', () => {
+    renderList([
+      makeJob(1, { siteName: 'Open Site', status: 'new' }),
+      makeJob(2, { siteName: 'Progress Site', status: 'in_progress' }),
+    ]);
+
+    const open = screen.getByText('Open Site').closest('tr')!;
+    const progress = screen.getByText('Progress Site').closest('tr')!;
+    const openDate = within(open).getByText('Yet to Assign:').parentElement!;
+    const progressDate = within(progress).getByText('In Progress:').parentElement!;
+    expect(openDate.getAttribute('data-status')).toBe('new');
+    expect(progressDate.getAttribute('data-status')).toBe('in_progress');
+    expect(openDate.textContent).toContain('20/12/2099');
+  });
+
+  it.each([
+    ['Manager', 'Surveyor', tableStyles.colSurveyor],
+    ['TeamLead', 'Lead', tableStyles.colLead],
+  ] as const)('marks the %s tablet column and keeps row actions available', (role, label, columnClass) => {
+    renderList([makeJob(1, { siteName: 'Open Site' })], { role });
+    const table = screen.getByRole('table');
+    const row = bodyRows()[0];
+    expect(table.parentElement?.getAttribute('data-management-role')).toBe(role);
+    expect(within(table).getByRole('columnheader', { name: label }).classList.contains(columnClass)).toBe(true);
+    expect(row.querySelectorAll(`.${columnClass}`)).toHaveLength(1);
+    expect(within(row).getByRole('button', { name: 'View more details for Open Site' })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Edit Open Site' })).toBeTruthy();
   });
 
   it('opens Job Details in a side panel from View More and returns focus when closed', () => {
@@ -191,21 +258,57 @@ describe('management job table', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('opens Edit Job from the row; Back returns to Job Details and Cancel closes the panel', () => {
+  it.each([
+    ['Manager', 'new'],
+    ['TeamLead', 'new'],
+    ['TeamLead', 'in_progress'],
+  ] as const)('lets %s edit a %s job from details using the existing form', (role, status) => {
+    renderList([makeJob(1, { siteName: 'Editable Site', status })], { role });
+    expect(checkbox('Select Editable Site').disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Edit Editable Site' })).toBeTruthy();
+    openPanel('View more details for Editable Site');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Job Details' })).getByRole('button', { name: 'Edit Job' }));
+    const form = screen.getByRole('dialog', { name: 'Edit Job' });
+    expect((within(form).getByLabelText(/Site\/Job Name/) as HTMLInputElement).value).toBe('Editable Site');
+    expect(within(form).getByRole('button', { name: 'Update' })).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: 'Back to job table' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(editJobMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Manager', 'in_progress'],
+    ['Manager', 'submitted'],
+    ['Manager', 'pending_qc'],
+    ['TeamLead', 'submitted'],
+    ['TeamLead', 'pending_qc'],
+  ] as const)('does not offer details or row editing for %s on a %s job', (role, status) => {
+    renderList([makeJob(1, { siteName: 'Read Only Site', status })], { role });
+    expect(checkbox('Select Read Only Site').disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Edit Read Only Site' })).toBeNull();
+    openPanel('View more details for Read Only Site');
+    const panel = screen.getByRole('dialog', { name: 'Job Details' });
+    expect(within(panel).getByRole('heading', { name: 'Read Only Site' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Edit Job' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Update' })).toBeNull();
+    expect(editJobMock).not.toHaveBeenCalled();
+  });
+
+  it('opens Edit Job from the row; Back returns to the table and Cancel closes the panel', () => {
     renderList([makeJob(1, { siteName: 'Open Site', siteDetails: { notes: 'Gate code 42' } })]);
 
-    openPanel('Edit Open Site');
-    let panel = screen.getByRole('dialog', { name: 'Edit Job' });
+    const editButton = openPanel('Edit Open Site');
+    const panel = screen.getByRole('dialog', { name: 'Edit Job' });
     expect((within(panel).getByLabelText(/Site\/Job Name/) as HTMLInputElement).value).toBe('Open Site');
     expect((within(panel).getByLabelText('Comments') as HTMLTextAreaElement).value).toBe('Gate code 42');
     expect(within(panel).getByRole('button', { name: 'Update' })).toBeTruthy();
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Back to Job Details' }));
-    panel = screen.getByRole('dialog', { name: 'Job Details' });
-    expect(within(panel).getByRole('heading', { name: 'Open Site' })).toBeTruthy();
-    expect(document.activeElement).toBe(within(panel).getByRole('heading', { name: 'Job Details' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Back to job table' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(document.activeElement).toBe(editButton);
 
-    fireEvent.click(within(panel).getByRole('button', { name: 'Close panel' }));
     openPanel('Edit Open Site');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -299,6 +402,20 @@ describe('management job table', () => {
       makeJob(1, { siteName: 'Bravo', address: '1 A Road', scheduledDate: '2099-12-20', status: 'returned' }),
     ];
     const header = (name: string) => screen.getByRole('button', { name }).closest('th');
+
+    it.each(['Manager', 'TeamLead'] as const)('sorts by the mobile Address control for %s without changing to site order', (role) => {
+      renderList(JOBS, { role });
+      fireEvent.click(screen.getByRole('button', { name: 'Address', exact: true }));
+      expect(rowNames()).toEqual(['Bravo', 'Charlie', 'alpha']);
+      expect(header('Location')?.getAttribute('aria-sort')).toBe('ascending');
+      expect(screen.getByRole('combobox', { name: 'Sort jobs' }).textContent).toContain('Location');
+      fireEvent.click(screen.getByRole('button', { name: 'Address', exact: true }));
+      expect(rowNames()).toEqual(['alpha', 'Charlie', 'Bravo']);
+      expect(header('Location')?.getAttribute('aria-sort')).toBe('descending');
+      fireEvent.click(screen.getByRole('button', { name: 'Address', exact: true }));
+      expect(rowNames()).toEqual(['Charlie', 'alpha', 'Bravo']);
+      expect(header('Location')?.getAttribute('aria-sort')).toBeNull();
+    });
 
     it('sorts A–Z, then Z–A, then returns to the default order when a header is clicked', () => {
       renderList(JOBS);
@@ -510,6 +627,79 @@ describe('filtering by team lead or surveyor', () => {
   function listedPeople(dialog: HTMLElement) {
     return within(dialog).queryAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
   }
+
+  it.each(['Manager', 'TeamLead'] as const)(
+    'shows the union of two %s assignees across pages and resets a later page on apply',
+    (role) => {
+      const people = ['Alana', 'Bilal', 'Cora'];
+      const jobs = Array.from({ length: 36 }, (_, index) => {
+        const name = people[index % people.length];
+        return makeJob(index + 1, {
+          siteName: `Site ${String(index + 1).padStart(2, '0')}`,
+          ...(role === 'Manager' ? { assigneeName: name } : { latestSurveyorName: name }),
+        });
+      });
+      const users: User[] = people.map((name, index) => ({
+        id: String(index + 100), name, role: role === 'Manager' ? 'TeamLead' : 'Surveyor',
+      }));
+      renderList(jobs, { role, users, search: '?page=3&sort=site' });
+      expect(screen.getByText('Showing 21 – 30 of 36')).toBeTruthy();
+      fireEvent.click(checkbox('Select Site 21'));
+
+      let dialog = openFilter();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Alana' }));
+      const search = within(dialog).getByRole('textbox', {
+        name: role === 'Manager' ? 'Search team leads' : 'Search surveyors',
+      });
+      fireEvent.change(search, { target: { value: 'Bilal' } });
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Bilal' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+      const expected = jobs.filter((_, index) => index % 3 !== 2).map((job) => job.siteName);
+      expect(screen.getByText('Showing 1 – 10 of 24')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Page 1 of 3' }).getAttribute('aria-current')).toBe('page');
+      expect(rowNames()).toEqual(expected.slice(0, 10));
+      expect(screen.getByRole('button', { name: 'Assign' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(screen.getByText('Showing 11 – 20 of 24')).toBeTruthy();
+      expect(rowNames()).toEqual(expected.slice(10, 20));
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(screen.getByText('Showing 21 – 24 of 24')).toBeTruthy();
+      expect(rowNames()).toEqual(expected.slice(20));
+
+      dialog = openFilter('Filters, 2 active');
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Alana' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+      expect(screen.getByText('Showing 1 – 10 of 12')).toBeTruthy();
+      expect(rowNames()).toEqual(jobs.filter((_, index) => index % 3 === 1).slice(0, 10).map((job) => job.siteName));
+      fireEvent.change(screen.getByPlaceholderText('Search sites or address'), { target: { value: 'Site 3' } });
+      expect(rowNames()).toEqual(['Site 32', 'Site 35']);
+      expect(screen.getByText('Showing 1 – 2 of 2')).toBeTruthy();
+    },
+  );
+
+  it.each(['Manager', 'TeamLead'] as const)(
+    'combines %s multi-select with the status scope, search and descending sort',
+    (role) => {
+      const jobs = Array.from({ length: 24 }, (_, index) => makeJob(index + 1, {
+        siteName: `Building ${String(index + 1).padStart(2, '0')}`,
+        status: index < 18 ? 'new' : 'returned',
+        ...(role === 'Manager'
+          ? { assigneeName: index % 2 ? 'Bilal' : 'Alana' }
+          : { latestSurveyorName: index % 2 ? 'Bilal' : 'Alana' }),
+      }));
+      renderList(jobs, { role, filter: 'new', search: '?q=Building&sort=site&dir=desc&page=2' });
+      expect(screen.getByText('Showing 11 – 18 of 18')).toBeTruthy();
+      const dialog = openFilter();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Alana' }));
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Bilal' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+      expect(screen.getByText('Showing 1 – 10 of 18')).toBeTruthy();
+      expect(rowNames()).toEqual(jobs.slice(0, 18).reverse().slice(0, 10).map((job) => job.siteName));
+      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      expect(rowNames()).toEqual(jobs.slice(0, 18).reverse().slice(10).map((job) => job.siteName));
+    },
+  );
 
   it('shows only the jobs of the ticked team leads, and Reset All removes the filter', () => {
     renderList(JOBS, { role: 'Manager', users: USERS });

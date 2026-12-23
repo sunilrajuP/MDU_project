@@ -2,7 +2,7 @@
 @use '../../../styles/mixins' as *;
 
 // Figma "My Jobs · Mobile · Table" (390 wide): rows 12px from the frame edge, 10px between columns,
-// Scheduled Date 96 and Action 42 wide, the site column takes the rest.
+// Scheduled Date 96 and a touch-sized Action column; the site column takes the rest.
 // The layout follows the table's own width (container queries), like the Manager job table.
 $table-medium: 720px; // splits Site Name / Site Address, adds Status and names the action
 $table-wide: 900px; // adds Assigned Date
@@ -10,8 +10,8 @@ $edge: $space-3;
 $column-gap: 10px;
 $header-height: 44px;
 $row-height: 72px;
-$action-width: 42px;
-$action-height: 36px;
+$action-width: $touch-target-min;
+$action-height: $touch-target-min;
 
 .frame {
   container: surveyor-jobs / inline-size;
@@ -139,7 +139,6 @@ $action-height: 36px;
 
 // In its own column the address has less width than under the site name, so it wraps to two lines.
 .addressColumn {
-  align-items: flex-start;
   margin-top: 0;
   line-height: 1.2;
 
@@ -190,6 +189,7 @@ $action-height: 36px;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  width: 100%;
   min-width: $action-width;
   height: $action-height;
   padding: 0;

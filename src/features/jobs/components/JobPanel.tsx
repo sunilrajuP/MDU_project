@@ -23,13 +23,15 @@ interface JobPanelProps {
   onClose: () => void;
   /** Called after an edit is saved. The panel has already switched back to Job Details. */
   onSaved?: (saved: Job) => void;
+  /** Applies the originating list's row edit permission to the mobile details action. */
+  mayEdit?: (job: Job) => boolean;
 }
 
 /**
  * Side panel opened from a job table row (Figma "Job panel"): "View More" opens Job Details, "Edit Job" opens the
- * Edit Job form. Back and Update return to Job Details; Cancel and Close dismiss the panel.
+ * Edit Job form. Update returns to Job Details; Back, Cancel and Close dismiss the panel.
  */
-export function JobPanel({ jobRef, mode, onModeChange, onClose, onSaved }: Readonly<JobPanelProps>) {
+export function JobPanel({ jobRef, mode, onModeChange, onClose, onSaved, mayEdit }: Readonly<JobPanelProps>) {
   const job = useAppSelector((state) => selectJobByJobRefOrId(state, jobRef));
   const actor = useAppSelector(selectCurrentActor);
   const editing = mode === 'edit';
@@ -46,6 +48,11 @@ export function JobPanel({ jobRef, mode, onModeChange, onClose, onSaved }: Reado
     content = (
       <SidePanelBody>
         <JobDetailsContent job={job} />
+        {mayEdit?.(job) && (
+          <div className={styles.mobileEdit}>
+            <Button type="button" onClick={() => onModeChange('edit')}>Edit Job</Button>
+          </div>
+        )}
       </SidePanelBody>
     );
   } else if (actor && canEditJob(actor, job)) {
@@ -53,7 +60,7 @@ export function JobPanel({ jobRef, mode, onModeChange, onClose, onSaved }: Reado
       <EditJobForm
         key={job.id}
         job={job}
-        onBack={showDetails}
+        onBack={onClose}
         onCancel={onClose}
         onSaved={(saved) => {
           showDetails();
@@ -64,7 +71,7 @@ export function JobPanel({ jobRef, mode, onModeChange, onClose, onSaved }: Reado
   } else {
     content = (
       <SidePanelBody>
-        <BackButton onClick={showDetails} />
+        <BackButton onClick={onClose} />
         <p className={styles.message} role="alert">
           This job is locked for review, or you do not have permission to edit it.
         </p>
@@ -112,7 +119,7 @@ function EditJobForm({ job, onBack, onCancel, onSaved }: Readonly<EditJobFormPro
 
 function BackButton({ onClick, disabled }: Readonly<{ onClick: () => void; disabled?: boolean }>) {
   return (
-    <button type="button" className={styles.back} onClick={onClick} disabled={disabled} aria-label="Back to Job Details">
+    <button type="button" className={styles.back} onClick={onClick} disabled={disabled} aria-label="Back to job table">
       <ChevronLeft size={15} aria-hidden="true" />
       Back
     </button>

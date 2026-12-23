@@ -98,6 +98,8 @@ export function ManagerLayout() {
         bottomNavItems={bottomNavItems}
         onSignOut={handleSignOut}
         signingOut={signingOut}
+        sidebarDesktopOnly
+        tabletTouchNav
       >
         {signOutError && <p role="alert">{signOutError}</p>}
         <Outlet />

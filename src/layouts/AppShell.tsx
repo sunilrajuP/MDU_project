@@ -23,6 +23,8 @@ interface AppShellProps {
   signingOut?: boolean;
   /** Show the sidebar on desktop only; tablet and mobile use the bottom navigation. */
   sidebarDesktopOnly?: boolean;
+  /** Use management tablet navigation through its wider breakpoint and on larger touch devices. */
+  tabletTouchNav?: boolean;
   /** Optional element (e.g. a back arrow) rendered before the page title. */
   titleLeading?: ReactNode;
 }
@@ -37,11 +39,12 @@ export function AppShell({
   onSignOut,
   signingOut = false,
   sidebarDesktopOnly = false,
+  tabletTouchNav = false,
   titleLeading,
   children,
 }: PropsWithChildren<AppShellProps>) {
   return (
-    <div className={[styles.shell, sidebarDesktopOnly ? styles.sidebarDesktopOnly : ''].join(' ')}>
+    <div className={[styles.shell, sidebarDesktopOnly ? styles.sidebarDesktopOnly : '', tabletTouchNav ? styles.tabletTouchNav : ''].join(' ')}>
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
           <span className={styles.brandMark}>

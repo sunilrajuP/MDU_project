@@ -111,6 +111,7 @@ $z-index-dialog: 300;
 // Breakpoints (min-width)
 $breakpoint-tablet: 768px;
 $breakpoint-desktop: 1024px;
+$breakpoint-management-desktop: 1280px;
 
 // Layout
 $sidebar-width: clamp(248px, 24vw, 288px);
@@ -121,6 +122,7 @@ $account-trigger-max-width: 10rem;
 $account-trigger-max-width-tablet: 12rem;
 $calendar-max-width: 22rem;
 $surveyor-job-card-height: 178px;
+$job-table-phone-row-height: 72px;
 $account-menu-min-width: 12rem;
 $border-width-default: 1px;
 $brand-mark-size: 32px;

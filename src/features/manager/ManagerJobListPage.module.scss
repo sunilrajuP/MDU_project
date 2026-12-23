@@ -12,6 +12,10 @@ $sort-width-desktop: 257px;
   flex-direction: column;
   gap: $space-3;
 
+  @media (max-width: #{$breakpoint-tablet - 1px}) {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   @include tablet-up {
     gap: $space-6;
   }

@@ -22,7 +22,7 @@ const HINT: Record<'alphabetical' | 'date', Record<SortDirection | 'none', strin
 
 /**
  * A sortable column header's label. Put it in the <th> and set `aria-sort` on the <th> to the same direction.
- * The arrow points down for ascending (A–Z, earliest first) and wraps under the label in a narrow column.
+ * The arrow points down for ascending (A–Z, earliest first) and stays beside a wrapping label.
  */
 export function SortButton({ children, direction, order = 'alphabetical', onClick }: Readonly<SortButtonProps>) {
   let Icon = ArrowUpDown;
@@ -36,7 +36,7 @@ export function SortButton({ children, direction, order = 'alphabetical', onClic
       title={HINT[order][direction ?? 'none']}
       onClick={onClick}
     >
-      {children}
+      <span className={styles.label}>{children}</span>
       <Icon className={styles.icon} size={13} aria-hidden="true" />
     </button>
   );
