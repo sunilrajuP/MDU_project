@@ -487,9 +487,9 @@ export const surveyorApi = createApi({
       sectionId: number;
       cards: SurveyCardAnswers[];
     }>({
-      async queryFn({ jobId, userId, sessionId, sectionId, cards }, { dispatch }) {
+      async queryFn({ jobId, userId, sessionId, cards }, { dispatch }) {
         const result = await apiRequest<unknown>(
-          `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/sections/${encodeURIComponent(String(sectionId))}/answers`,
+          `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/answers`,
           dispatch,
           {
             method: 'PUT',
