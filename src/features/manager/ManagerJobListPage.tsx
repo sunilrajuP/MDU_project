@@ -379,6 +379,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
 
       {pageJobs.length > 0 && (
         <JobTable
+          managementRole={actor?.role}
           sort={sort === 'created' ? undefined : { key: sort, direction }}
           onSort={sortByColumn}
           selection={{ state: pageSelection, disabled: pageSelectable.length === 0, onToggleAll: togglePage }}
@@ -419,6 +420,7 @@ function JobList({ filter }: { filter: StatusFilterKey }) {
           onModeChange={(mode) => setPanel((current) => (current ? { ...current, mode } : current))}
           onClose={() => setPanel(null)}
           onSaved={handleSaved}
+          mayEdit={isSelectable}
         />
       )}
 

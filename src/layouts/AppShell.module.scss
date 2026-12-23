@@ -389,7 +389,7 @@
   }
 }
 
-// Opt-in (Surveyor): between tablet and desktop, hide the sidebar and keep the bottom navigation.
+// Opt-in: between tablet and desktop, hide the sidebar and keep the bottom navigation.
 @media (min-width: $breakpoint-tablet) and (max-width: #{$breakpoint-desktop - 1px}) {
   .sidebarDesktopOnly {
     flex-direction: column;
@@ -431,5 +431,38 @@
       padding: $space-2 $space-5 $space-5;
       background: $color-surface-muted;
     }
+  }
+}
+
+@media (min-width: $breakpoint-tablet) and (max-width: #{$breakpoint-desktop - 1px}) {
+  .sidebarDesktopOnly:has(.content > [data-layout='dashboard']) .content {
+    padding-bottom: calc(#{$bottom-nav-height} + #{$space-6} + env(safe-area-inset-bottom));
+  }
+}
+
+@include management-tablet {
+  .tabletTouchNav {
+    flex-direction: column;
+
+    .sidebar {
+      display: none;
+    }
+
+    .main {
+      margin-left: 0;
+      width: 100%;
+    }
+
+    .content {
+      padding-bottom: calc(#{$bottom-nav-height} + #{$space-6} + env(safe-area-inset-bottom));
+    }
+
+    .bottomNav {
+      display: flex;
+    }
+  }
+
+  .tabletTouchNav:has(.content > [data-layout='dashboard']) .content {
+    padding-bottom: calc(#{$bottom-nav-height} + #{$space-6} + env(safe-area-inset-bottom));
   }
 }

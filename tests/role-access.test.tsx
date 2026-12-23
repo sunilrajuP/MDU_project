@@ -14,6 +14,7 @@ import authReducer, { authHydrated } from '@/features/auth/authSlice';
 import jobsReducer, { jobsHydrated } from '@/features/jobs/jobsSlice';
 import { scopeJobsToActor } from '@/features/jobs/jobStatus';
 import { assignJobLocalFirst, createJob, editJob } from '@/features/jobs/jobsThunks';
+import shellStyles from '@/layouts/AppShell.module.scss';
 import teamReducer, { usersHydrated } from '@/features/teamlead/teamSlice';
 import type { Job, Role } from '@/types/domain';
 
@@ -89,6 +90,14 @@ async function signInAs(role: Role) {
 }
 
 describe('role login and roster selection', () => {
+  it.each(['Manager', 'TeamLead'] as const)('enables bottom navigation on touch tablets for %s', async (role) => {
+    await signInAs(role);
+    renderRoute('/dashboard');
+    const nav = await screen.findByRole('navigation', { name: role === 'TeamLead' ? 'Team Lead' : 'Manager' });
+    expect(nav.parentElement?.classList.contains(shellStyles.sidebarDesktopOnly)).toBe(true);
+    expect(nav.parentElement?.classList.contains(shellStyles.tabletTouchNav)).toBe(true);
+  });
+
   it.each([
     ['TEAM_LEAD', 'TeamLead'],
     ['TEAMLEAD', 'TeamLead'],

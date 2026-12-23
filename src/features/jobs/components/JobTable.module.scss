@@ -4,9 +4,11 @@
 // "New Design" Total Sites table (Figma 196:210 desktop, 200:634 tablet, 204:942 mobile).
 // The table adapts to its own width rather than the viewport, because the sidebar takes a different
 // share of the screen at each breakpoint:
-//   below 720px    mobile frame:  checkbox, Job Title, Date, status dot, icon-only actions
-//   720px and up   tablet frame:  every column (Created By from 900px), status dot, stacked actions
-//   1280px and up  desktop frame: status pill, actions side by side
+//   below 720px    compact frame: checkbox, Job Title, Date, icon-only actions
+//   720px and up   medium frame: additional columns and stacked actions
+//   1280px and up  wide frame: status pill, actions side by side
+// Phones use a viewport-scoped site/address layout below; management tablets retain the container layout.
+// Phones and management tablets hide the status column and colour the date instead.
 $table-medium: 720px;
 $table-medium-full: 900px;
 $table-wide: 1280px;
@@ -68,11 +70,12 @@ $status-dot-size: 12px;
   }
 }
 
-// The Date and Status columns are narrow below the desktop width (Status is 40px on mobile), so their headers may
-// wrap: the sort arrow then sits under the label instead of being cut off.
+// Narrow headers may wrap their labels while keeping the sort arrow alongside.
 .table th.colDate,
 .table th.colStatus {
   white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .labelLong {
@@ -96,9 +99,15 @@ $status-dot-size: 12px;
   width: 40px;
 }
 
-// Edit pencil + details chevron (Figma mobile shows only the chevron; the pencil keeps editing reachable).
+// Compact tables retain both actions outside the phone-specific layout.
 .colActions {
   width: 76px;
+}
+
+.mobileSiteLabel,
+.mobileActionLabel,
+.mobileAddress {
+  display: none;
 }
 
 // Checkbox column (Figma "Select"): the whole cell is the click target. The doubled class outranks the
@@ -181,6 +190,39 @@ $status-dot-size: 12px;
   font-size: $font-size-xs;
 }
 
+.mobileStatusLabel {
+  display: none;
+}
+
+@media (max-width: #{$breakpoint-management-desktop - 1px}),
+  (min-width: $breakpoint-management-desktop) and (hover: none) and (pointer: coarse) {
+  .table .colStatus,
+  .table .status {
+    display: none;
+  }
+
+  .mobileStatusLabel {
+    position: absolute;
+    display: inline;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .date[data-status='new'],
+  .date[data-status='YetToAssign'] { color: $color-pill-neutral-text; }
+  .date[data-status='assigned_teamlead'],
+  .date[data-status='assigned_surveyor'] { color: $color-pill-not-started-text; }
+  .date[data-status='in_progress'] { color: $color-pill-progress-text; }
+  .date[data-status='submitted'],
+  .date[data-status='pending_qc'] { color: $color-pill-qc-text; }
+  .date[data-status='returned'] { color: $color-pill-returned-text; }
+  .date[data-status='approved'] { color: $color-pill-approved-text; }
+  .date[data-status='overdue'] { color: $color-pill-overdue-text; }
+}
+
 .unassigned {
   color: $color-pill-neutral-text;
 }
@@ -241,8 +283,8 @@ $status-dot-size: 12px;
   overflow-wrap: anywhere;
 }
 
-// Below the desktop width the status is a dot in the status colour. The label stays in the DOM (font-size 0)
-// so assistive technology still announces it. `> span` is the root element rendered by <StatusBadge>.
+// In narrower tables where the status is visible, show a dot with its label available to assistive technology.
+// `> span` is the root element rendered by <StatusBadge>.
 @container job-table (width < #{$table-wide}) {
   .table .colStatus,
   .table .status {
@@ -270,13 +312,17 @@ $status-dot-size: 12px;
   gap: $space-1;
 }
 
+.tabletActionLabels {
+  display: none;
+}
+
 .action {
   @include focus-visible-ring;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 32px; // icon-only on mobile: keep a usable touch area inside the 52px row
+  min-width: 32px;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -296,7 +342,7 @@ $status-dot-size: 12px;
   }
 }
 
-// Mobile: the details chevron sits at the row edge, after the edit pencil.
+// Compact tables place the edit pencil before the details chevron.
 .editAction {
   order: -1;
 }
@@ -452,6 +498,149 @@ $status-dot-size: 12px;
 
   .action {
     font-size: $font-size-table-cell;
+  }
+}
+
+@include management-tablet {
+  .card[data-management-role='Manager'] .colSurveyor,
+  .card[data-management-role='TeamLead'] .colLead {
+    display: none;
+  }
+
+  .table .colActions {
+    width: $touch-target-min * 4;
+  }
+
+  .actionsLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tabletActionLabels,
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: $space-1;
+    align-items: center;
+  }
+
+  .action {
+    justify-content: flex-start;
+    min-width: 0;
+    min-height: $touch-target-min;
+    font-size: $font-size-xs;
+  }
+
+  .actionText {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+
+  .editAction {
+    order: 0;
+  }
+}
+
+@media (max-width: #{$breakpoint-tablet - 1px}) {
+  .card:is([data-management-role='Manager'], [data-management-role='TeamLead']) {
+    .table th,
+    .table td {
+      padding-right: $space-1;
+      padding-left: $space-1;
+    }
+
+    .table th {
+      height: $header-height;
+    }
+
+    .table td {
+      height: $job-table-phone-row-height;
+      padding-top: $space-2;
+      padding-bottom: $space-2;
+    }
+
+    .table .selectCell.selectCell {
+      padding: 0;
+    }
+
+    .table th.colSite {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    .desktopSiteLabel,
+    .desktopActionLabel,
+    .labelShort,
+    .optional,
+    .creatorColumn,
+    .editAction {
+      display: none;
+    }
+
+    .mobileSiteLabel,
+    .mobileActionLabel,
+    .labelLong {
+      display: inline;
+    }
+
+    .mobileAddress {
+      display: block;
+      min-width: 0;
+      margin-top: $space-1;
+    }
+
+    .colDate {
+      width: $touch-target-min * 2;
+    }
+
+    .colSelect {
+      width: $touch-target-min - $space-1;
+    }
+
+    .colActions {
+      width: $touch-target-min + $space-2;
+    }
+
+    .actionsLabel {
+      position: static;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+
+    .actions {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-end;
+      gap: $space-1;
+    }
+
+    .actionText {
+      position: absolute;
+      width: $border-width-default;
+      height: $border-width-default;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .action {
+      min-width: $touch-target-min;
+      min-height: $touch-target-min;
+      border: $border-width-default solid $color-border;
+      border-radius: $radius-sm;
+    }
   }
 }
 

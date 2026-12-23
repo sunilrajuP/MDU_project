@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, MapPin, Pencil } from 'lucide-react';
-import type { Job } from '@/types/domain';
+import type { Job, Role } from '@/types/domain';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { SortButton } from '@/components/ui/SortButton';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -8,6 +8,7 @@ import { getDisplayJobStatus } from '@/features/jobs/jobStatus';
 import type { ColumnSort } from '@/features/jobs/sorting';
 import { useJobSummary } from '@/features/jobs/useJobSummary';
 import { formatDate } from '@/utils/date';
+import { getStatusLabel } from '@/utils/jobStatusLabel';
 import styles from './JobTable.module.scss';
 
 /** The header "select all" box: it covers the selectable rows of the page on screen. */
@@ -29,6 +30,7 @@ export interface JobRowSelection {
 export type JobTableSortColumn = 'site' | 'address' | 'schedule' | 'status';
 
 interface JobTableProps {
+  managementRole?: Role;
   /** The column the rows are sorted by. Omit for the default order. */
   sort?: ColumnSort<JobTableSortColumn>;
   /** Called when a sortable header is clicked; without it the headers are plain text. */
@@ -41,7 +43,7 @@ interface JobTableProps {
   children: ReactNode;
 }
 
-export function JobTable({ sort, onSort, selection, footer, children }: Readonly<JobTableProps>) {
+export function JobTable({ managementRole, sort, onSort, selection, footer, children }: Readonly<JobTableProps>) {
   const sortedBy = (column: JobTableSortColumn) => (sort?.key === column ? sort.direction : undefined);
   const sortable = (column: JobTableSortColumn, label: ReactNode) => (onSort
     ? (
@@ -52,7 +54,7 @@ export function JobTable({ sort, onSort, selection, footer, children }: Readonly
     : label);
 
   return (
-    <div className={styles.card}>
+    <div className={styles.card} data-management-role={managementRole}>
       <table className={styles.table}>
         <thead>
           <tr>
@@ -69,7 +71,12 @@ export function JobTable({ sort, onSort, selection, footer, children }: Readonly
                 </label>
               </th>
             )}
-            <th scope="col" aria-sort={sortedBy('site')}>{sortable('site', 'Job Title')}</th>
+            <th scope="col" className={styles.colSite} aria-sort={sortedBy('site')}>
+              <span className={styles.desktopSiteLabel}>{sortable('site', 'Job Title')}</span>
+              <span className={styles.mobileSiteLabel}>
+                {sortable('site', 'Site Name')} / {sortable('address', 'Address')}
+              </span>
+            </th>
             <th scope="col" className={`${styles.optional} ${styles.colLocation}`} aria-sort={sortedBy('address')}>
               {sortable('address', 'Location')}
             </th>
@@ -86,7 +93,13 @@ export function JobTable({ sort, onSort, selection, footer, children }: Readonly
             <th scope="col" className={styles.colStatus} aria-sort={sortedBy('status')}>{sortable('status', 'Status')}</th>
             <th scope="col" className={`${styles.creatorColumn} ${styles.colCreator}`}>Created By</th>
             <th scope="col" className={styles.colActions}>
-              <span className={styles.actionsLabel}>Actions</span>
+              <span className={styles.actionsLabel}>
+                <span className={styles.desktopActionLabel}>Actions</span>
+                <span className={styles.mobileActionLabel}>Action</span>
+              </span>
+              <span className={styles.tabletActionLabels} aria-hidden="true">
+                <span>View More</span><span>Edit</span>
+              </span>
             </th>
           </tr>
         </thead>
@@ -122,6 +135,7 @@ export function JobTableRow({
   const { displayAddress, creatorName, leadName, overdue, locked } = useJobSummary(job, { assigneeTeamLead, createdByName });
   const surveyorName = latestSurveyorName ?? 'Unassigned';
   const creator = creatorName ?? 'Not available';
+  const displayStatus = getDisplayJobStatus(job);
 
   return (
     <tr className={`${styles.row} ${selection?.checked ? styles.rowSelected : ''}`}>
@@ -139,11 +153,12 @@ export function JobTableRow({
       )}
       <td>
         <span className={styles.siteName} title={job.siteName}>{job.siteName}</span>
+        <span className={styles.mobileAddress}><AddressCell address={displayAddress} /></span>
       </td>
       <td className={styles.optional}>
         <AddressCell address={displayAddress} />
       </td>
-      <td className={styles.optional}>
+      <td className={`${styles.optional} ${styles.colLead}`}>
         <span
           className={`${styles.value} ${leadName === 'Unassigned' ? styles.unassigned : ''}`}
           title={`Lead: ${leadName}`}
@@ -151,7 +166,7 @@ export function JobTableRow({
           {leadName}
         </span>
       </td>
-      <td className={styles.optional}>
+      <td className={`${styles.optional} ${styles.colSurveyor}`}>
         <span
           className={`${styles.value} ${latestSurveyorName ? '' : styles.unassigned}`}
           title={`Surveyor: ${surveyorName}`}
@@ -160,12 +175,14 @@ export function JobTableRow({
         </span>
       </td>
       <td>
-        <span className={`${styles.value} ${styles.date} ${overdue ? styles.overdue : ''}`}>
+        <span className={`${styles.value} ${styles.date} ${overdue ? styles.overdue : ''}`}
+          data-status={displayStatus} title={getStatusLabel(displayStatus)}>
+          <span className={styles.mobileStatusLabel}>{getStatusLabel(displayStatus)}: </span>
           {job.scheduledDate ? formatDate(job.scheduledDate) : 'Unscheduled'}
         </span>
       </td>
       <td className={styles.status}>
-        <StatusBadge status={getDisplayJobStatus(job)} />
+        <StatusBadge status={displayStatus} />
       </td>
       <td className={styles.creatorColumn}>
         <span className={styles.creator} title={`Created by: ${creator}`}>{creator}</span>

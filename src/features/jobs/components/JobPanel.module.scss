@@ -8,6 +8,17 @@ $control-height: 46px;
 $control-radius: 9px;
 $comments-min-height: 108px;
 
+.mobileEdit {
+  display: none;
+}
+
+@media (max-width: #{$breakpoint-tablet - 1px}) {
+  .mobileEdit {
+    display: flex;
+    margin-top: $space-4;
+  }
+}
+
 .back {
   @include focus-visible-ring;
   display: inline-flex;
