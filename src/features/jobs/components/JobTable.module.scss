@@ -134,6 +134,7 @@ $status-dot-size: 12px;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+  padding: $space-2 $space-2; 
 }
 
 .row {
