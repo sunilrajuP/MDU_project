@@ -32,6 +32,7 @@ textarea {
 @media (hover: hover) {
   button:not(:disabled):hover {
     filter: brightness(1.15);
+    padding: $space-1 $space-1;
   }
 
   button:not(:disabled):not(:focus-visible):hover {
