@@ -1535,6 +1535,9 @@ describe('backend survey runbook', () => {
     if (connection === 'online') {
       expect(fetchMock).toHaveBeenCalledWith('/api/jobs/6/survey-start', expect.objectContaining({ method: 'POST', body: '6' }));
     }
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Site Information' }));
+    expect(await screen.findByRole('heading', { name: 'Site Information' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Test Site' })).toBeTruthy();
   });
 
   it('starts or resumes the survey before loading the runbook', async () => {

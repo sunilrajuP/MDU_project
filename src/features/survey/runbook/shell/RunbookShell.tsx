@@ -23,7 +23,7 @@ interface RunbookShellProps {
  * The runbook's own frame: back arrow, title, connection status and account header, content column,
  * anchored Continue button and the bottom bar. It deliberately does not use the AppShell app bar.
  */
-export function RunbookShell({ onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
+export function RunbookShell({ jobRef, onContinue, continueDisabled, children }: Readonly<PropsWithChildren<RunbookShellProps>>) {
   const navigate = useNavigate();
   const { name } = useAppSelector(selectAuth);
   const { signOut, signingOut, signOutError } = useSignOut();
@@ -56,7 +56,7 @@ export function RunbookShell({ onContinue, continueDisabled, children }: Readonl
       </aside>
 
       <header className={styles.header}>
-        <button type="button" className={styles.back} onClick={() => navigate(PATHS.SURVEYOR_ROOT)} aria-label="Back to My Jobs">
+        <button type="button" className={styles.back} onClick={() => navigate(PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE, { state: { jobRef } })} aria-label="Back to Site Information">
           <ArrowLeft size={22} aria-hidden="true" />
         </button>
         <h1 className={styles.title}>Survey Runbook</h1>

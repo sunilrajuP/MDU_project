@@ -17,7 +17,7 @@ describe('Runbook shell (seeded in-progress job)', () => {
   it('uses its own header with a back arrow and the real connection pill', async () => {
     renderRunbook();
     expect(await screen.findByRole('heading', { level: 1, name: 'Survey Runbook' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Back to My Jobs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to Site Information' })).toBeTruthy();
     expect(screen.getByText('Online')).toBeTruthy();
 
     act(() => setSimulatedOffline(true));
