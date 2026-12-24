@@ -78,10 +78,10 @@ describe('job routes', () => {
   it('retains the selected survey job across navigation and browser history', async () => {
     const memoryRouter = renderAt('Surveyor', '/survey');
     fireEvent.click(screen.getByRole('button', { name: 'Continue Survey for Site A' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
+    expect(memoryRouter.state.location.pathname).toBe(PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE);
     expect(screen.getByText('Selected job: A')).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'Open map' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/map');
+    expect(memoryRouter.state.location.pathname).toBe(PATHS.SURVEYOR_JOB_MAP_ROUTE);
     expect(screen.getByText('Selected job: A')).toBeTruthy();
 
     await act(() => memoryRouter.navigate('/survey'));

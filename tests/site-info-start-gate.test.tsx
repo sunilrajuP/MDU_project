@@ -86,6 +86,9 @@ describe('site information start gate', () => {
     page.unmount();
     const restored = renderFlow();
     expect(screen.getByRole('button', { name: 'Start Survey' })).toHaveProperty('disabled', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Start Survey' }));
+    expect(restored.router.state.location.pathname).toBe('/survey/runbook');
+    expect(restored.router.state.location.state).toEqual({ jobRef: 'MDU-000020', startSurvey: true });
     restored.unmount();
     renderFlow('MDU-000021');
     expect(screen.getByRole('button', { name: 'Start Survey' })).toHaveProperty('disabled', true);

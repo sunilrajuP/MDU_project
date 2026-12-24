@@ -31,15 +31,15 @@ export function jobActionState(job: SurveyorJobSummary) {
 }
 
 /**
- * The card button. Not started jobs go through the Job Overview (location + contacts) first;
- * started and returned jobs resume straight in the runbook. Submitted jobs have no action.
+ * Start and Continue go through the Job Overview (location + contacts) first.
+ * Returned jobs go straight to rework; submitted jobs have no action.
  */
 export function jobAction(job: SurveyorJobSummary): JobAction | null {
   switch (job.status) {
     case 'not_started':
       return { label: 'Start Survey', to: PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE };
     case 'in_progress':
-      return { label: 'Continue Survey', to: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE };
+      return { label: 'Continue Survey', to: PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE };
     case 'returned':
       return { label: 'Rework', to: PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE };
     default:

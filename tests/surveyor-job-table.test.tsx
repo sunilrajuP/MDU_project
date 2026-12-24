@@ -28,6 +28,7 @@ const upcoming = makeJob({ jobRef: 'MDU-1', siteName: 'Town hall', address: 'Apa
 const overdue = makeJob({ jobRef: 'MDU-2', siteName: 'Russel tower', address: 'Cyber gateway', scheduledDate: daysFromToday(-2) });
 const started = makeJob({ jobRef: 'MDU-3', siteName: 'Lakeview', status: 'in_progress' });
 const submitted = makeJob({ jobRef: 'MDU-4', siteName: 'Myhomes', status: 'submitted' });
+const returned = makeJob({ jobRef: 'MDU-5', siteName: 'Northbank', status: 'returned' });
 
 function Opened() {
   const location = useLocation();
@@ -63,7 +64,7 @@ describe('surveyor job table', () => {
     expect(table.parentElement?.contains(screen.getByText('Page 1 of 1'))).toBe(true);
   });
 
-  it('opens a not started job on its overview and a started job in the runbook', () => {
+  it('opens both start and continue actions on Site Information', () => {
     const view = renderTable([upcoming, started]);
     fireEvent.click(screen.getByRole('button', { name: 'Start Survey for Town hall' }));
     expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} {"jobRef":"MDU-1","startSurvey":false}`)).toBeTruthy();
@@ -71,13 +72,19 @@ describe('surveyor job table', () => {
 
     renderTable([upcoming, started]);
     fireEvent.click(screen.getByRole('button', { name: 'Continue Survey for Lakeview' }));
-    expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE} {"jobRef":"MDU-3","startSurvey":true}`)).toBeTruthy();
+    expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} {"jobRef":"MDU-3","startSurvey":true}`)).toBeTruthy();
   });
 
   it('opens the job when its row is clicked', () => {
     renderTable([upcoming]);
     fireEvent.click(screen.getAllByText('Aparna Sarovar')[0]);
     expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} {"jobRef":"MDU-1","startSurvey":false}`)).toBeTruthy();
+  });
+
+  it('still opens returned jobs directly for rework', () => {
+    renderTable([returned]);
+    fireEvent.click(screen.getByRole('button', { name: 'Rework for Northbank' }));
+    expect(screen.getByText(`Opened ${PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE} {"jobRef":"MDU-5","startSurvey":true}`)).toBeTruthy();
   });
 
   it('asks the surveyor to contact their team lead instead of opening an overdue job', () => {

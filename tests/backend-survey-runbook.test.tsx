@@ -14,11 +14,15 @@ import { setSimulatedOffline } from '@/dev/devNetwork';
 import authReducer, { authHydrated } from '@/features/auth/authSlice';
 import * as imageUtils from '@/features/survey/capture/imageUtils';
 import { SurveyorJobCard } from '@/features/survey/jobs/SurveyorJobCard';
+import { SurveyorJobTable } from '@/features/survey/jobs/SurveyorJobTable';
+import { JobOverviewPage } from '@/features/survey/overview/JobOverviewPage';
 import { BackendRunbookPage } from '@/features/survey/runbook/BackendRunbookPage';
+import { PATHS } from '@/app/paths';
 import type { BackendSurvey, SurveyCardAnswers, SurveyItem } from '@/types/backendSurvey';
 import type { Job } from '@/types/domain';
 
 const session = { userId: '7', name: 'Surveyor', role: 'Surveyor' as const, accessToken: 'test-token' };
+vi.mock('@/features/survey/overview/SiteMap', () => ({ SiteMap: () => <div>Map</div> }));
 const createObjectURL = URL.createObjectURL;
 const revokeObjectURL = URL.revokeObjectURL;
 const windowCreateObjectURL = window.URL.createObjectURL;
@@ -1473,14 +1477,25 @@ describe('backend survey runbook', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('starts a session when continuing a survey from its job card', async () => {
+  it.each(['online', 'offline'] as const)('continues via Site Information and retains existing progress %s', async (connection) => {
+    const data = survey();
+    const answer = { itemId: 11, value: 'true', isFlagged: false, note: '' };
+    await backendSurveyRepo.receive('7', job.jobRef!, data);
+    await backendSurveyRepo.edit('7', job.jobRef!, 1, answer);
+    let online = true;
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
     const fetchMock = vi.fn(async (url: string) => {
+      if (!online) throw new TypeError('Network unavailable');
+      if (url === '/api/job/6') return Response.json({
+        id: 6, jobRef: job.jobRef, siteName: job.siteName, siteAddress: job.address, status: 'InProgress',
+      });
+      if (url.endsWith('/site-information')) return Response.json({});
       if (url.endsWith('/survey-start')) {
         return Response.json({ jobId: 6, status: 'InProgress', sessionId: 'session-1', startedAt: job.updatedAt, resumed: true });
       }
       if (url.endsWith('/questionnaire')) {
         return Response.json({
-          sections: survey().sections.map(({ items, ...section }) => ({ ...section, questions: items })),
+          sections: data.sections.map(({ items, ...section }) => ({ ...section, questions: items })),
         });
       }
       if (url.endsWith('/responses')) return Response.json({ responses: [] });
@@ -1491,19 +1506,35 @@ describe('backend survey runbook', () => {
       <Provider store={makeStore()}>
         <MemoryRouter initialEntries={['/survey']}>
           <Routes>
-            <Route path="/survey" element={<SurveyorJobCard job={{
+            <Route path="/survey" element={<SurveyorJobTable jobs={[{
               jobRef: job.jobRef!, siteName: job.siteName, address: job.address, status: 'in_progress',
               scheduledDate: '2026-01-01', progress: null, sync: { state: 'synced', lastSyncedAt: job.updatedAt }, returned: null,
-            }} />} />
-            <Route path="/survey/jobs/runbook" element={<BackendRunbookPage />} />
+            }]} />} />
+            <Route path={PATHS.SURVEYOR_JOB_OVERVIEW_ROUTE} element={<JobOverviewPage />} />
+            <Route path={PATHS.SURVEYOR_JOB_RUNBOOK_ROUTE} element={<BackendRunbookPage />} />
           </Routes>
         </MemoryRouter>
       </Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Continue Survey for Test Site' }));
-    expect(await screen.findByRole('button', { name: /WHS Check/, expanded: false })).toBeTruthy();
-    expect(await screen.findByRole('heading', { name: 'Test Site', level: 2 })).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith('/api/jobs/6/survey-start', expect.objectContaining({ method: 'POST', body: '6' }));
+    expect(await screen.findByRole('heading', { name: 'Site Information' })).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/survey-start'))).toBe(false);
+    const continueButton = await screen.findByRole('button', { name: 'Continue Survey' });
+    if (connection === 'offline') {
+      online = false;
+      fireEvent(window, new Event('offline'));
+    }
+    fireEvent.click(continueButton);
+    const section = await screen.findByRole('button', { name: /WHS Check/, expanded: false });
+    expect(within(section.closest('section')!).getByText('1 of 2 answered')).toBeTruthy();
+    fireEvent.click(section);
+    expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
+    expect(await backendSurveyRepo.get('7', job.jobRef!)).toMatchObject({
+      survey: { sessionId: 'session-1' }, pending: { '1:11': answer },
+    });
+    if (connection === 'online') {
+      expect(fetchMock).toHaveBeenCalledWith('/api/jobs/6/survey-start', expect.objectContaining({ method: 'POST', body: '6' }));
+    }
   });
 
   it('starts or resumes the survey before loading the runbook', async () => {
