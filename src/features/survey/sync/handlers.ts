@@ -111,21 +111,35 @@ const answers: Handler = async (record) => {
     const snapshot = draft ? JSON.stringify(draft) : undefined;
     const draftNeedsSync = snapshot !== undefined
       && current.syncedDrafts?.[`${current.survey.sessionId}:${section.id}`] !== snapshot;
-    // An explicit Save sends its own section even when nothing in it changed.
-    if (!pending.length && !draftNeedsSync && !priorities.has(section.id)) continue;
+    const nothingNew = !pending.length && !draftNeedsSync;
+    if (nothingNew && !priorities.has(section.id)) continue;
 
     const cards = cardsForSection(current, section.id);
+    const bodyHash = hashOf(cards);
+    // An explicit Save sends its own section even when nothing new is waiting — unless the server has already confirmed
+    // this very body. A failed or unconfirmed last send is never skipped: it is sent again.
+    if (nothingNew) {
+      const last = current.sends?.[`${current.survey.sessionId}:${section.id}`];
+      if (last?.confirmed && last.hash === bodyHash) continue;
+    }
     const response = await requestSaveBackendSurveyAnswers({
       jobId: current.survey.jobId, userId: record.userId, sessionId: current.survey.sessionId, sectionId: section.id, cards,
       base: current.survey,
-    }, dispatch, extraFor(record, `section-${section.id}-${hashOf(cards)}`));
-    if ('error' in response) { firstFailure ??= fail(response.error); continue; }
+    }, dispatch, extraFor(record, `section-${section.id}-${bodyHash}`));
+    if ('error' in response) {
+      await backendSurveyRepo.markSend(record.userId, record.jobRef, current.survey.sessionId, section.id, bodyHash, false);
+      firstFailure ??= fail(response.error);
+      continue;
+    }
     if (snapshot !== undefined) {
       await backendSurveyRepo.markDraftSynced(record.userId, record.jobRef, current.survey.sessionId, section.id, snapshot);
     }
     for (const card of cards) {
       current = await backendSurveyRepo.acknowledge(record.userId, record.jobRef, response.data, card.sectionId, card.answers);
     }
+    // What the server now holds for this section, as the device sees it: an unchanged Save matches it and is skipped.
+    await backendSurveyRepo.markSend(record.userId, record.jobRef, current.survey.sessionId, section.id,
+      hashOf(cardsForSection(current, section.id)), true);
   }
   if (firstFailure) return firstFailure;
   const stray = Object.keys(current.pending).some((key) => {
@@ -147,31 +161,50 @@ const siteInfo = (kind: 'siteInfo' | 'location' | 'progress'): Handler => async 
   else if (kind === 'location') changes = { latitude: record.payload.latitude, longitude: record.payload.longitude };
   else changes = { surveyProgress: record.payload.percent };
 
+  // The server already holds this percentage (confirmed by an earlier send): nothing to send. A different percent
+  // queued in between replaces this entry, and a send that is still running only sets the marker once it succeeds.
+  if (kind === 'progress' && await siteInfoStore.progressConfirmed(record.userId, jobId) === record.payload.percent) return OK;
+
   let serverChanged = false;
+  let saved: SiteInformationDto | undefined; // the PUT reply, only when it is the full, current record
   const result = await updateSiteInformation(jobId, dispatch, changes, record.userId, {
     ...extraFor(record, hashOf(changes)),
     inspectCurrent: (server) => {
       // Last write wins, but if the server record differs from what this device downloaded, say so.
       serverChanged = !!server && !!stored?.baseHash && fingerprint(server) !== stored.baseHash;
     },
+    onSaved: (reply) => { saved = reply; },
   });
   if ('error' in result) return fail(result.error);
 
+  // One read at most after the write (uncached): it proves the location was stored and refreshes the base copy.
+  // It is skipped when the PUT reply already is the full record, and for a pin it must also hold the new coordinates.
+  const readBack = () =>
+    apiRequest<SiteInformationDto>(`/api/jobs/${jobId}/site-information`, dispatch, { method: 'GET', preserveSession: true }, record.userId);
+  let latest = saved as SiteInformationDto | undefined;
+  const { latitude, longitude } = record.payload as { latitude: number; longitude: number };
+  const storedPin = (dto: SiteInformationDto | undefined) => !!dto && typeof dto.latitude === 'number' && typeof dto.longitude === 'number'
+    && Math.abs(dto.latitude - latitude) <= 1e-6 && Math.abs(dto.longitude - longitude) <= 1e-6;
   if (kind === 'location') {
-    const check = await apiRequest<SiteInformationDto>(`/api/jobs/${jobId}/site-information`, dispatch, { method: 'GET', preserveSession: true }, record.userId);
-    if ('error' in check) return fail(check.error);
-    const { latitude, longitude } = record.payload as { latitude: number; longitude: number };
-    if (typeof check.data.latitude !== 'number' || typeof check.data.longitude !== 'number'
-        || Math.abs(check.data.latitude - latitude) > 1e-6 || Math.abs(check.data.longitude - longitude) > 1e-6) {
-      return { kind: 'reject', status: 422, message: 'The server accepted the request but did not store the new coordinates.' };
+    if (!storedPin(latest)) {
+      const check = await readBack();
+      if ('error' in check) return fail(check.error);
+      latest = check.data;
+      if (!storedPin(latest)) {
+        return { kind: 'reject', status: 422, message: 'The server accepted the request but did not store the new coordinates.' };
+      }
     }
   }
   if (serverChanged) {
     await flagConflict(record.jobRef, kind,
       'The server copy of this job changed after it was downloaded. Your saved changes were sent and replace matching fields.');
   }
-  const after = await apiRequest<SiteInformationDto>(`/api/jobs/${jobId}/site-information`, dispatch, { method: 'GET', preserveSession: true }, record.userId);
-  if ('data' in after) await siteInfoStore.setBase(jobId, after.data);
+  if (!latest) {
+    const after = await readBack();
+    if ('data' in after) latest = after.data;
+  }
+  if (latest) await siteInfoStore.setBase(jobId, latest);
+  if (kind === 'progress') await siteInfoStore.setProgressConfirmed(record.userId, jobId, record.payload.percent as number);
   dispatch(surveyorApi.util.invalidateTags([{ type: 'SiteInfo', id: record.jobRef }, { type: 'SurveyorJob', id: record.jobRef }]));
   return OK;
 };

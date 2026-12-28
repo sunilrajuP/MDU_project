@@ -75,6 +75,11 @@ export interface BackendSurveyRecord {
   archivedUnitDrafts?: LocalUnitDraft[];
   /** `${sessionId}:${sectionId}` -> JSON of the last per-floor draft the server confirmed. */
   syncedDrafts?: Record<string, string>;
+  /**
+   * `${sessionId}:${sectionId}` -> the last answers body sent for that section: its hash, and whether the server confirmed
+   * it. An unchanged explicit Save is skipped only when `confirmed` and the hash is still the current body.
+   */
+  sends?: Record<string, { hash: string; confirmed: boolean }>;
   /** Embedded outbox; no new stores/indexes. Retained until this exact revision is acknowledged. */
   pendingFloorConfiguration?: {
     revision: string;

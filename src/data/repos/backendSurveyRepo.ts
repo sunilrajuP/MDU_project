@@ -96,6 +96,7 @@ export const backendSurveyRepo = {
         archivedUnitDrafts: existing?.archivedUnitDrafts,
         pendingFloorConfiguration: existing?.pendingFloorConfiguration,
         syncedDrafts: existing?.survey.sessionId === survey.sessionId ? existing.syncedDrafts : undefined,
+        sends: existing?.survey.sessionId === survey.sessionId ? existing.sends : undefined,
       };
       if (record.localUnitDraft?.sessionId !== survey.sessionId) {
         const restored = record.archivedUnitDrafts?.find((draft) => draft.sessionId === survey.sessionId);
@@ -155,6 +156,17 @@ export const backendSurveyRepo = {
       const record = await db.backendSurveys.get(recordId(userId, jobRef));
       if (record?.pendingFloorConfiguration?.revision !== revision) return;
       record.pendingFloorConfiguration.failure = failure;
+      await db.backendSurveys.put(record);
+    });
+  },
+
+  /** Remembers the last answers body sent for a section and whether the server confirmed it. */
+  async markSend(userId: string, jobRef: string, sessionId: string, sectionId: number, hash: string, confirmed: boolean): Promise<void> {
+    const db = getDb();
+    await db.transaction('rw', db.backendSurveys, async () => {
+      const record = await db.backendSurveys.get(recordId(userId, jobRef));
+      if (record?.survey.sessionId !== sessionId) return;
+      record.sends = { ...record.sends, [`${sessionId}:${sectionId}`]: { hash, confirmed } };
       await db.backendSurveys.put(record);
     });
   },

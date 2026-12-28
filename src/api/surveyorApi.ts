@@ -33,6 +33,7 @@ import type {
 } from '@/types/surveyor';
 import { surveyorRequest } from './surveyorTransport';
 import { apiRequest, baseApi } from './baseApi';
+import { TEMPLATE_TTL_MS, forgetRequest } from './requestCache';
 // import { reverseGeocode } from './addressApi';
 import { localPinnedAddress } from './pinnedAddress';
 import { authRepo } from '@/data/repos/authRepo';
@@ -430,6 +431,39 @@ export interface OutboxRequestExtra {
   preserveSession?: boolean;
   /** Sees the record the server holds just before it is overwritten (used to detect changes made elsewhere). */
   inspectCurrent?: (current: SiteInformationDto | undefined) => void;
+  /** Called with the PUT reply, only when it is the full, current record (see `isFullRecord`); otherwise not called. */
+  onSaved?: (record: SiteInformationDto) => void;
+}
+
+/** Display reads of site information (Overview, form) are shared for this long; reads before a write never use them. */
+const SITE_INFO_READ_TTL_MS = 5000;
+const siteInformationPath = (jobId: string) => `/api/jobs/${jobId}/site-information`;
+function forgetSiteInformation(jobId: string): void {
+  forgetRequest(siteInformationPath(jobId));
+  forgetRequest(siteInformationPath(encodeURIComponent(jobId)));
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A PUT reply is usable as the new server copy only if it is a whole record: it carries every field the record had
+ * before the write, and every field just sent holds the value sent. Anything less (empty body, echo of a few fields,
+ * a stale copy) is ignored and the caller reads the record instead.
+ */
+export function isFullRecord(
+  reply: unknown, before: SiteInformationDto | undefined, sent: Record<string, unknown>,
+): reply is SiteInformationDto {
+  if (!before || !reply || typeof reply !== 'object' || Array.isArray(reply)) return false; // no earlier record: completeness can't be shown
+  const record = reply as Record<string, unknown>;
+  const ignored = new Set(['clientRequestId']);
+  for (const [field, value] of Object.entries(sent)) {
+    if (ignored.has(field)) continue;
+    if (!(field in record) || !sameValue(record[field], value)) return false;
+  }
+  for (const field of Object.keys(before ?? {})) {
+    if (!ignored.has(field) && !(field in record)) return false;
+  }
+  return true;
 }
 
 // All site-information read/merge/write operations share a per-job lock, including progress and the form.
@@ -450,16 +484,21 @@ export function updateSiteInformation(
     );
     if ('error' in current && current.error.status !== 404) return current;
     extra.inspectCurrent?.('error' in current ? undefined : current.data);
+    const before = 'error' in current ? undefined : current.data;
+    const body = {
+      ...before, ...changes,
+      ...(extra.idempotencyKey ? { clientRequestId: extra.idempotencyKey } : {}),
+    };
     const result = await apiRequest<SiteInformationDto>(path, dispatch, {
       method: 'PUT',
-      body: {
-        ...('error' in current ? {} : current.data), ...changes,
-        ...(extra.idempotencyKey ? { clientRequestId: extra.idempotencyKey } : {}),
-      },
+      body,
       idempotencyKey: extra.idempotencyKey,
       preserveSession: extra.preserveSession,
     }, userId);
-    return 'error' in result ? result : { data: null };
+    forgetSiteInformation(jobId); // whatever the outcome, a stored read of this record may now be out of date
+    if ('error' in result) return result;
+    if (extra.onSaved && isFullRecord(result.data, before, body)) extra.onSaved(result.data);
+    return { data: null };
   });
   siteInformationWrites.set(jobId, operation);
   void operation.finally(() => {
@@ -603,7 +642,9 @@ async function loadSurveyOnline(
     if (!/^\d+$/.test(jobId) || !Number.isSafeInteger(numericId) || numericId <= 0) {
       return { error: { status: 422, message: 'A valid numeric job ID is required to load the survey.' } };
     }
-    const result = await apiRequest<unknown>(`/api/jobs/${jobId}/questionnaire`, dispatch, undefined, userId);
+    // The template is shared with the background download (which has just fetched it), so it is read once.
+    const result = await apiRequest<unknown>(`/api/jobs/${jobId}/questionnaire`, dispatch,
+      { method: 'GET', reuse: { ttlMs: TEMPLATE_TTL_MS } }, userId);
     if ('error' in result) return result;
     let payload = result.data;
     // GET /questionnaire returns the bare template (no session/answers): open the session and merge saved answers.
@@ -681,6 +722,7 @@ export const surveyorApi = createApi({
       // Local first: the percentage is stored and queued; it reaches the server whenever the outbox next runs.
       async queryFn({ jobRef, percent }) {
         const { queueProgress, kickSyncAndWait, trackQueueing } = await import('@/features/survey/sync/outboxClient');
+        // Queued as before; the sync handler skips the request when the server already confirmed this percent.
         await trackQueueing((async () => {
           const jobId = decodeURIComponent(await resolveJobId(jobRef));
           await siteInfoStore.applyLocal(jobId, { surveyProgress: percent });
@@ -784,7 +826,7 @@ export const surveyorApi = createApi({
           const pinned = await apiRequest<SiteInformationDto>(
             `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
             dispatch,
-            { method: 'GET', preserveSession: true },
+            { method: 'GET', preserveSession: true, reuse: { ttlMs: SITE_INFO_READ_TTL_MS } },
           );
           if (!('error' in pinned) && !stored) pinnedSite = pinned.data;
         }
@@ -843,7 +885,9 @@ export const surveyorApi = createApi({
         // Edits are queued in the outbox and sync when the connection returns.
         if (!isNetworkAvailable()) return fromDevice();
 
-        const res = await apiRequest<SiteInformationDto>(`/api/jobs/${encodedId}/site-information`, dispatch);
+        const res = await apiRequest<SiteInformationDto>(
+          `/api/jobs/${encodedId}/site-information`, dispatch, { method: 'GET', reuse: { ttlMs: SITE_INFO_READ_TTL_MS } },
+        );
         if ('error' in res) {
           // Server unreachable (status 0): fall back to the device copy instead of failing the page.
           if (res.error.status === 0 && stored) return fromDevice();
@@ -885,17 +929,18 @@ export const surveyorApi = createApi({
     saveSiteLocation: builder.mutation<null, { jobRef: string; latitude: number; longitude: number }>({
       async queryFn({ jobRef, latitude, longitude }, { dispatch }) {
         const path = `/api/jobs/${await resolveJobId(jobRef)}/site-information`;
-        const current = await apiRequest<SiteInformationDto>(path, dispatch);
+        // Read before write: never a stored or shared answer, so another person's change is not overwritten.
+        const current = await apiRequest<SiteInformationDto>(path, dispatch, { method: 'GET' });
         // 404 = nothing saved yet: the PUT then creates the record with only the location.
         if ('error' in current && current.error.status !== 404) return current;
-        const dto = 'error' in current ? {} : current.data;
-        const res = await apiRequest<SiteInformationDto>(path, dispatch, {
-          method: 'PUT',
-          body: { ...dto, latitude, longitude },
-        });
+        const before = 'error' in current ? undefined : current.data;
+        const body = { ...before, latitude, longitude };
+        const res = await apiRequest<SiteInformationDto>(path, dispatch, { method: 'PUT', body });
+        forgetRequest(path);
         if ('error' in res) return res;
-        // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept): read back.
-        const saved = await apiRequest<SiteInformationDto>(path, dispatch);
+        // A 200 does not prove the server stored the coordinates (it may ignore fields it does not accept).
+        // The reply proves it when it is the full record; otherwise read back.
+        const saved = isFullRecord(res.data, before, body) ? { data: res.data } : await apiRequest<SiteInformationDto>(path, dispatch, { method: 'GET' });
         if ('data' in saved && (typeof saved.data.latitude !== 'number' || typeof saved.data.longitude !== 'number' ||
             Math.abs(saved.data.latitude - latitude) > 1e-6 || Math.abs(saved.data.longitude - longitude) > 1e-6)) {
           return { error: { status: 422, message: 'The server accepted the request but did not store the new coordinates.' } };

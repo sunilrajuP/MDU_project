@@ -21,6 +21,7 @@ import { mediaRepo } from '@/data/repos/mediaRepo';
 import { outboxRepo } from '@/data/repos/outboxRepo';
 import { kickSync, queueAnswers, queueFloorConfiguration, queueSubmit } from '../sync/outboxClient';
 import { requestSync } from '../sync/syncRunner';
+import { afterAutosavePause, createAutosaveKick } from '../sync/autosave';
 import { isNetworkAvailable } from '@/dev/devNetwork';
 import type { BackendSurveyRecord } from '@/data/db/schema';
 import { selectAuth } from '@/features/auth/authSlice';
@@ -483,7 +484,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const query = useGetBackendSurveyQuery({ jobRef, userId }, { refetchOnMountOrArgChange: true });
   const [saveProgress] = useSaveSurveyProgressMutation();
   const [submitting, setSubmitting] = useState(false);
-  const kickTimer = useRef<number>(undefined);
+  // Edits are saved on the device at once; only the request to the server waits for a pause in typing.
+  const [autosave] = useState(() => createAutosaveKick(() => kickSync(jobRef)));
   const sentProgress = useRef<number | null>(null);
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState('');
@@ -602,13 +604,23 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     return () => { active = false; };
   }, [dispatch, jobRef, userId, query.data, query.isError, query.error, setCurrent]);
 
-  // Each edit is queued (coalescing into the unsent record) and the engine is nudged straight away, so an edit
-  // reaches the server as soon as it is saved locally; a request already in flight is never merged into.
-  const scheduleKick = () => {
-    window.clearTimeout(kickTimer.current);
-    kickSync(jobRef);
-  };
-  useEffect(() => () => window.clearTimeout(kickTimer.current), []);
+  // Each edit is queued (coalescing into the unsent record) the moment it is made; a request already in flight is never
+  // merged into. The engine is asked to send after a pause in editing, and at once when the surveyor leaves the field,
+  // saves, changes step or submits, or the tab is hidden or closed (see autosave.ts).
+  const scheduleKick = () => autosave.schedule();
+  useEffect(() => {
+    const flush = () => autosave.flush();
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('focusout', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('focusout', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flush);
+      autosave.flush();
+    };
+  }, [autosave]);
 
   const edit = (sectionId: number, answer: SurveyAnswer) => {
     const current = recordRef.current;
@@ -712,6 +724,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     if (saving.current || !userId || !recordRef.current || isReadOnly(recordRef.current.survey.status) ||
         !isNetworkAvailable() || storageError) return false;
     saving.current = true;
+    autosave.cancel(); // this sends everything now
     setBusy(true);
     setSyncError('');
     try {
@@ -733,7 +746,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       saving.current = false;
       if (active.current) setBusy(false);
     }
-  }, [jobRef, setCurrent, storageError, userId]);
+  }, [autosave, jobRef, setCurrent, storageError, userId]);
 
   // Background saves do not disable Submit; wait for local writes after validating the mandatory cards.
   const submit = async () => {
@@ -751,6 +764,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     setPreparingSubmit(true);
     setSubmitting(true);
     setSubmitError('');
+    autosave.cancel(); // submit sends everything queued, in order
     try {
       await writes.current;
       // Queued behind this job's answers and photos, so the server never receives a submit with data missing.
@@ -779,9 +793,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
       return !!draft && record.syncedDrafts?.[`${record.survey.sessionId}:${section.id}`] !== JSON.stringify(draft);
     });
     if (!Object.keys(record.pending).length && !localDraftNeedsSync && !record.pendingFloorConfiguration) return;
-    let cancelled = false;
-    queueMicrotask(() => { if (!cancelled) void sync(); });
-    return () => { cancelled = true; };
+    // Re-armed by every change to the record, so a burst of typing sends once, after the pause.
+    return afterAutosavePause(() => { void sync(); });
   }, [record, online, busy, sync, syncError, storageError]);
 
   // Which photo questions already have a captured photo (stored locally), so Pre-flight does not flag them.

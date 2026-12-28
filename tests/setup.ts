@@ -3,6 +3,11 @@ import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import { resetSyncRunner } from '@/features/survey/sync/syncRunner';
 import { resumeSync } from '@/features/survey/sync/uploadPause';
+import { clearRequestCache } from '@/api/requestCache';
+import { setAutosaveDelay } from '@/features/survey/sync/autosave';
+
+// Existing screen tests expect an edit to be sent at once; the debounce has its own tests (autosave.test.ts).
+setAutosaveDelay(0);
 
 // fake-indexeddb clones values with Node's structuredClone, which turns jsdom Blobs/Files into empty objects. Real
 // browsers store and return genuine Blobs, so keep Blob references intact to let code read back what it stored.
@@ -23,6 +28,7 @@ globalThis.structuredClone = cloneKeepingBlobs;
 // A test that leaves a sync hanging (e.g. a gated fetch) must not starve the next test's engine.
 afterEach(async () => {
   cleanup();
+  clearRequestCache(); // answers cached by one test must never reach the next
   resetSyncRunner();
   resumeSync();
   // Writes a just-unmounted page still had in flight must land now, not inside the next test after its DB is cleared.

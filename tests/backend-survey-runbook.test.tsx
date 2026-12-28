@@ -1630,7 +1630,13 @@ describe('backend survey runbook', () => {
     const requests: { url: string; body: SurveyCardAnswers[] }[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'PUT' && url.endsWith('/answers')) {
-        requests.push({ url, body: JSON.parse(String(init.body)) as SurveyCardAnswers[] });
+        const body = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push({ url, body });
+        // Like the real server, echo what was stored; a server that ignored the save would (rightly) be sent it again.
+        data.sections[1].savedAnswers = body[0].answers.filter((answer) => answer.value !== null).map((answer) => ({
+          itemId: answer.itemId, value: answer.value ?? '', floorId: answer.floorId, unitId: answer.unitId ?? undefined,
+          isFlagged: false, note: '',
+        })) as typeof data.sections[1]['savedAnswers'];
       }
       return Response.json(data);
     }));

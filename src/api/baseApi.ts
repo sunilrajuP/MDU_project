@@ -37,6 +37,7 @@ import { authHydrated, loggedOut, loginSucceeded } from "@/features/auth/authSli
 import { jobUpserted, jobsReplaced } from "@/features/jobs/jobsSlice";
 import { usersReplacedForRole } from "@/features/teamlead/teamSlice";
 import { toIsoDateOnly } from "@/utils/date";
+import { cacheKey, reuseOrLoad, type ReuseOptions } from "./requestCache";
 import { matchingAssignmentNames } from "@/features/jobs/assignmentName";
 import type { RootState } from "@/store";
 
@@ -225,6 +226,10 @@ type RequestOptions = {
    * A real rejection of the refresh token (4xx) still ends the session.
    */
   preserveSession?: boolean;
+  /** GET only: reuse a recent successful answer, and share an identical request already in flight. */
+  reuse?: ReuseOptions;
+  /** With `reuse`: ignore stored answers and requests in flight. Use for a read that a write depends on. */
+  fresh?: boolean;
 };
 type Dispatch = BaseQueryApi["dispatch"];
 
@@ -391,6 +396,24 @@ export async function apiRequest<T>(
   path: string,
   dispatch: Dispatch,
   init: RequestOptions = { method: "GET" },
+  expectedUserId?: string,
+): Promise<ApiResult<T>> {
+  // Opt-in GET reuse (see requestCache.ts). Anything else goes straight to the server.
+  if (init.method !== "GET" || !init.reuse) return sendRequest<T>(path, dispatch, init, expectedUserId);
+  // The caller already names the user (and sendRequest still checks the session is that user), so no session read is needed.
+  const userId = expectedUserId ?? (await authRepo.get())?.userId;
+  if (!userId) return sessionEnded();
+  return reuseOrLoad<T>(
+    cacheKey(userId, path),
+    { ttlMs: init.reuse.ttlMs, fresh: init.fresh },
+    () => sendRequest<T>(path, dispatch, init, expectedUserId),
+  );
+}
+
+async function sendRequest<T>(
+  path: string,
+  dispatch: Dispatch,
+  init: RequestOptions,
   expectedUserId?: string,
 ): Promise<ApiResult<T>> {
   let session = await authRepo.get();

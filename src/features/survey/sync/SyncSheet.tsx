@@ -8,6 +8,7 @@ import { formatClock } from '../format';
 import { describeRecord, describeStatus } from './describe';
 import { resumeSync } from './uploadPause';
 import { kickSync } from './outboxClient';
+import { prefetchOfflineData } from './offlineData';
 import { describeStorage, readStorageHealth, type StorageHealth } from './storage';
 import type { SyncStatus } from './useSyncStatus';
 import styles from './SyncSheet.module.scss';
@@ -36,6 +37,9 @@ export function SyncSheet({ status, onClose }: Readonly<{ status: SyncStatus; on
     setDiscarding(undefined);
   };
 
+  const notDownloaded = status.readinessInfo?.incomplete.length ?? 0;
+  const retryDownload = () => { void prefetchOfflineData({ retryFailed: true, listWaitMs: 0 }); };
+
   const readyText = status.readiness === 'running' ? 'Downloading your jobs for offline use…'
     : status.readinessInfo
       ? `${status.readinessInfo.incomplete.length ? 'Partly ready' : 'Ready for offline'} · ${status.readinessInfo.jobs} job${status.readinessInfo.jobs === 1 ? '' : 's'} · downloaded ${formatClock(new Date(status.readinessInfo.at).toISOString())}`
@@ -50,6 +54,11 @@ export function SyncSheet({ status, onClose }: Readonly<{ status: SyncStatus; on
         closeLabel="Close sync details"
         footer={
           <div className={styles.footer}>
+            {notDownloaded > 0 && (
+              <Button type="button" variant="outline" disabled={!status.online || status.readiness === 'running'} onClick={retryDownload}>
+                Retry download
+              </Button>
+            )}
             {status.failed > 0 && <Button type="button" variant="outline" onClick={() => void retryAll()}>Retry all failed</Button>}
             <Button type="button" disabled={!status.online || status.pending === 0} onClick={() => kickSync()}>Sync now</Button>
           </div>

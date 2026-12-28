@@ -9,6 +9,7 @@ import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagi
 import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
 import { SurveyorJobCard } from './SurveyorJobCard';
 import { isSurveyorJobOverdue } from './jobPresentation';
+import { markJobListRendered } from '../sync/jobListSignal';
 import styles from './MyJobsPage.module.scss';
 
 type FilterKey = 'all' | 'not_started' | 'overdue' | 'in_progress' | 'returned';
@@ -32,6 +33,10 @@ export function MyJobsPage() {
 
   // Status 0: the server could not be reached and nothing is saved on this device to show instead.
   const isOffline = isError && (error as { status?: number } | undefined)?.status === 0;
+
+  // The background download for offline use starts once the list is on screen.
+  const listLoaded = !!data;
+  useEffect(() => { if (listLoaded) markJobListRendered(); }, [listLoaded]);
 
   const surveyorName = data?.assignedTo.name ?? '';
   const [search, setSearch] = useState('');
