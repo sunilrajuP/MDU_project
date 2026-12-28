@@ -33,10 +33,14 @@ export function JobCard({
   const [addressHovered, setAddressHovered] = useState(false);
   const [addressFocused, setAddressFocused] = useState(false);
   const [tooltipDismissed, setTooltipDismissed] = useState(false);
-  // The address of the surveyor's latest map pin is stored with the site information on the server, so it is
-  // visible from any device; the copy kept on this device covers the moment before that request returns.
+  // Some site-info responses include the latest pinned address. Keep the local copy as a fallback for
+  // responses produced by versions that do not expose it in SiteInfo.
   const { data: siteInfoData } = useGetSiteInfoQuery(job.jobRef || job.id);
-  const displayAddress = siteInfoData?.siteInfo.siteAddress ?? latestPinnedAddress(job.jobRef || job.id, job.address);
+  const siteInfo = siteInfoData?.siteInfo;
+  const serverAddress = siteInfo && 'siteAddress' in siteInfo && typeof siteInfo.siteAddress === 'string'
+    ? siteInfo.siteAddress
+    : undefined;
+  const displayAddress = serverAddress ?? latestPinnedAddress(job.jobRef || job.id, job.address);
   const creatorName = createdByName?.trim() || job.createdByName?.trim();
   const leadName = assigneeTeamLead ?? job.assigneeName
     ?? (job.leadAssignmentKnown === false ? 'Not available' : 'Unassigned');

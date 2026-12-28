@@ -11,7 +11,7 @@ import { ConflictBanner } from '../sync/ConflictBanner';
 import { PATHS } from '@/app/paths';
 import { useJobRef } from '@/app/useJobRef';
 import { TOOLBAR_SLOT_ID } from '../jobs/MyJobsPage';
-import { NetworkToggle } from './NetworkToggle';
+// import { NetworkToggle } from './NetworkToggle';
 import styles from './SurveyorLayout.module.scss';
 
 // Order matters: more specific patterns first.

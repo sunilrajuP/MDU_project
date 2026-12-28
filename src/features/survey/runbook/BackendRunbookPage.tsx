@@ -239,7 +239,7 @@ function Question({
     if (photoTarget) {
       return (
         <div id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.question}>
-          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>}
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || showRequiredTag} /></p>}
           {showNote && <Input id={`survey-note-${item.sectionId}-${item.id}${idSuffix}`} label="Note (Optional)"
             value={answer.note} disabled={disabled} onChange={(event) => onChange({ ...answer, note: event.target.value, photo: true })} />}
           <ItemPhotos item={item} target={{ ...photoTarget, disabled }} />
@@ -247,7 +247,7 @@ function Question({
       );
     }
     return <>
-      <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} />: photo upload is not available yet.</Callout>
+      <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} />: photo upload is not available yet.</Callout>
       {validate && !item.isAnswered && <span className={inputStyles.error} role="alert">Please add a photo.</span>}
     </>;
   }
@@ -262,7 +262,7 @@ function Question({
       {item.answerType === 'TEXT' && item.options?.length ? (
         <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}
           aria-label={promptInHeader ? item.prompt : undefined}>
-          {!promptInHeader && <legend>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></legend>}
+          {!promptInHeader && <legend>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} /></legend>}
           {item.options.map((option, index) => {
             const values = optionValues(answer.value);
             const optionMissing = validate && !(values[option.key] ?? '').trim();
@@ -272,7 +272,7 @@ function Question({
                 key={option.key}
                 id={`survey-item-${item.sectionId}-${item.id}${idSuffix}-${index}`}
                 label={option.label}
-                labelSuffix={<RequiredIndicator required={option.required || mandatory} />}
+                labelSuffix={<RequiredIndicator required={option.required || mandatory || showRequiredTag} />}
                 aria-required={option.required || mandatory || undefined}
                 aria-invalid={optionMissing || undefined}
                 aria-describedby={optionMissing ? optionErrorId : undefined}
@@ -333,7 +333,7 @@ function Question({
         />
       ) : item.answerType === 'YES_NO' || item.answerType === 'YES_NO_NA' ? (
         <>
-          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} /></p>}
           <ChoiceGroup
             label={item.prompt}
             required={item.isRequired || mandatory}
@@ -350,7 +350,7 @@ function Question({
         </>
       ) : (
         <>
-          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
+          {!promptInHeader && <p>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} /></p>}
           <ChoiceGroup
             label={item.prompt}
             required={item.isRequired || mandatory}
@@ -492,16 +492,16 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const [record, setRecord] = useState<BackendSurveyRecord>();
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
-  const [siteNameError, setSiteNameError] = useState('');
+  const [, setSiteNameError] = useState('');
   const [siteAddress, setSiteAddress] = useState('');
   const [syncError, setSyncError] = useState('');
   const [storageError, setStorageError] = useState('');
-  const [legacyDrafts, setLegacyDrafts] = useState(false);
-  const [discardedPending, setDiscardedPending] = useState(false);
+  const [, setLegacyDrafts] = useState(false);
+  const [, setDiscardedPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [preparingSubmit, setPreparingSubmit] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [hasUnsyncedLocalDraft, setHasUnsyncedLocalDraft] = useState(false);
+  const [, setWriting] = useState(false);
+  const [, setHasUnsyncedLocalDraft] = useState(false);
   const [expanded, setExpanded] = useState<SectionKey | null>(null);
   const [preflightOpen, setPreflightOpen] = useState<Record<string, boolean>>({});
   const [selectedFloor, setSelectedFloor] = useState('');
@@ -866,8 +866,8 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
   const completeCount = sections.filter(complete).length;
   const next = sections.find((section) => !complete(section));
   const openNext = () => { if (next) setExpanded(SECTION_KEYS[next.code]); };
-  const pendingCount = Object.keys(record.pending).length + (record.pendingFloorConfiguration ? 1 : 0) +
-    (hasUnsyncedLocalDraft ? 1 : 0);
+  // const pendingCount = Object.keys(record.pending).length + (record.pendingFloorConfiguration ? 1 : 0) +
+  //   (hasUnsyncedLocalDraft ? 1 : 0);
   const readOnly = isReadOnly(record.survey.status);
 
   /** Opens the owning section (and floor), then scrolls to and focuses the field that needs attention. */
@@ -1110,11 +1110,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                   </div>
                   {configuringFloors === section.id && (
                     <ConfigureFloorsDialog data={dialogData} allowEmpty
-                      floorHasData={key === 'floorPlans'
-                        ? (code) => floorsWithPlans.has(code) || Object.keys(allFloorAnswers[code] ?? {}).length > 0
-                        : undefined}
                       onClose={() => setConfiguringFloors(null)}
                       onSave={(nextFloors: FloorDef[]) => {
+                        if (key === 'floorPlans' && floors.some((floor) =>
+                          !nextFloors.some((next) => next.code === floor.code) &&
+                          (floorsWithPlans.has(floor.code) || Object.keys(allFloorAnswers[floor.code] ?? {}).length > 0)) &&
+                          !window.confirm('Removed floors contain floor plans or answers. Continue?')) return;
                         updateLocalDraft(section, (draft) => ({
                           ...draft,
                           floors: nextFloors,
@@ -1246,7 +1247,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                           item={item}
                           mandatory={key === 'whs' || key === 'bfd'}
                           validate={validatedCards.includes(section.id)}
-                          showRequiredTag={key === 'bfd' && item.prompt === 'Potential business (P2P) locations?'}
+                          showRequiredTag={key === 'nbnDesign' || key === 'bom' || (key === 'bfd' && item.prompt === 'Potential business (P2P) locations?')}
                           showNote={NOTE_SECTIONS.has(key)}
                           photoTarget={PHOTO_SECTIONS.has(key) || (key === 'nbnDesign' && item.answerType === 'PHOTO')
                             ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,

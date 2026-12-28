@@ -4,7 +4,7 @@ import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
-import { useGetSurveyorJobsQuery } from '@/api/surveyorApi';
+import { NO_LOCAL_JOBS_MESSAGE, useGetSurveyorJobsQuery } from '@/api/surveyorApi';
 import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
 import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
 import { SurveyorJobCard } from './SurveyorJobCard';
@@ -28,7 +28,10 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 export function MyJobsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [page, setPage] = useState(1);
-  const { data, isLoading, isError, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data, isLoading, isError, error, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
+
+  // Status 0: the server could not be reached and nothing is saved on this device to show instead.
+  const isOffline = isError && (error as { status?: number } | undefined)?.status === 0;
 
   const surveyorName = data?.assignedTo.name ?? '';
   const [search, setSearch] = useState('');
@@ -112,8 +115,8 @@ export function MyJobsPage() {
       {isLoading && <p role="status">Loading jobs…</p>}
 
       {isError && (
-        <Callout tone="danger">
-          Jobs could not be loaded.{' '}
+        <Callout tone={isOffline ? 'warning' : 'danger'}>
+          {isOffline ? NO_LOCAL_JOBS_MESSAGE : 'Jobs could not be loaded.'}{' '}
           <Button type="button" variant="ghost" onClick={() => void refetch()}>
             Retry
           </Button>

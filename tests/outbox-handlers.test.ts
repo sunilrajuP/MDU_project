@@ -162,9 +162,17 @@ describe('session handling while offline (apiRequest, outbox path only)', () => 
     expect(await authRepo.get()).toBeDefined();
   });
 
-  it('unchanged for every other caller: without preserveSession a failed refresh still ends the session', async () => {
+  it('every caller keeps the session when the server cannot be reached at all (status 0)', async () => {
     await expired();
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const result = await apiRequest('/api/jobs', store.dispatch, { method: 'GET' }, 'u1');
+    expect(result).toMatchObject({ error: { status: 0 } });
+    expect(await authRepo.get()).toMatchObject({ userId: 'u1', refreshToken: 'refresh' });
+  });
+
+  it('without preserveSession a plain 5xx from the refresh endpoint still ends the session', async () => {
+    await expired();
+    vi.stubGlobal('fetch', vi.fn(async () => json({ message: 'Boom' }, 500)));
     const result = await apiRequest('/api/jobs', store.dispatch, { method: 'GET' }, 'u1');
     expect(result).toMatchObject({ error: { status: 401 } });
     expect(await authRepo.get()).toBeUndefined();

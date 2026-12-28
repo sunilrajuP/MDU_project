@@ -150,7 +150,7 @@ export function JobDetailsPage({ backPath }: JobDetailsPageProps) {
             <Button type="button" variant="secondary" onClick={() => { void refetchSiteInformation(); }}>Retry</Button>
           </div>
         )}
-        <p className={styles.address}>{latestPinnedAddress(job.jobRef || job.id, siteInfo?.siteAddress ?? site?.siteAddress ?? job.address)}</p>
+        <p className={styles.address}>{latestPinnedAddress(job.jobRef || job.id, site?.siteAddress ?? job.address)}</p>
 
         <hr className={styles.divider} />
 

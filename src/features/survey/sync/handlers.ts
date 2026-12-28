@@ -208,8 +208,17 @@ const media = (kind: 'media' | 'markup'): Handler => async (record) => {
   const base = `/api/jobs/${encodeURIComponent(jobId)}/survey-sessions/${encodeURIComponent(sessionId)}/media`;
   // Scope comes from the queued target. Entries queued before it was stored fall back to the media's own context, and a
   // unit's label (what the API expects) is looked up from the local draft by the unit's id.
-  const floorId = String(record.payload.floorId ?? item.context.floorCode ?? '');
+  const floorCode = String(record.payload.floorId ?? item.context.floorCode ?? '');
+  let floorId = floorCode;
   let unitId = record.payload.unitId ? String(record.payload.unitId) : '';
+  if (floorCode && !/^\d+$/.test(floorCode)) {
+    // The server identifies floors by its own id ("79-B1" or a generated id), not the bare code shown in the app.
+    const local = await backendSurveyRepo.get(record.userId, record.jobRef);
+    const known = local?.survey.sections
+      .flatMap((section) => section.savedAnswers ?? [])
+      .find((answer) => answer.floorId && (answer.floorCode === floorCode || answer.floorId === floorCode));
+    if (known?.floorId) floorId = known.floorId;
+  }
   if (!unitId && item.context.unitId) {
     const local = await backendSurveyRepo.get(record.userId, record.jobRef);
     const units = [local?.localUnitDraft, ...(local?.archivedUnitDrafts ?? [])].flatMap((draft) => draft?.units ?? []);
@@ -219,11 +228,13 @@ const media = (kind: 'media' | 'markup'): Handler => async (record) => {
     const form = new FormData();
     form.append('itemId', String(itemId));
     form.append('kind', part === 'markup' ? 'MARKUP' : item.kind === 'video' ? 'VIDEO' : 'PHOTO');
+    // The server keeps floors under its own id ("79-B1") and rejects the bare code ("B1") as unknown, so the id is
+    // resolved from the saved responses above; the code still travels in `metadata.floorCode`.
     if (floorId) form.append('floorId', floorId);
     if (unitId) form.append('unitId', unitId);
     form.append('clientRequestId', keyFor(record, part));
     form.append('metadata', JSON.stringify({
-      clientMediaId: item.id, capturedAt: item.capturedAt, floorCode: floorId || undefined, unitId: unitId || undefined,
+      clientMediaId: item.id, capturedAt: item.capturedAt, floorCode: floorCode || undefined, unitId: unitId || undefined,
       photoNumber: item.photoNumber,
     }));
     form.append('file', file, `${item.id}-${part}.${(file.type || item.mimeType).split('/')[1] ?? 'bin'}`);

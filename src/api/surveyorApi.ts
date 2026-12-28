@@ -33,8 +33,8 @@ import type {
 } from '@/types/surveyor';
 import { surveyorRequest } from './surveyorTransport';
 import { apiRequest, baseApi } from './baseApi';
-import { reverseGeocode } from './addressApi';
-import { localPinnedAddress, storePinnedAddress } from './pinnedAddress';
+// import { reverseGeocode } from './addressApi';
+import { localPinnedAddress } from './pinnedAddress';
 import { authRepo } from '@/data/repos/authRepo';
 import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
@@ -190,8 +190,14 @@ export function buildSurvey(jobRef: string, started: StartSurveyDto, questionnai
       const items = section.questions.map((question) => buildItem(
         question, saved.get(`${section.id}:${question.id}`),
       ));
-      const unitItems = section.unitQuestions?.map((question) => buildItem(question));
-      const floorItems = section.floorQuestions?.map((question) => buildItem(question));
+      // The questionnaire may send one flat list where each question carries its `repeatScope` instead of separate
+      // unit/floor lists. Without this split, FLOOR questions were rendered per unit and uploaded with a unitId, which
+      // the server rejects ("FLOOR-scoped item requires floorId and does not accept unitId").
+      const scoped = (scope: 'FLOOR' | 'UNIT') => section.questions.filter((question) => question.repeatScope === scope);
+      const unitSource = section.unitQuestions ?? (scoped('UNIT').length ? scoped('UNIT') : undefined);
+      const floorSource = section.floorQuestions ?? (scoped('FLOOR').length && scoped('UNIT').length ? scoped('FLOOR') : undefined);
+      const unitItems = unitSource?.map((question) => buildItem(question));
+      const floorItems = floorSource?.map((question) => buildItem(question));
       // A section is complete once every required question the app can answer has an answer.
       const required = items.filter((item) => item.isRequired &&
         ['TEXT', 'YES_NO', 'YES_NO_NA', 'DROPDOWN'].includes(item.answerType));
@@ -244,6 +250,8 @@ function toSurveyAnswer(response: NonNullable<SessionResponsesDto['responses']>[
     isFlagged: response.isFlagged ?? false,
     note: response.note ?? '',
     ...(floorCode ? { floorCode } : {}),
+    // Keep the server's own floor id ("79-B1") — the media API needs it verbatim.
+    ...(typeof response.floorId === 'string' && response.floorId ? { floorId: response.floorId } : {}),
     ...(response.unitId ? { unitId: response.unitId } : {}),
   };
 }
@@ -311,7 +319,7 @@ export async function resolveJobId(jobRef: string): Promise<string> {
   return encodeURIComponent(jobs.find((job) => job.jobRef === jobRef)?.id ?? jobRef);
 }
 
-export function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo {
+export function fromSiteInformationDto(dto: SiteInformationDto): SiteInfo & { siteAddress: string | undefined } {
   return {
     stakeholder: {
       role: { value: dto.contactRole ?? '' },
@@ -411,6 +419,9 @@ interface BackendSubmitResponse {
   submittedAt?: string;
 }
 
+export const NO_LOCAL_JOBS_MESSAGE =
+  'You are offline. No previously loaded jobs are available. Please connect to the internet to load your assigned jobs.';
+
 const jobPath = (jobRef: string) => `/jobs/${encodeURIComponent(jobRef)}`;
 
 /** Outbox-only request options: `idempotencyKey` is sent as `Idempotency-Key` (and `clientRequestId` where the body is an object). */
@@ -492,8 +503,7 @@ export async function requestSaveBackendSurveyAnswers(
   extra: Pick<OutboxRequestExtra, 'idempotencyKey' | 'preserveSession'> = {},
 ): Promise<{ data: BackendSurvey } | { error: ApiErrorShape }> {
   const result = await apiRequest<unknown>(
-    `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/sections/${encodeURIComponent(String(sectionId))}/answers`,
-    dispatch,
+          `/api/jobs/${encodeURIComponent(String(jobId))}/survey-sessions/${encodeURIComponent(sessionId)}/answers`,    dispatch,
     {
       method: 'PUT',
       ...extra,
@@ -736,7 +746,7 @@ export const surveyorApi = createApi({
         else if (!res || failure?.status === 0) {
           jobs = await jobsRepo.getAll();
           if (!jobs.length) {
-            return { error: { status: 0, message: 'No jobs have been downloaded to this device yet. Connect to the internet once to load your jobs.' } };
+            return { error: { status: 0, message: NO_LOCAL_JOBS_MESSAGE } };
           }
         } else return { error: failure ?? { status: 0, message: 'Jobs could not be loaded.' } };
         const session = await authRepo.get();

@@ -50,7 +50,9 @@ export const mediaRepo = {
   },
 
   async saveThumb(id: string, thumbBlob: Blob): Promise<void> {
-    await getDb().media.update(id, { thumbBlob });
+    await getDb().media.update(id, (record) => {
+      (record as MediaRecord & { thumbBlob: Blob }).thumbBlob = thumbBlob;
+    });
   },
 
   /** Stores the numbered, un-annotated copy. The original blob is untouched and vector markup is not set. */
@@ -90,7 +92,9 @@ export const mediaRepo = {
   },
 
   async markOriginalUploaded(id: string): Promise<void> {
-    await getDb().media.update(id, { originalUploaded: true });
+    await getDb().media.update(id, (record) => {
+      (record as MediaRecord & { originalUploaded: boolean }).originalUploaded = true;
+    });
   },
 
   async markFailed(id: string): Promise<void> {

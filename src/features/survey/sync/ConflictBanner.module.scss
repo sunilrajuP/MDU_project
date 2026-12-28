@@ -1,0 +1,23 @@
+// Scoped to the sync conflict banner only: icon, message and Dismiss button stay on one line, vertically centred.
+.banner {
+  align-items: center;
+
+  // Callout's text wrapper: message on the left, Dismiss on the right, never wrapped onto a second line.
+  > :last-child {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  button {
+    flex: none;
+  }
+}
+
+.message {
+  flex: 1 1 auto;
+  min-width: 0;
+}

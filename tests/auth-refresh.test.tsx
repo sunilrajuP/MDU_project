@@ -142,7 +142,7 @@ describe('authentication refresh', () => {
     expect(refreshCalls).toBe(1);
   });
 
-  it.each(['unauthorized', 'network', 'malformed', 'expired', 'missing-expiry', 'server'])(
+  it.each(['unauthorized', 'malformed', 'expired', 'missing-expiry', 'server'])(
     'clears auth and redirects to login when refresh fails: %s', async (failure) => {
       render(<Provider store={store}><MemoryRouter initialEntries={['/protected']}>
         <Routes>
@@ -191,6 +191,17 @@ describe('authentication refresh', () => {
     vi.stubGlobal('fetch', fetchMock);
     await expect(request().unwrap()).rejects.toMatchObject({ status: 401 });
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/auth/refresh', '/api/1/survey']);
+  });
+
+  it.each(['network', 'gateway'])('keeps the saved session when the server cannot be reached: %s', async (failure) => {
+    await authRepo.set({ ...session, accessToken: jwt(1), expiry: '2000-01-01T00:00:00Z' });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (failure === 'network') throw new TypeError('Offline');
+      return url === '/api/auth/refresh' ? Response.json({}, { status: 503 }) : Response.json({}, { status: 401 });
+    }));
+    await expect(request().unwrap()).rejects.toMatchObject({ status: failure === 'network' ? 0 : 503 });
+    expect(await authRepo.get()).toMatchObject({ userId: session.userId, refreshToken: session.refreshToken });
+    expect(store.getState().auth.userId).toBe(session.userId);
   });
 
   it('shares refresh failures without silently resolving concurrent requests', async () => {

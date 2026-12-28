@@ -38,11 +38,12 @@ describe('answers are stored and sent strictly per job', () => {
     const surveys: Record<string, BackendSurvey> = { '1': mkSurvey(1, 'MDU-A', '100'), '2': mkSurvey(2, 'MDU-B', '200') };
     // The server replies with only the saved section (a trimmed reply), which must not disturb other sections or jobs.
     respond = (call) => {
-      const match = /jobs\/(\d+)\/survey-sessions\/(\d+)\/sections\/(\d+)\/answers/.exec(call.url);
+      const match = /jobs\/(\d+)\/survey-sessions\/(\d+)\/answers/.exec(call.url);
       if (call.method === 'PUT' && match) {
-        const sent = JSON.parse(call.body!)[0].answers[0];
+        const card = JSON.parse(call.body!)[0];
+        const sent = card.answers[0];
         const survey = surveys[match[1]];
-        const section = survey.sections[Number(match[3]) - 1];
+        const section = survey.sections[Number(card.sectionId) - 1];
         return json({ ...survey, sections: [{ ...section, items: [{ ...section.items[0], responseValue: sent.value, isAnswered: true }] }] });
       }
       return json({});
@@ -63,12 +64,12 @@ describe('answers are stored and sent strictly per job', () => {
     }
     await fill('MDU-A', '1', [[1, 10, 'a1'], [2, 20, 'a2']]);
     await drainOutbox(deps);
-    expect(puts()).toEqual(['1/survey-sessions/100/sections/1/answers', '1/survey-sessions/100/sections/2/answers']);
+    expect(puts()).toEqual(['1/survey-sessions/100/answers', '1/survey-sessions/100/answers']);
 
     calls.length = 0;
     await fill('MDU-B', '2', [[3, 30, 'b3']]);
     await drainOutbox(deps);
-    expect(puts()).toEqual(['2/survey-sessions/200/sections/3/answers']);
+    expect(puts()).toEqual(['2/survey-sessions/200/answers']);
     expect(JSON.parse(calls.find((call) => call.method === 'PUT')!.body!)[0].answers[0].value).toBe('b3');
 
     // Nothing is resent once everything is done, and each job keeps only its own sections and answers.

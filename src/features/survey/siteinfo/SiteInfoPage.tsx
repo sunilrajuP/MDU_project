@@ -13,7 +13,7 @@ import {
 } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import type { GetSiteInfoResponse, SurveyorJobDetail } from '@/types/surveyor';
-import { formatShortDate } from '../format';
+// import { formatShortDate } from '../format';
 import { CONTACT_NAME_MAX_LENGTH, markSiteInfoSaved, toSiteInfo, toValues, validate, type SiteInfoErrors, type SiteInfoValues } from './siteInfoForm';
 import styles from './SiteInfoPage.module.scss';
 
@@ -23,7 +23,7 @@ interface SiteInfoFormProps {
   data: GetSiteInfoResponse;
 }
 
-function SiteInfoForm({ jobRef, job, data }: Readonly<SiteInfoFormProps>) {
+function SiteInfoForm({ jobRef, data }: Readonly<SiteInfoFormProps>) {
   const navigate = useNavigate();
   const [saveSiteInfo, { isLoading: saving }] = useSaveSiteInfoMutation();
   const [values, setValues] = useState<SiteInfoValues>(() => toValues(data.siteInfo));

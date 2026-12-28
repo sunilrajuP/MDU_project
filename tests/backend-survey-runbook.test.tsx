@@ -653,7 +653,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
     expect(requests[0]).toEqual({
-      url: '/api/jobs/6/survey-sessions/session-1/sections/4/answers',
+      url: '/api/jobs/6/survey-sessions/session-1/answers',
       body: [{ sectionId: 4, answers: [{ itemId: 41, value: '', isFlagged: false, note: '' }] }],
     });
   });
@@ -1489,7 +1489,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(async () => {
-      expect(requests).toContain('/api/jobs/6/survey-sessions/6/sections/1/answers');
+      expect(requests).toContain('/api/jobs/6/survey-sessions/6/answers');
       const saved = await backendSurveyRepo.get('7', 'MDU-000006');
       expect(saved?.survey.sessionId).toBe('6');
       expect(Object.keys(saved!.pending)).toHaveLength(0);
@@ -1536,7 +1536,7 @@ describe('backend survey runbook', () => {
     await waitFor(() => expect(requests.some((request) => request.method === 'PUT')).toBe(true), { timeout: 5000 });
     expect(requests[0]).toMatchObject({ url: '/api/jobs/6/survey', method: 'GET' });
     expect(requests.find((request) => request.method === 'PUT')).toEqual({
-      url: '/api/jobs/6/survey-sessions/session-1/sections/1/answers',
+      url: '/api/jobs/6/survey-sessions/session-1/answers',
       method: 'PUT',
       body: [{ sectionId: 1, answers: [
         { itemId: 11, value: 'true', isFlagged: false, note: '' },
@@ -1607,7 +1607,7 @@ describe('backend survey runbook', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[1]).toEqual({
-      url: '/api/jobs/6/survey-sessions/session-1/sections/4/answers',
+      url: '/api/jobs/6/survey-sessions/session-1/answers',
       body: [{ sectionId: 4, answers: [{ itemId: 41, value: 'Level 1', isFlagged: false, note: '' }] }],
     });
 
@@ -1647,7 +1647,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
+    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/answers');
     expect(requests[0].body[0].answers).toHaveLength(4);
     expect(requests[0].body[0].answers[0]).toEqual({
       itemId: 42, value: 'Floor answer', floorId: 'B1', unitId: null, isFlagged: false, note: '',
@@ -2057,7 +2057,7 @@ describe('backend survey runbook', () => {
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('Local answer'));
     await waitFor(() => expect(screen.getByRole('button', { name: /Sign off/, expanded: true })).toBeTruthy());
     await waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
+    expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/answers');
     expect(requests[0].body[0].answers).toEqual([
       expect.objectContaining({
         itemId: 41, value: 'Local answer', floorId: 'B1', isFlagged: false, note: '',

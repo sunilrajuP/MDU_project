@@ -200,7 +200,9 @@ function JobForm({ backPath, job }: CreateJobPageProps & { job?: Job }) {
   const [addressSelected, setAddressSelected] = useState(Boolean(initialAddress));
   // Address from the surveyor's latest pin, saved with the site information on the server (any device).
   const { data: siteInfoData } = useGetSiteInfoQuery(job?.jobRef || job?.id || '', { skip: !job });
-  const serverAddress = siteInfoData?.siteInfo.siteAddress;
+  const siteInfo = siteInfoData?.siteInfo;
+  const serverAddress = siteInfo && 'siteAddress' in siteInfo && typeof siteInfo.siteAddress === 'string'
+    ? siteInfo.siteAddress : undefined;
   const [addressEdited, setAddressEdited] = useState(false);
   useEffect(() => {
     if (serverAddress && !addressEdited) {

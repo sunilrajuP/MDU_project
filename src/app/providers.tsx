@@ -3,6 +3,7 @@ import { Provider } from 'react-redux';
 import { store } from '@/store';
 import { useAppDispatch } from '@/store/hooks';
 import { runHydrators } from '@/data/hydration/registry';
+import { requestPersistentStorage } from '@/features/survey/sync/storage';
 import { JobSyncLifecycle } from '@/features/jobs/JobSyncLifecycle';
 
 function Bootstrap({ children }: Readonly<PropsWithChildren>) {
@@ -11,7 +12,11 @@ function Bootstrap({ children }: Readonly<PropsWithChildren>) {
   const [error, setError] = useState<string>();
 
   useEffect(() => {
-    runHydrators(dispatch).then(() => setReady(true)).catch((failure: unknown) => {
+    runHydrators(dispatch).then(() => {
+      // Ask the browser not to evict the saved jobs and survey data once they exist, not only when a survey is opened.
+      void requestPersistentStorage();
+      setReady(true);
+    }).catch((failure: unknown) => {
       setError(failure instanceof Error ? failure.message : 'Local data could not be loaded.');
     });
   }, [dispatch]);

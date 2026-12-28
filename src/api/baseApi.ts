@@ -332,6 +332,9 @@ let refreshInFlight: {
 } | undefined;
 
 const isTransientFailure = (status: number) => status === 0 || status >= 500;
+// The server could not be reached at all (no network, or a gateway with nothing behind it). That says nothing about
+// the refresh token, so it must never end a session, even for callers that did not ask to preserve it.
+const isUnreachable = (status: number) => status === 0 || status === 502 || status === 503 || status === 504;
 
 async function refreshSession(
   expected: AuthSessionRecord,
@@ -354,7 +357,8 @@ async function refreshSession(
     const result = await requestJson<unknown>("/api/auth/refresh", {
       method: "POST", body: { refreshToken: expected.refreshToken },
     });
-    if ("error" in result && preserveSession && isTransientFailure(result.error.status)) return result;
+    if ("error" in result && (isUnreachable(result.error.status)
+      || (preserveSession && isTransientFailure(result.error.status)))) return result;
     if ("error" in result || !validTokenResponse(result.data)) return endSession(expected, dispatch);
     const expiry = tokenExpiry(result.data.accessToken, result.data.expiry);
     if (expiry === undefined || expiry <= Date.now()) return endSession(expected, dispatch);
