@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type PointerEvent } from 'react';
 import {
   Check,
   GripVertical,
   Circle,
+  Grid2x2,
   Minus,
   MoveUpRight,
-  Palette as PaletteIcon,
+  Pencil,
   Redo2,
   Ruler,
   Square,
@@ -26,6 +27,7 @@ import {
   MARKUP_COLORS,
   MIN_DRAG,
   MARKUP_BLOCKS,
+  STROKE_SIZES,
   TEXT_MAX_FRACTION,
   clamp01,
   commitHistory,
@@ -39,10 +41,13 @@ import {
   type DrawTool,
   type MarkupHistory,
   type Palette,
+  type StrokeSize,
 } from './markup';
 import styles from './MarkupEditor.module.scss';
 
 type Tool = DrawTool | 'dimension' | 'text';
+/** The Tools group: drawing a shape, a dimension line, text, or placing equipment blocks. */
+type Mode = 'draw' | 'dimension' | 'text' | 'blocks';
 type HistoryAction =
   | { type: 'commit'; objects: MarkupObject[] }
   | { type: 'undo' }
@@ -59,7 +64,14 @@ function historyReducer(state: MarkupHistory, action: HistoryAction): MarkupHist
   }
 }
 
-const TOOLS: { tool: Tool; label: string; icon: LucideIcon }[] = [
+const MODES: { mode: Mode; label: string; icon: LucideIcon }[] = [
+  { mode: 'draw', label: 'Draw', icon: Pencil },
+  { mode: 'dimension', label: 'Dimension', icon: Ruler },
+  { mode: 'text', label: 'Text', icon: Type },
+  { mode: 'blocks', label: 'Blocks', icon: Grid2x2 },
+];
+
+const SHAPES: { tool: DrawTool; label: string; icon: LucideIcon }[] = [
   { tool: 'line', label: 'Line', icon: Minus },
   { tool: 'arrow', label: 'Arrow', icon: MoveUpRight },
   { tool: 'rect', label: 'Box', icon: Square },
@@ -67,6 +79,7 @@ const TOOLS: { tool: Tool; label: string; icon: LucideIcon }[] = [
   { tool: 'triangle', label: 'Triangle', icon: Triangle },
 ];
 
+/** Text labels and equipment blocks keep the default weight; shapes and dimensions use the Size group. */
 const STROKE_PX = 4;
 /** Width taken by the grip and the ✓/✗ buttons next to the text field. */
 const TEXT_CONTROLS_PX = 110;
@@ -123,16 +136,18 @@ export function MarkupEditor({
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [history, dispatch] = useReducer(historyReducer, initialObjects, emptyHistory);
-  const [tool, setTool] = useState<Tool>('arrow');
+  const [mode, setMode] = useState<Mode>('draw');
+  const [shape, setShape] = useState<DrawTool>('arrow');
+  const [strokePx, setStrokePx] = useState<StrokeSize>(STROKE_PX);
   const [color, setColor] = useState<MarkupColor>('red');
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const tool: Tool = mode === 'dimension' || mode === 'text' ? mode : shape;
+  const groupId = useId();
   const [drag, setDrag] = useState<{ start: [number, number]; end: [number, number] } | null>(null);
   const [pending, setPending] = useState<PendingLabel | null>(null);
   const [labelText, setLabelText] = useState('');
   const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [canvasBox, setCanvasBox] = useState<CanvasBox | null>(null);
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
-  const [activePanel, setActivePanel] = useState<'draw' | 'blocks' | null>('draw');
   const [selectedBlock, setSelectedBlock] = useState<MarkupBlockType | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const textInputRef = useRef<HTMLTextAreaElement>(null);
@@ -176,13 +191,13 @@ export function MarkupEditor({
     if (drag && tool !== 'text') {
       drawObject(
         ctx,
-        { id: 'draft', kind: tool, points: [drag.start, drag.end], style: { color, widthPx: STROKE_PX, lineStyle: 'solid' } },
+        { id: 'draft', kind: tool, points: [drag.start, drag.end], style: { color, widthPx: strokePx, lineStyle: 'solid' } },
         canvas.width,
         canvas.height,
         palette,
       );
     }
-  }, [image, canvasSize.width, canvasSize.height, previewSize, objects, drag, pending, tool, color]);
+  }, [image, canvasSize.width, canvasSize.height, previewSize, objects, drag, pending, tool, color, strokePx]);
 
   // The canvas can be letterboxed inside its wrapper, so the text layer tracks the canvas's real rectangle.
   useLayoutEffect(() => {
@@ -254,7 +269,7 @@ export function MarkupEditor({
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
     if (pending || saving) return;
     const point = pointFromEvent(event);
-    if (activePanel === 'blocks') {
+    if (mode === 'blocks') {
       if (!selectedBlock) return;
       const block = MARKUP_BLOCKS.find((entry) => entry.type === selectedBlock);
       if (!block) return;
@@ -296,7 +311,7 @@ export function MarkupEditor({
       id: newObjectId(),
       kind: tool,
       points: [finished.start, end],
-      style: { color, widthPx: STROKE_PX, lineStyle: 'solid' },
+      style: { color, widthPx: strokePx, lineStyle: 'solid' },
     };
     if (tool === 'dimension') {
       setPending({ kind: 'dimension', object });
@@ -331,6 +346,146 @@ export function MarkupEditor({
       style={{ ['--markup-ratio' as string]: `${canvasSize.width} / ${canvasSize.height}` }}
     >
       <Callout tone="info">Original photo is always kept</Callout>
+
+      <div className={styles.toolbar} role="toolbar" aria-label="Markup tools">
+        <div className={styles.group} role="group" aria-labelledby={`${groupId}-tools`}>
+          <div className={styles.groupItems}>
+            {MODES.map(({ mode: value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                className={[styles.tool, mode === value ? styles.toolActive : ''].filter(Boolean).join(' ')}
+                aria-pressed={mode === value}
+                onClick={() => {
+                  setMode(value);
+                  if (value !== 'blocks') setSelectedBlock(null);
+                }}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <span id={`${groupId}-tools`} className={styles.groupLabel}>Tools</span>
+        </div>
+
+        <div className={styles.group} role="group" aria-labelledby={`${groupId}-shapes`}>
+          <div className={[styles.groupItems, styles.shapeOptions].join(' ')}>
+            {SHAPES.map(({ tool: value, label, icon: Icon }) => (
+              <button
+                key={value}
+                type="button"
+                className={[styles.tool, mode === 'draw' && shape === value ? styles.toolActive : ''].filter(Boolean).join(' ')}
+                aria-pressed={mode === 'draw' && shape === value}
+                onClick={() => {
+                  setShape(value);
+                  setMode('draw');
+                  setSelectedBlock(null);
+                }}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <span id={`${groupId}-shapes`} className={styles.groupLabel}>Shapes</span>
+        </div>
+
+        <div className={styles.group} role="group" aria-labelledby={`${groupId}-size`}>
+          <div className={styles.groupItems}>
+            {STROKE_SIZES.map((size) => (
+              <button
+                key={size}
+                type="button"
+                className={[styles.tool, styles.sizeOption, strokePx === size ? styles.toolActive : ''].filter(Boolean).join(' ')}
+                aria-pressed={strokePx === size}
+                onClick={() => setStrokePx(size)}
+              >
+                <span className={styles.strokeSample} style={{ height: size }} aria-hidden="true" />
+                <span>{size} px</span>
+              </button>
+            ))}
+          </div>
+          <span id={`${groupId}-size`} className={styles.groupLabel}>Size</span>
+        </div>
+
+        <div className={styles.group}>
+          <div className={styles.swatches} role="radiogroup" aria-labelledby={`${groupId}-colors`}>
+            {MARKUP_COLORS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={color === value}
+                aria-label={COLOR_LABEL[value]}
+                data-color={value}
+                className={[styles.swatch, color === value ? styles.swatchActive : ''].filter(Boolean).join(' ')}
+                onClick={() => setColor(value)}
+              />
+            ))}
+          </div>
+          <span id={`${groupId}-colors`} className={styles.groupLabel}>Colors</span>
+        </div>
+
+        <div className={styles.group} role="group" aria-labelledby={`${groupId}-history`}>
+          <div className={styles.groupItems}>
+            <button type="button" className={styles.iconButton} onClick={() => dispatch({ type: 'undo' })} disabled={history.past.length === 0} aria-label="Undo">
+              <Undo2 size={18} aria-hidden="true" />
+            </button>
+            <button type="button" className={styles.iconButton} onClick={() => dispatch({ type: 'redo' })} disabled={history.future.length === 0} aria-label="Redo">
+              <Redo2 size={18} aria-hidden="true" />
+            </button>
+            <button type="button" className={styles.iconButton} onClick={deleteSelected} disabled={objects.length === 0} aria-label="Delete selected markup">
+              <Trash2 size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <span id={`${groupId}-history`} className={styles.groupLabel}>History</span>
+        </div>
+      </div>
+
+      {mode === 'blocks' && (
+        <div className={styles.blockPanel} role="group" aria-label="Equipment blocks">
+          <p className={styles.panelHelp}>
+            {selectedBlock ? 'Tap the photo to place the selected block.' : 'Choose a block, then tap the photo to place it.'}
+          </p>
+          <div className={styles.blockOptions}>
+            {MARKUP_BLOCKS.map(({ type: value, label }) => (
+              <button
+                key={value}
+                type="button"
+                className={[styles.blockOption, selectedBlock === value ? styles.blockOptionActive : ''].filter(Boolean).join(' ')}
+                aria-pressed={selectedBlock === value}
+                onClick={() => setSelectedBlock(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {pending && (
+        <form
+          className={styles.labelForm}
+          onSubmit={(event) => {
+            event.preventDefault();
+            commitPending(true);
+          }}
+        >
+          <Input
+            label="Dimension label (optional)"
+            value={labelText}
+            onChange={(event) => setLabelText(event.target.value)}
+            autoFocus
+          />
+          <Button type="submit" variant="secondary">
+            Add
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => commitPending(false)}>
+            Skip label
+          </Button>
+        </form>
+      )}
 
       <div ref={wrapRef} className={styles.canvasWrap}>
         <canvas
@@ -409,170 +564,10 @@ export function MarkupEditor({
         )}
       </div>
 
-      <div className={styles.toolbar} role="toolbar" aria-label="Markup tools">
-        <button
-          type="button"
-          className={[styles.tool, activePanel === 'draw' ? styles.toolActive : ''].filter(Boolean).join(' ')}
-          aria-pressed={activePanel === 'draw'}
-          onClick={() => {
-            setActivePanel('draw');
-            setSelectedBlock(null);
-            setTool((current) => (TOOLS.some(({ tool: value }) => value === current) ? current : 'arrow'));
-          }}
-        >
-          <Square size={20} aria-hidden="true" />
-          <span>Draw</span>
-        </button>
-        <button
-          type="button"
-          className={[styles.tool, tool === 'dimension' ? styles.toolActive : ''].filter(Boolean).join(' ')}
-          aria-pressed={tool === 'dimension'}
-          onClick={() => {
-            setActivePanel(null);
-            setSelectedBlock(null);
-            setTool('dimension');
-          }}
-        >
-          <Ruler size={20} aria-hidden="true" />
-          <span>Dimension</span>
-        </button>
-        <button
-          type="button"
-          className={[styles.tool, paletteOpen ? styles.toolActive : ''].filter(Boolean).join(' ')}
-          aria-pressed={paletteOpen}
-          aria-expanded={paletteOpen}
-          onClick={() => {
-            setActivePanel(null);
-            setSelectedBlock(null);
-            setPaletteOpen((open) => !open);
-          }}
-        >
-          <PaletteIcon size={20} aria-hidden="true" />
-          <span>Color</span>
-        </button>
-        <button
-          type="button"
-          className={[styles.tool, tool === 'text' ? styles.toolActive : ''].filter(Boolean).join(' ')}
-          aria-pressed={tool === 'text'}
-          onClick={() => {
-            setActivePanel(null);
-            setSelectedBlock(null);
-            setTool('text');
-          }}
-        >
-          <Type size={20} aria-hidden="true" />
-          <span>Text</span>
-        </button>
-        <button
-          type="button"
-          className={[styles.tool, activePanel === 'blocks' ? styles.toolActive : ''].filter(Boolean).join(' ')}
-          aria-pressed={activePanel === 'blocks'}
-          onClick={() => setActivePanel('blocks')}
-        >
-          <Square size={20} aria-hidden="true" />
-          <span>Blocks</span>
-        </button>
-      </div>
-
-      {activePanel === 'draw' && (
-        <div className={styles.subtools} role="toolbar" aria-label="Draw shapes">
-          {TOOLS.map(({ tool: value, label, icon: Icon }) => (
-            <button
-              key={value}
-              type="button"
-              className={[styles.tool, tool === value ? styles.toolActive : ''].filter(Boolean).join(' ')}
-              aria-pressed={tool === value}
-              onClick={() => setTool(value)}
-            >
-              <Icon size={20} aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {activePanel === 'blocks' && (
-        <div className={styles.blockPanel} role="group" aria-label="Equipment blocks">
-          <p className={styles.panelHelp}>
-            {selectedBlock ? 'Tap the photo to place the selected block.' : 'Choose a block, then tap the photo to place it.'}
-          </p>
-          <div className={styles.blockOptions}>
-            {MARKUP_BLOCKS.map(({ type: value, label }) => (
-              <button
-                key={value}
-                type="button"
-                className={[styles.blockOption, selectedBlock === value ? styles.blockOptionActive : ''].filter(Boolean).join(' ')}
-                aria-pressed={selectedBlock === value}
-                onClick={() => setSelectedBlock(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {paletteOpen && (
-        <div className={styles.palette} role="radiogroup" aria-label="Markup colour">
-          {MARKUP_COLORS.map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={color === value}
-              aria-label={COLOR_LABEL[value]}
-              data-color={value}
-              className={[styles.swatch, color === value ? styles.swatchActive : ''].filter(Boolean).join(' ')}
-              onClick={() => {
-                setColor(value);
-                setPaletteOpen(false);
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {pending && (
-        <form
-          className={styles.labelForm}
-          onSubmit={(event) => {
-            event.preventDefault();
-            commitPending(true);
-          }}
-        >
-          <Input
-            label="Dimension label (optional)"
-            value={labelText}
-            onChange={(event) => setLabelText(event.target.value)}
-            autoFocus
-          />
-          <Button type="submit" variant="secondary">
-            Add
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => commitPending(false)}>
-            Skip label
-          </Button>
-        </form>
-      )}
-
-      <div className={styles.statusRow}>
-        <span className={styles.status}>
-          <span className={styles.statusDot} data-color={color} aria-hidden="true" />
-          {COLOR_LABEL[color]} · {STROKE_PX} px
-        </span>
-        <div className={styles.history}>
-          <button type="button" className={styles.iconButton} onClick={() => dispatch({ type: 'undo' })} disabled={history.past.length === 0} aria-label="Undo">
-            <Undo2 size={20} aria-hidden="true" />
-          </button>
-          <button type="button" className={styles.iconButton} onClick={() => dispatch({ type: 'redo' })} disabled={history.future.length === 0} aria-label="Redo">
-            <Redo2 size={20} aria-hidden="true" />
-          </button>
-          <button type="button" className={styles.iconButton} onClick={deleteSelected} disabled={objects.length === 0} aria-label="Delete selected markup">
-            <Trash2 size={20} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
+      <p className={styles.status}>
+        <span className={styles.statusDot} data-color={color} aria-hidden="true" />
+        {COLOR_LABEL[color]} · {strokePx} px
+      </p>
       <p className={styles.help}>
         Original and marked-up versions will remain separate evidence files. Draft has not been added to the survey.
       </p>

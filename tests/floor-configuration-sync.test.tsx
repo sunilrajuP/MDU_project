@@ -54,8 +54,17 @@ function mount() {
   </Provider>);
 }
 
+/** Finds a survey step in the steps list (the Figma stepper). */
+async function findStep(name: string | RegExp) {
+  return within(await screen.findByRole('navigation', { name: 'Survey steps' })).findByRole('button', { name });
+}
+
+async function openStep(name: string | RegExp) {
+  fireEvent.click(await findStep(name));
+}
+
 async function openFloors() {
-  const card = await screen.findByRole('button', { name: /Internal Network/, expanded: false });
+  const card = await findStep(/Internal Network/);
   fireEvent.click(card);
   fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
   return within(screen.getByRole('dialog', { name: 'Configure floors' }));
@@ -116,7 +125,7 @@ describe('durable floor configuration sync', () => {
     expect(floorPuts).toEqual([]);
     first.unmount();
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(await screen.findByRole('tab', { name: /^L3/ })).toBeTruthy();
     act(() => setSimulatedOffline(false));
     await waitFor(async () => {

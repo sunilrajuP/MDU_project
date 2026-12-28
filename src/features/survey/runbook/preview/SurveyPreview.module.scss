@@ -1,0 +1,299 @@
+@use '../../../../styles/tokens' as *;
+@use '../../../../styles/mixins' as *;
+
+// Full-width review page; very wide screens keep a comfortable reading width.
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  width: 100%;
+  max-width: $content-max-width-desktop;
+  margin: 0 auto;
+
+  @include tablet-up {
+    padding: $space-2;
+  }
+}
+
+.intro {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: $space-3;
+  padding: $space-4;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface;
+}
+
+.stepHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2 $space-3;
+}
+
+.number {
+  color: $color-step;
+  font-size: $font-size-xs;
+  font-weight: 700;
+}
+
+.stepTitle {
+  flex: 1 1 12rem;
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-md;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+}
+
+.groupTitle {
+  margin: $space-1 0 0;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  font-weight: 650;
+}
+
+// Question / answer rows: stacked on phones, side by side from tablet up.
+.answers {
+  margin: 0;
+  border-top: $border-width-default solid $color-border;
+}
+
+.row {
+  display: grid;
+  gap: $space-1;
+  padding: $space-3 0;
+  border-bottom: $border-width-default solid $color-border;
+
+  &:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  @include tablet-up {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: $space-4;
+  }
+}
+
+.prompt {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  overflow-wrap: anywhere;
+}
+
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  white-space: pre-wrap; // keeps line breaks typed into text answers
+}
+
+.missing {
+  color: $color-text-faint;
+  font-weight: 400;
+  font-style: italic;
+}
+
+.note {
+  color: $color-text-secondary;
+  font-weight: 400;
+}
+
+.checks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: $border-width-default solid $color-border;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: $space-2 0;
+    border-bottom: $border-width-default solid $color-border;
+
+    &:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+  }
+}
+
+.checkTitle {
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+}
+
+.checkDetail {
+  color: $color-text-faint;
+  font-size: $font-size-2xs;
+}
+
+.empty {
+  margin: 0;
+  color: $color-text-faint;
+  font-size: $font-size-xs;
+}
+
+.photoSummary {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+}
+
+// Photos span the whole row under the question and its answer.
+.photos {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.photoList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: $space-3;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo {
+  min-width: 0;
+}
+
+.photoEnlarged {
+  grid-column: 1 / -1;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  height: 100%;
+  margin: 0;
+  padding: $space-2;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface-muted;
+}
+
+.thumb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: $radius-xs;
+  background: $color-surface-raised;
+  cursor: zoom-in;
+
+  @include focus-visible-ring;
+
+  .photoEnlarged & {
+    aspect-ratio: auto;
+    max-height: 75vh;
+    cursor: zoom-out;
+  }
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+
+  .photoEnlarged & {
+    height: auto;
+    max-height: 75vh;
+  }
+}
+
+.imagePending {
+  color: $color-text-faint;
+  font-size: $font-size-2xs;
+}
+
+// Bottom right: north markers usually sit top right and must stay visible.
+.toggleIcon {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  padding: 4px;
+  border-radius: $radius-pill;
+  background: rgba(0, 0, 0, 0.55);
+  color: $color-text-inverse;
+}
+
+.caption {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+  font-size: $font-size-2xs;
+}
+
+.captionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-1 $space-2;
+}
+
+.photoName {
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 650;
+}
+
+.annotations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    padding: 2px $space-2;
+    border: $border-width-default solid $color-border;
+    border-radius: $radius-pill;
+    background: $color-surface;
+    color: $color-text-secondary;
+    overflow-wrap: anywhere;
+  }
+}
+
+.markupNote {
+  color: $color-text-secondary;
+  overflow-wrap: anywhere;
+}

@@ -90,12 +90,12 @@ async function signInAs(role: Role) {
 }
 
 describe('role login and roster selection', () => {
-  it.each(['Manager', 'TeamLead'] as const)('enables bottom navigation on touch tablets for %s', async (role) => {
+  it.each(['Manager', 'TeamLead'] as const)('renders the phone bottom navigation and a closed navigation drawer for %s', async (role) => {
     await signInAs(role);
     renderRoute('/dashboard');
     const nav = await screen.findByRole('navigation', { name: role === 'TeamLead' ? 'Team Lead' : 'Manager' });
-    expect(nav.parentElement?.classList.contains(shellStyles.sidebarDesktopOnly)).toBe(true);
-    expect(nav.parentElement?.classList.contains(shellStyles.tabletTouchNav)).toBe(true);
+    expect(nav.parentElement?.classList.contains(shellStyles.shell)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Open navigation' }).getAttribute('aria-expanded')).toBe('false');
   });
 
   it.each([

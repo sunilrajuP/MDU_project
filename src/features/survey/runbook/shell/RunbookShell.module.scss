@@ -1,31 +1,39 @@
 @use '../../../../styles/tokens' as *;
 @use '../../../../styles/mixins' as *;
 
-$action-height: 76px;
+// Width of the survey steps panel beside the step (Figma: 320px at the 1140px frame).
+$steps-width: clamp(272px, 30vw, 360px);
+$steps-sheet-width: min(360px, 88vw);
+$steps-duration: 0.22s;
 
+// App frame: header, then the steps panel and the step (each scrolls on its own), then the phone bottom bar.
 .page {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   background: $color-surface-muted;
 }
 
 .header {
-  position: sticky;
-  top: 0;
-  z-index: $z-index-nav;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: $space-3;
+  gap: $space-2; // phones: menu, back, title and three actions share the row
   padding: $space-3 $space-4;
   background: $color-surface;
   border-bottom: $border-width-default solid $color-border;
+
+  @include tablet-up {
+    gap: $space-3;
+  }
 }
 
 .back {
   @include touch-target;
   @include focus-visible-ring;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   border: none;
@@ -35,16 +43,38 @@ $action-height: 76px;
   cursor: pointer;
 }
 
-.title {
+.titles {
   flex: 1;
   min-width: 0;
-  margin: 0;
-  font-size: $font-size-lg;
-  font-weight: 600;
-  color: $color-text-primary;
+}
+
+.title,
+.subtitle {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.title {
+  margin: 0;
+  font-size: $font-size-md;
+  font-weight: 650;
+  line-height: 1.25;
+  color: $color-text-primary;
+
+  @include tablet-up {
+    font-size: $font-size-lg;
+  }
+}
+
+.subtitle {
+  margin: 0;
+  font-size: $font-size-2xs;
+  color: $color-text-faint;
+
+  @include tablet-up {
+    font-size: $font-size-xs;
+  }
 }
 
 .headerActions {
@@ -54,57 +84,160 @@ $action-height: 76px;
   gap: $space-2;
 }
 
-.content {
+.body {
+  position: relative;
+  display: flex;
   flex: 1;
-  width: 100%;
-  min-width: 0;
+  min-height: 0;
+}
+
+// ── Survey steps: a sheet on phones, a collapsible panel beside the step from tablet up ─────────────────────
+.steps {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: $z-index-sheet;
+  width: $steps-sheet-width;
   padding: $space-4;
-  // Clear the anchored Continue bar and the bottom tabs.
-  padding-bottom: calc(#{$bottom-nav-height} + #{$action-height} + #{$space-4});
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: $color-surface;
+  box-shadow: $shadow-lg;
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform $steps-duration ease, visibility 0s linear $steps-duration;
 
   @include tablet-up {
-    padding: $space-6;
-    padding-bottom: calc(#{$bottom-nav-height} + #{$action-height} + #{$space-6});
+    position: static;
+    z-index: auto;
+    flex: none;
+    width: $steps-width;
+    padding: $space-5 $space-4;
+    border-right: $border-width-default solid $color-border;
+    box-shadow: none;
+    transform: none;
+    visibility: visible;
+    transition: none;
   }
 }
 
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
+.stepsOpen {
+  transform: none;
+  visibility: visible;
+  transition: transform $steps-duration ease;
+}
 
-  &:empty {
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: $z-index-sheet-scrim;
+  background: rgba($color-navy-900, 0.45);
+
+  @include tablet-up {
     display: none;
   }
 }
 
-.action {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: $bottom-nav-height;
-  z-index: $z-index-nav;
+@include tablet-up {
+  .collapsed .steps {
+    display: none;
+  }
+}
+
+// ── The step ────────────────────────────────────────────────────────────────────────────────────────────────
+.column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  padding: $space-4;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  @include tablet-up {
+    padding: $space-5 $space-6 $space-6;
+  }
+}
+
+// "Show steps" row above the step title: phones always, wider screens only while the panel is collapsed.
+.stepsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $space-2 $space-3;
+  margin-bottom: $space-3;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+}
+
+@include tablet-up {
+  .page:not(.collapsed) .stepsBar {
+    display: none;
+  }
+}
+
+.stepsToggle {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2;
+  padding: 0 $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-primary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+// Anchored step actions: full-width buttons on phones, right-aligned from tablet up.
+.footer {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: $space-3;
   padding: $space-3 $space-4;
-  background: $color-surface-muted;
+  background: $color-surface;
   border-top: $border-width-default solid $color-border;
+
+  > * {
+    flex: 1;
+  }
+
+  @include tablet-up {
+    padding: $space-3 $space-6;
+
+    > * {
+      flex: none;
+    }
+  }
 }
 
 .continue {
   display: flex;
   width: 100%;
-  max-width: $content-max-width-tablet;
-  margin: 0 auto;
 }
 
+// ── Phone bottom bar ────────────────────────────────────────────────────────────────────────────────────────
 .nav {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: $z-index-nav;
+  flex: none;
   display: flex;
   height: $bottom-nav-height;
   background: $color-surface;
   border-top: $border-width-default solid $color-border;
+
+  @include tablet-up {
+    display: none; // the navigation drawer replaces it
+  }
 }
 
 .tab {
@@ -127,117 +260,13 @@ $action-height: 76px;
   font-weight: 650;
 }
 
-.sidebar {
-  display: none;
+span.tabActive {
+  color: $color-step;
 }
 
-@include desktop-up {
-  .page {
-    padding-left: $sidebar-width;
-  }
-
-  .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: $sidebar-width;
-    box-sizing: border-box;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    background: $color-surface;
-    border-right: $border-width-default solid $color-border;
-    padding: $space-8 $space-4 $space-6;
-    gap: $space-8;
-    z-index: $z-index-nav;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: $space-3;
-  }
-
-  .brandMark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: $brand-mark-size;
-    height: $brand-mark-size;
-    border-radius: $radius-sm;
-    background: $color-purple-700;
-    color: $color-text-inverse;
-    flex-shrink: 0;
-  }
-
-  .brandText {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .brandName {
-    font-weight: 600;
-    font-size: $font-size-md;
-    color: $color-text-primary;
-  }
-
-  .brandSubtitle {
-    font-size: $font-size-2xs;
-    color: $color-text-secondary;
-    letter-spacing: $brand-subtitle-letter-spacing;
-  }
-
-  .sideNav {
-    display: flex;
-    flex-direction: column;
-    gap: $space-2;
-    flex: 1;
-  }
-
-  .sideItem {
-    @include touch-target;
-    @include focus-visible-ring;
-    display: flex;
-    align-items: center;
-    gap: $space-3;
-    padding: 0 $space-4;
-    border: none;
-    border-radius: $radius-nav;
-    background: transparent;
-    color: $color-sidebar-text;
-    font-size: $font-size-md;
-    font-weight: 500;
-    text-decoration: none;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .sideItemActive,
-  .sideItem:hover:not(:disabled) {
-    background: rgba($color-nav-active, 0.1);
-    color: $color-nav-active;
-    font-weight: 700;
-  }
-
-  .sideItem:hover:not(:disabled) {
-    filter: none;
-  }
-
-  .sideItem:hover:not(:disabled):not(:focus-visible) {
-    outline: none;
-  }
-
-  .nav {
-    display: none;
-  }
-
-  .content {
-    padding-bottom: calc(#{$action-height} + #{$space-6});
-  }
-
-  .action {
-    left: $sidebar-width;
-    bottom: 0;
+@media (prefers-reduced-motion: reduce) {
+  .steps,
+  .stepsOpen {
+    transition: none;
   }
 }

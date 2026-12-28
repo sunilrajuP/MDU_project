@@ -1,10 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111827" />
     <title>MDU Survey</title>
+    <script>
+      // Apply the saved color theme before the first paint (see src/app/theme.ts, same storage key).
+      (function () {
+        try {
+          var theme = localStorage.getItem('mdu-theme');
+          if (theme !== 'light' && theme !== 'dark') return;
+          var root = document.documentElement;
+          root.setAttribute('data-theme', theme);
+          root.style.colorScheme = theme;
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'light' ? '#ffffff' : '#111827');
+        } catch (error) {
+          // Storage unavailable: keep the default theme.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -13,6 +13,7 @@ import { mediaRepo } from '@/data/repos/mediaRepo';
 import { setSimulatedOffline } from '@/dev/devNetwork';
 import authReducer, { authHydrated } from '@/features/auth/authSlice';
 import * as imageUtils from '@/features/survey/capture/imageUtils';
+import { PhotoEditorPage } from '@/features/survey/capture/PhotoEditorPage';
 import { SurveyorJobCard } from '@/features/survey/jobs/SurveyorJobCard';
 import { SurveyorJobTable } from '@/features/survey/jobs/SurveyorJobTable';
 import { JobOverviewPage } from '@/features/survey/overview/JobOverviewPage';
@@ -93,7 +94,10 @@ function renderPage(store: ReturnType<typeof makeStore>, startSurvey = false, st
   return render(
     <Provider store={store}>
       <MemoryRouter initialEntries={[{ pathname: '/survey/jobs/MDU-000006/runbook', state: { startSurvey } }]}>
-        <Routes><Route path="/survey/jobs/:jobRef/runbook" element={<BackendRunbookPage />} /></Routes>
+        <Routes>
+          <Route path="/survey/jobs/:jobRef/runbook" element={<BackendRunbookPage />} />
+          <Route path={PATHS.SURVEYOR_PHOTO_EDITOR_ROUTE} element={<PhotoEditorPage />} />
+        </Routes>
       </MemoryRouter>
     </Provider>,
     { reactStrictMode: strict },
@@ -112,6 +116,50 @@ function configureFloor(code: string) {
   }
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save floors' }));
   fireEvent.click(screen.getByRole('tab', { name: new RegExp(code) }));
+}
+
+/** The survey steps list in the left panel (the Figma stepper that replaced the section accordion). */
+async function stepsNav() {
+  return screen.findByRole('navigation', { name: 'Survey steps' });
+}
+
+/** Finds a survey step in the steps list. */
+async function findStep(name: string | RegExp) {
+  return within(await stepsNav()).findByRole('button', { name });
+}
+
+/** Shows a survey step in the main column. */
+async function openStep(name: string | RegExp) {
+  fireEvent.click(await findStep(name));
+}
+
+/** The step shown in the main column, matched by name (throws when a different step is shown). */
+function currentStep(name: string | RegExp) {
+  return within(screen.getByRole('navigation', { name: 'Survey steps' })).getByRole('button', { name, current: 'step' });
+}
+
+async function findCurrentStep(name: string | RegExp) {
+  return within(await stepsNav()).findByRole('button', { name, current: 'step' });
+}
+
+/** A step that is not the one shown. */
+function otherStep(name: string | RegExp) {
+  return within(screen.getByRole('navigation', { name: 'Survey steps' })).getByRole('button', { name, current: false });
+}
+
+/** The photo editor page, once its photo has loaded. */
+async function findPhotoEditor() {
+  await screen.findByRole('heading', { level: 1, name: 'Photo Markup Editor' });
+  return screen.findByRole('img', { name: /Photo markup canvas/ });
+}
+
+/** Submit sits on the last step: shows that step first when another one is open. */
+function submitButton() {
+  const shown = screen.queryByRole('button', { name: 'Submit' });
+  if (shown) return shown;
+  const steps = within(screen.getByRole('navigation', { name: 'Survey steps' })).getAllByRole('button');
+  fireEvent.click(steps[steps.length - 1]);
+  return screen.getByRole('button', { name: 'Submit' });
 }
 
 beforeEach(async () => {
@@ -153,7 +201,7 @@ describe('backend survey runbook', () => {
     }
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    await openStep(new RegExp(section.title));
     if (scope !== 'section') configureFloor('GF');
 
     for (const item of [textItem, photoItem]) {
@@ -208,40 +256,40 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     setSimulatedOffline(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const ppe = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
     expect(ppe.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getAllByText('Please answer this question.')).toHaveLength(2);
     expect(screen.getByRole('textbox', { name: /Site details/ }).getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('button', { name: /WHS Check/, expanded: true })).toBeTruthy();
+    expect(currentStep(/WHS Check/)).toBeTruthy();
     fireEvent.click(within(ppe).getByRole('radio', { name: 'No' }));
     fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: '  ' } });
     expect(screen.getAllByText('Please answer this question.')).toHaveLength(1);
     fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: 'Checked' } });
     expect(screen.queryByText('Please answer this question.')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: true })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/BFD Selection Wizard/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getAllByText('Please complete this field.')).toHaveLength(2);
     fireEvent.change(screen.getByRole('textbox', { name: /Residential/ }), { target: { value: '0' } });
     await waitFor(async () => {
       const saved = await backendSurveyRepo.get('7', 'MDU-000006');
       expect(saved?.pending['2:21']?.value).toContain('"residential":"0"');
     });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole('textbox', { name: /Residential/ }).getAttribute('aria-invalid')).toBeNull();
     expect(screen.getByRole('textbox', { name: /Commercial/ }).getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Please complete this field.')).toBeTruthy();
     fireEvent.change(screen.getByRole('textbox', { name: /Commercial/ }), { target: { value: '2' } });
     expect(screen.queryByText('Please complete this field.')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('button', { name: /Internal Network/, expanded: true })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/Internal Network/)).toBeTruthy();
   });
 
   it.each(['WHS', 'BFD_WIZARD', 'both'])('blocks submit with a warning when %s is incomplete', async (code) => {
@@ -272,8 +320,8 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    await screen.findByRole('button', { name: /WHS Check/, expanded: false });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await findStep(/WHS Check/);
+    fireEvent.click(submitButton());
 
     const dialog = await screen.findByRole('dialog', { name: 'Complete mandatory cards' });
     for (const section of incomplete) expect(within(dialog).getByText(section.title)).toBeTruthy();
@@ -301,13 +349,14 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await openStep(/WHS Check/);
+    fireEvent.click(submitButton());
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'OK' }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }));
-    fireEvent.click(screen.getByRole('button', { name: /BFD Selection Wizard/, expanded: false }));
+    await openStep(/BFD Selection Wizard/);
     fireEvent.change(screen.getByRole('textbox', { name: /Residential/ }), { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(submitButton());
 
     await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -328,8 +377,8 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
-    const submit = screen.getByRole('button', { name: 'Submit' });
+    await openStep(/WHS Check/);
+    const submit = submitButton();
     try {
       fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }));
       expect(submit).toHaveProperty('disabled', false);
@@ -364,11 +413,12 @@ describe('backend survey runbook', () => {
     const store = makeStore();
     const page = renderPage(store);
 
-    const card = await screen.findByRole('button', { name: /NBN Design Inputs/ });
+    const step = await findStep(/NBN Design Inputs/);
+    await waitFor(() => expect(step.textContent).toContain('13/14'));
+    fireEvent.click(step);
     expect(await screen.findByText('13 of 14 answered')).toBeTruthy();
-    expect(card.closest('section')?.getAttribute('data-status')).toBe('in_progress');
 
-    fireEvent.click(screen.getByRole('button', { name: /Pre-flight Validation/ }));
+    await openStep(/Pre-flight Validation/);
     fireEvent.click(within(screen.getByRole('region', { name: 'NBN Design Inputs outstanding items' })).getByRole('button'));
     expect(await screen.findByText(/NBN Design Inputs · Photo/)).toBeTruthy();
 
@@ -381,6 +431,9 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
+    const reloaded = await findStep(/NBN Design Inputs/);
+    await waitFor(() => expect(reloaded.textContent).toContain('Completed'));
+    fireEvent.click(reloaded);
     expect(await screen.findByText('14 of 14 answered')).toBeTruthy();
   });
 
@@ -438,13 +491,13 @@ describe('backend survey runbook', () => {
     }));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    await openStep(new RegExp(section.title));
     fireEvent.click(await screen.findByRole('button', { name: 'Add photo for Scoped photo' }));
     fireEvent.change(screen.getByLabelText('Choose photo file'), {
       target: { files: [new File(['original'], 'photo.jpg', { type: 'image/jpeg' })] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Save & Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    await findPhotoEditor();
     await waitFor(() => expect(uploads).toHaveLength(1));
     if (scope === 'unit-photo-failed') {
       expect((await screen.findByRole('alert')).textContent).toContain('Original photo upload rejected.');
@@ -466,7 +519,7 @@ describe('backend survey runbook', () => {
     if (scope === 'unit-conflict' || scope === 'unit-photo-failed') {
       expect((await screen.findByRole('alert')).textContent).toContain(scope === 'unit-conflict'
         ? 'A markup already exists for this photo.' : 'Original photo upload rejected.');
-      expect(screen.getByRole('dialog', { name: 'Photo Markup Editor' })).toBeTruthy();
+      expect(screen.getByRole('heading', { level: 1, name: 'Photo Markup Editor' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
     }
     expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
@@ -494,12 +547,12 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(section.title), expanded: false }));
+    await openStep(new RegExp(section.title));
     expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
     expect(uploads).toHaveLength(2);
     if (scope !== 'unit-photo-failed') {
       fireEvent.click(screen.getByRole('button', { name: 'Edit markup for Scoped photo' }));
-      await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+      await findPhotoEditor();
       fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
       await waitFor(() => expect(uploads).toHaveLength(3));
       expect(uploads[2].body.get('kind')).toBe('MARKUP');
@@ -507,7 +560,7 @@ describe('backend survey runbook', () => {
       if (scope === 'unit-conflict') {
         expect((await screen.findByRole('alert')).textContent).toContain('A markup already exists for this photo.');
       } else {
-        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Photo Markup Editor' })).toBeNull());
+        await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Photo Markup Editor' })).toBeNull());
       }
     }
   });
@@ -544,7 +597,7 @@ describe('backend survey runbook', () => {
     }));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    await openStep(/NBN Design Inputs/);
     expect(screen.getByText('1 of 2 answered')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Pre-flight Validation3 items outstanding/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add photo for Design notes' })).toBeNull();
@@ -553,7 +606,7 @@ describe('backend survey runbook', () => {
       target: { files: [new File(['plan'], 'plan.jpg', { type: 'image/jpeg' })] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    await findPhotoEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
     expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
     expect(await screen.findByText('2 of 2 answered')).toBeTruthy();
@@ -567,7 +620,7 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    await openStep(/NBN Design Inputs/);
     expect(await screen.findByText(/1 photo attached/)).toBeTruthy();
     expect(await screen.findByText('2 of 2 answered')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove photo for Relevant plan uploads' }));
@@ -589,7 +642,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    await openStep(/NBN Design Inputs/);
     expect(screen.getByRole('button', { name: 'Add photo for Relevant plan uploads' })).toHaveProperty('disabled', true);
   });
 
@@ -599,7 +652,7 @@ describe('backend survey runbook', () => {
     Object.assign(data.sections[0].items[0], { answerType: 'TEXT', responseValue: 'Recorded', isAnswered: true });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    const card = (await screen.findByRole('button', { name: /WHS Check/, expanded: false })).closest('section')!;
+    const card = (await findStep(/WHS Check/)).closest('section')!;
     expect(within(card).getByText('1 of 1 answered')).toBeTruthy();
     expect(within(card).getByText('Completed')).toBeTruthy();
     expect(card.getAttribute('data-status')).toBe('complete');
@@ -633,9 +686,10 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    const card = (await screen.findByRole('button', { name: /Internal Network/, expanded: false })).closest('section')!;
-    await waitFor(() => expect(within(card).getByText('2 of 2 answered')).toBeTruthy());
-    expect(within(card).getByText('Completed')).toBeTruthy();
+    const step = await findStep(/Internal Network/);
+    await waitFor(() => expect(step.textContent).toContain('Completed'));
+    fireEvent.click(step);
+    expect(screen.getByText('2 of 2 answered')).toBeTruthy();
   });
 
   it('saves the selected section before unrelated pending sections', async () => {
@@ -652,9 +706,9 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     await backendSurveyRepo.edit('7', job.jobRef!, 1, { itemId: 11, value: 'true', isFlagged: false, note: '' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
     expect(requests[0]).toEqual({
       url: '/api/jobs/6/survey-sessions/session-1/sections/4/answers',
@@ -765,7 +819,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /BFD Selection Wizard/, expanded: false }));
+    await openStep(/BFD Selection Wizard/);
 
     const p2p = screen.getByRole('combobox', { name: /^Potential business \(P2P\) locations\?\s*\*$/ });
     const optional = screen.getByRole('combobox', { name: /^Optional field\s*\*$/ });
@@ -810,7 +864,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /NBN Design Inputs/, expanded: false }));
+    await openStep(/NBN Design Inputs/);
 
     for (const name of [/^Floors \(Above Ground\)\s*\*$/, /^Basement levels\s*\*$/, /^Total EUP \(letterbox\)\s*\*$/, /^Common areas$/, /^Business \/ P2P$/]) {
       expect(screen.getByRole('combobox', { name })).toBeTruthy();
@@ -862,7 +916,7 @@ describe('backend survey runbook', () => {
     ];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /External Network/, expanded: false }));
+    await openStep(/External Network/);
 
     const requiredText = screen.getByRole('textbox', { name: /^Required text\s*\*$/ });
     const optionalText = screen.getByRole('textbox', { name: 'Optional text' });
@@ -894,7 +948,7 @@ describe('backend survey runbook', () => {
     }];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /External Network/, expanded: false }));
+    await openStep(/External Network/);
 
     expect(screen.getByRole('group', { name: /^Counts\s*\*$/ })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: /^Residential\s*\*$/ }).getAttribute('aria-required')).toBe('true');
@@ -912,7 +966,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Sign off/, expanded: false }));
+    await openStep(/Sign off/);
 
     expect(screen.getByRole('textbox', { name: /^Survey date\s*\*$/ }).getAttribute('aria-required')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Survey time' }).getAttribute('aria-required')).toBe('false');
@@ -926,7 +980,7 @@ describe('backend survey runbook', () => {
     }];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Pre-flight Validation/, expanded: false }));
+    await openStep(/Pre-flight Validation/);
     fireEvent.click(screen.getByRole('button', { name: 'Fix: Pathway choice' }));
     const choice = screen.getByRole('radiogroup', { name: 'Pathway choice' });
     const prompt = choice.previousElementSibling as HTMLElement;
@@ -947,7 +1001,7 @@ describe('backend survey runbook', () => {
     data.sections[1].items = [];
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
 
     for (const scope of ['Unit', 'Floor']) {
@@ -995,7 +1049,7 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     configureFloor('B1');
 
@@ -1079,7 +1133,7 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
 
     const unit = screen.getByRole('region', { name: 'Unit B1-01' });
@@ -1090,7 +1144,7 @@ describe('backend survey runbook', () => {
     fireEvent.click(within(pathway).getByRole('radio', { name: 'Cavity' }));
     expect(screen.queryByText(/unsupported answer type/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0][0].answers).toEqual([
       expect.objectContaining({ itemId: 45, value: 'false', floorId: 'B1', unitId: 'B1-01' }),
@@ -1136,7 +1190,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     const gf = screen.getByRole('tab', { name: /^GF/ });
     const b1 = screen.getByRole('tab', { name: /^B1/ });
     await waitFor(() => {
@@ -1155,7 +1209,7 @@ describe('backend survey runbook', () => {
       target: { files: [new File(['photo'], 'floor.jpg', { type: 'image/jpeg' })] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    await findPhotoEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
     await waitFor(() => expect(gf.textContent).toBe('GF2/2'));
 
@@ -1168,7 +1222,7 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: /^GF/ }).textContent).toBe('GF2/2');
       expect(screen.getByRole('tab', { name: /^B1/ }).textContent).toBe('B11/2');
@@ -1195,7 +1249,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Floor Plans, Equipment Blocks & Calibration/, expanded: false }));
+    await openStep(/Floor Plans, Equipment Blocks & Calibration/);
     configureFloor('B1');
 
     expect(screen.getByRole('button', { name: /Upload or capture floor plan/ })).toBeTruthy();
@@ -1210,7 +1264,7 @@ describe('backend survey runbook', () => {
       target: { files: [new File(['plan'], 'floor-plan.jpg', { type: 'image/jpeg' })] },
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    await findPhotoEditor();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
     await screen.findByText('Original photo · RAW');
 
@@ -1230,7 +1284,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     const button = screen.getByRole('button', { name: /Configure floors/ });
     expect(button.matches(':disabled')).toBe(false);
     configureFloor('L1');
@@ -1243,7 +1297,7 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(screen.getByRole('tab', { name: /L1/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Configure floors/ }).matches(':disabled')).toBe(false);
   });
@@ -1259,7 +1313,7 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Increase Basements' }));
@@ -1279,7 +1333,7 @@ describe('backend survey runbook', () => {
   it('creates floors with counters and switches floor cards without mixing answers', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
@@ -1323,7 +1377,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
     expect(within(dialog).getByLabelText('Ground floor count').textContent).toBe('0');
@@ -1341,7 +1395,7 @@ describe('backend survey runbook', () => {
   it('retains floor changes made while retrying a failed local save', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     configureFloor('B1');
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.floors).toHaveLength(1));
@@ -1369,7 +1423,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
     expect(screen.getByText(/No floors configured/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
@@ -1390,7 +1444,7 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(screen.getAllByRole('tab')).toHaveLength(2);
     expect(screen.getByRole('tab', { name: /L1/ })).toBeTruthy();
   });
@@ -1408,7 +1462,7 @@ describe('backend survey runbook', () => {
     await backendSurveyRepo.saveLocalUnits('7', 'MDU-000006', { sessionId: data.sessionId, sectionId: 4, floors, units: [] });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(screen.getAllByRole('tab').map((tab) => tab.id)).toEqual([
       'backend-floor-tab-GF', 'backend-floor-tab-B1', 'backend-floor-tab-B2', 'backend-floor-tab-L1', 'backend-floor-tab-L2',
     ]);
@@ -1424,7 +1478,7 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...old, sessionId: 'session-2' })));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     const dialog = screen.getByRole('dialog', { name: 'Configure floors' });
@@ -1458,7 +1512,7 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     expect(screen.getByText('Online')).toBeTruthy();
     expect(screen.getByText(/Network sync is paused/)).toBeTruthy();
@@ -1525,9 +1579,10 @@ describe('backend survey runbook', () => {
       fireEvent(window, new Event('offline'));
     }
     fireEvent.click(continueButton);
-    const section = await screen.findByRole('button', { name: /WHS Check/, expanded: false });
-    expect(within(section.closest('section')!).getByText('1 of 2 answered')).toBeTruthy();
+    const section = await findStep(/WHS Check/);
+    expect(section.textContent).toContain('1/2');
     fireEvent.click(section);
+    expect(screen.getByText('1 of 2 answered')).toBeTruthy();
     expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
     expect(await backendSurveyRepo.get('7', job.jobRef!)).toMatchObject({
       survey: { sessionId: 'session-1' }, pending: { '1:11': answer },
@@ -1550,7 +1605,7 @@ describe('backend survey runbook', () => {
       return Response.json(survey());
     }));
     renderPage(makeStore(), true);
-    expect(await screen.findByRole('button', { name: /WHS Check/, expanded: false })).toBeTruthy();
+    expect(await findStep(/WHS Check/)).toBeTruthy();
     expect(requests.slice(0, 2)).toEqual([
       { url: '/api/jobs/6/survey-start', method: 'POST', body: 6 },
       { url: '/api/jobs/6/survey', method: 'GET', body: undefined },
@@ -1571,7 +1626,7 @@ describe('backend survey runbook', () => {
     const fetchMock = vi.fn(async () => { throw new TypeError('Network unavailable'); });
     vi.stubGlobal('fetch', fetchMock);
     renderPage(makeStore(), true);
-    expect(await screen.findByRole('button', { name: /WHS Check/, expanded: false })).toBeTruthy();
+    expect(await findStep(/WHS Check/)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith('/api/jobs/6/survey', expect.objectContaining({ method: 'GET' }));
   });
@@ -1587,7 +1642,7 @@ describe('backend survey runbook', () => {
       return Response.json({ ...data, sessionId: 6 });
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(async () => {
@@ -1606,7 +1661,7 @@ describe('backend survey runbook', () => {
       return Response.json({ ...data, sessionId: init?.method === 'PUT' ? 7 : 6 });
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/invalid or different survey after saving/)).toBeTruthy();
@@ -1631,7 +1686,7 @@ describe('backend survey runbook', () => {
     }));
     const store = makeStore();
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     expect(screen.getAllByRole('note').some((note) =>
       note.textContent === 'Site photo *: photo upload is not available yet.')).toBe(true);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
@@ -1664,14 +1719,14 @@ describe('backend survey runbook', () => {
     }));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }));
     await screen.findByText(/Answers remain saved locally but could not sync/, {}, { timeout: 5000 });
     page.unmount();
     offline = true;
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByText(/Offline: answers are saved/)).toBeTruthy();
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('false');
@@ -1695,17 +1750,17 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('button', { name: /WHS Check/, expanded: false })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Internal Network/, expanded: true })).toBeTruthy();
+    expect(otherStep(/WHS Check/)).toBeTruthy();
+    expect(currentStep(/Internal Network/)).toBeTruthy();
     await waitFor(() => expect(requests).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
     fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Level 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('button', { name: /Internal Network/, expanded: false })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sign off/, expanded: true })).toBeTruthy();
+    expect(otherStep(/Internal Network/)).toBeTruthy();
+    expect(currentStep(/Sign off/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[1]).toEqual({
@@ -1738,7 +1793,7 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
     fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-01' }))
       .getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
@@ -1746,7 +1801,7 @@ describe('backend survey runbook', () => {
     fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-02' }))
       .getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Second unit answer' } });
     fireEvent.change(screen.getByRole('textbox', { name: /^Per-floor check/ }), { target: { value: 'Floor answer' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
@@ -1808,7 +1863,7 @@ describe('backend survey runbook', () => {
     }));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     configureFloor('B1');
     const first = screen.getByRole('region', { name: 'Unit B1-01' });
@@ -1824,21 +1879,21 @@ describe('backend survey runbook', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add Unit/ }));
     expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
     expect(within(first).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'First answer');
-    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    expect(submitButton()).toHaveProperty('disabled', true);
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units).toHaveLength(3));
     expect(saves).toHaveLength(0);
 
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     expect(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'First answer');
     expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('region', { name: 'Floor entry' })).getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', 'First note');
     expect(within(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('radiogroup', { name: 'Access available?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('true');
     expect(within(screen.getByRole('region', { name: 'Unit B1-02' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Second answer');
     expect(within(screen.getByRole('region', { name: 'Unit B1-03' })).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', '');
     expect(screen.getByText(/Unit and floor answers are saved locally/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    expect(submitButton()).toHaveProperty('disabled', true);
   });
 
   it('configures floors and restores archived unit answers and notes after reload', async () => {
@@ -1846,7 +1901,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     const store = makeStore();
     const page = renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     let dialog = screen.getByRole('dialog', { name: 'Configure floors' });
@@ -1869,7 +1924,7 @@ describe('backend survey runbook', () => {
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('button', { name: /Configure floors/ }));
     dialog = screen.getByRole('dialog', { name: 'Configure floors' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decrease Ground floor' }));
@@ -1879,7 +1934,7 @@ describe('backend survey runbook', () => {
     const restored = screen.getByRole('region', { name: 'Unit L1-01' });
     expect(within(restored).getByRole('textbox', { name: /^Floor entry/ })).toHaveProperty('value', 'Fifth floor');
     expect(within(restored).getByRole('textbox', { name: 'Note (Optional)' })).toHaveProperty('value', 'Optional note');
-    expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    expect(submitButton()).toHaveProperty('disabled', true);
   });
 
   it('rehydrates photos only for the local unit and question they belong to', async () => {
@@ -1901,7 +1956,7 @@ describe('backend survey runbook', () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Network unavailable'); }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     const first = screen.getByRole('region', { name: 'Unit B1-01' });
     const second = screen.getByRole('region', { name: 'Unit B1-02' });
     expect(await within(first).findByText(/1 photo attached/)).toBeTruthy();
@@ -1918,7 +1973,7 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.change(screen.getByRole('textbox', { name: 'Note (Optional)' }), { target: { value: 'Photo note' } });
     await waitFor(async () => {
       const saved = await backendSurveyRepo.get('7', 'MDU-000006');
@@ -1933,7 +1988,7 @@ describe('backend survey runbook', () => {
     Object.assign(data.sections[1].items[0], { responseValue: 'Existing answer', isAnswered: true });
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     configureFloor('B1');
     const first = screen.getByRole('region', { name: 'Internal Network questions' });
@@ -1967,7 +2022,7 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     const question = screen.getByRole('region', { name: 'Floor entry' });
     expect(within(question).getByText('Missing')).toBeTruthy();
@@ -1990,12 +2045,12 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     offline = true;
     fireEvent(window, new Event('offline'));
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('button', { name: /Internal Network/, expanded: true })).toBeTruthy();
+    expect(currentStep(/Internal Network/)).toBeTruthy();
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value).toBe('false'));
     offline = false;
     fireEvent(window, new Event('online'));
@@ -2006,7 +2061,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(survey())));
     const store = makeStore();
     renderPage(store);
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'N/A' }));
     expect(await screen.findByText(/The server did not confirm the saved answers/, {}, { timeout: 5000 })).toBeTruthy();
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('N/A');
@@ -2019,7 +2074,7 @@ describe('backend survey runbook', () => {
     const fetchMock = vi.fn(async () => Response.json({ ...data, sessionId: 'other' }));
     vi.stubGlobal('fetch', fetchMock);
     renderPage(makeStore(), false, true);
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     expect(screen.getByText(/Unsynced answers from an earlier survey session were discarded/)).toBeTruthy();
     expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }).getAttribute('aria-checked')).toBe('false');
     expect(await backendSurveyRepo.get('7', 'MDU-000006')).toMatchObject({ survey: { sessionId: 'other' }, pending: {} });
@@ -2065,7 +2120,7 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     const choices = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
     fireEvent.click(within(choices).getByRole('radio', { name: 'Yes' }));
     await waitFor(() => expect(requests).toHaveLength(1), { timeout: 800 });
@@ -2091,7 +2146,7 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
     await waitFor(() => expect(requests).toHaveLength(1), { timeout: 800 });
     await waitFor(() => expect(screen.queryByText('Syncing answers')).toBeNull());
@@ -2116,14 +2171,14 @@ describe('backend survey runbook', () => {
       return Response.json(data);
     }));
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     const choices = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
     fireEvent.click(within(choices).getByRole('radio', { name: 'Yes' }));
     await screen.findByText('Syncing answers', {}, { timeout: 5000 });
     const no = within(choices).getByRole('radio', { name: 'No' });
     expect(no.matches(':disabled')).toBe(false);
     fireEvent.click(no);
-    fireEvent.click(screen.getByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
     const unit = screen.getByRole('region', { name: 'Unit B1-01' });
     const input = within(unit).getByRole('textbox', { name: /^Floor entry/ });
@@ -2152,14 +2207,14 @@ describe('backend survey runbook', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
     fireEvent.change(within(screen.getByRole('region', { name: 'Unit B1-01' })).getByRole('textbox', { name: /^Floor entry/ }), {
       target: { value: 'Local answer' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(async () => expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.localUnitDraft?.units[0].answers[41]?.value).toBe('Local answer'));
-    await waitFor(() => expect(screen.getByRole('button', { name: /Sign off/, expanded: true })).toBeTruthy());
+    await waitFor(() => expect(currentStep(/Sign off/)).toBeTruthy());
     await waitFor(() => expect(requests).toHaveLength(1));
     expect(requests[0].url).toBe('/api/jobs/6/survey-sessions/session-1/sections/4/answers');
     expect(requests[0].body[0].answers).toEqual([
@@ -2192,12 +2247,12 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
     fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
     await waitFor(() => expect(requests).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitButton()).toHaveProperty('disabled', false));
+    fireEvent.click(submitButton());
 
     await waitFor(() => expect(submitted).toBe(true));
     expect(requests).toHaveLength(1);
@@ -2230,10 +2285,10 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     configureFloor('B1');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitButton()).toHaveProperty('disabled', false));
+    fireEvent.click(submitButton());
 
     await waitFor(() => expect(submitted).toBe(true));
     expect(screen.queryByText(/could not sync/)).toBeNull();
@@ -2252,7 +2307,7 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /Internal Network/, expanded: false }));
+    await openStep(/Internal Network/);
     fireEvent.click(screen.getByRole('switch', { name: 'Network' }));
     configureFloor('B1');
     fireEvent.change(screen.getByRole('textbox', { name: /^Floor entry/ }), { target: { value: 'Unit answer' } });
@@ -2281,12 +2336,12 @@ describe('backend survey runbook', () => {
     }));
 
     renderPage(makeStore());
-    fireEvent.click(await screen.findByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
     expect(await screen.findByText(/Some survey changes are still saved only on this device/)).toBeTruthy();
     await waitFor(() => expect(syncFailed).toBe(true));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(submitButton()).toHaveProperty('disabled', false));
+    fireEvent.click(submitButton());
 
     await waitFor(() => expect(submitted).toBe(true));
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11']?.value).toBe('true');
@@ -2300,7 +2355,7 @@ describe('backend survey runbook', () => {
     vi.stubGlobal('fetch', fetchMock);
     renderPage(makeStore());
     expect(await screen.findByText(/Pending local answers remain on this device/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /WHS Check/, expanded: false }));
+    await openStep(/WHS Check/);
     expect(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }).matches(':disabled')).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect((await backendSurveyRepo.get('7', 'MDU-000006'))?.pending['1:11'].value).toBe('true');

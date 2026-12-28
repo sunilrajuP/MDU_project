@@ -1,7 +1,14 @@
 @use 'tokens' as *;
+@use 'themes';
 
-:root {
-  color-scheme: dark;
+// Dark is the default; src/app/theme.ts sets data-theme on <html> from the saved choice.
+:root,
+:root[data-theme='dark'] {
+  @include themes.dark;
+}
+
+:root[data-theme='light'] {
+  @include themes.light;
 }
 
 * {
@@ -36,6 +43,13 @@ textarea {
 
   button:not(:disabled):not(:focus-visible):hover {
     outline: $border-width-default solid $color-nav-active;
+  }
+}
+
+// Brightening reads as a hover cue on dark surfaces but washes out on light ones.
+@media (hover: hover) {
+  :root[data-theme='light'] button:not(:disabled):hover {
+    filter: brightness(0.97);
   }
 }
 

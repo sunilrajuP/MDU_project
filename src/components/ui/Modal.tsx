@@ -19,8 +19,9 @@ interface ModalProps {
   /**
    * `sm` is a compact confirmation card, centred on every screen size.
    * `xs` is a narrower picker panel (e.g. filters): smaller title, one surface colour, no rules under the header or above the footer.
+   * `full` is an overlay page that covers the whole screen on every size (e.g. the survey preview).
    */
-  size?: 'lg' | 'sm' | 'xs';
+  size?: 'lg' | 'sm' | 'xs' | 'full';
 }
 
 /**
@@ -61,10 +62,10 @@ export function Modal({
   }
 
   return createPortal(
-    <div className={[styles.scrim, size === 'lg' ? '' : styles.scrimSm].filter(Boolean).join(' ')}>
+    <div className={[styles.scrim, size === 'full' ? styles.scrimFull : size === 'lg' ? '' : styles.scrimSm].filter(Boolean).join(' ')}>
       <div
         ref={panelRef}
-        className={[styles.panel, size === 'lg' ? '' : styles.panelSm, size === 'xs' ? styles.panelXs : '']
+        className={[styles.panel, size === 'full' ? styles.panelFull : size === 'lg' ? '' : styles.panelSm, size === 'xs' ? styles.panelXs : '']
           .filter(Boolean)
           .join(' ')}
         role="dialog"

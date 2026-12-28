@@ -10,31 +10,45 @@ import type {
   MarkupObjectColor,
 } from '@/types/surveyor';
 
-export const MARKUP_COLORS: MarkupColor[] = ['red', 'yellow', 'green', 'blue', 'white', 'purple'];
-export const MARKUP_PALETTE_COLORS: (MarkupObjectColor | 'bfd')[] = [...MARKUP_COLORS, 'cyan', 'orange', 'navy', 'bfd'];
+/** Editor swatches, in the Figma order (two rows of five). */
+export const MARKUP_COLORS: MarkupColor[] = ['black', 'white', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink'];
+export const MARKUP_PALETTE_COLORS: (MarkupObjectColor | 'bfd')[] = [...MARKUP_COLORS, 'navy', 'bfd'];
 
 export const COLOR_LABEL: Record<MarkupColor, string> = {
+  black: 'Black',
+  white: 'White',
   red: 'Red',
+  orange: 'Orange',
   yellow: 'Yellow',
   green: 'Green',
+  cyan: 'Cyan',
   blue: 'Blue',
-  white: 'White',
   purple: 'Purple',
+  pink: 'Pink',
 };
 
-/** Fallback hex values; the editor overrides them from CSS custom properties (design tokens). */
+/**
+ * Fallback hex values; the editor overrides them from its CSS custom properties. Markup is burned into evidence
+ * photos, so these colours are the same in the light and dark themes.
+ */
 export const FALLBACK_PALETTE: Palette = {
-  red: '#ff767f',
-  yellow: '#efc16b',
-  green: '#57d69a',
-  blue: '#7ab8ff',
+  black: '#050709',
   white: '#ffffff',
-  purple: '#8a7fff',
-  cyan: '#00bfd0',
-  orange: '#ff6a1a',
+  red: '#ff6678',
+  orange: '#ff922d',
+  yellow: '#ffd349',
+  green: '#22c56b',
+  cyan: '#36bee7',
+  blue: '#4386e9',
+  purple: '#8d60f3',
+  pink: '#e84996',
   navy: '#172d4a',
   bfd: '#1769f5',
 };
+
+/** Stroke widths offered by the editor's Size group (authored at the 800px base width). */
+export const STROKE_SIZES = [2, 4, 6] as const;
+export type StrokeSize = (typeof STROKE_SIZES)[number];
 
 export type Palette = Record<MarkupObjectColor | 'bfd', string>;
 

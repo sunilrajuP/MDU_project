@@ -1,0 +1,96 @@
+@use '../../../styles/tokens' as *;
+@use '../../../styles/mixins' as *;
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: $color-surface-muted;
+}
+
+// Editor header: title and photo, close, draft status.
+.header {
+  position: sticky;
+  top: 0;
+  z-index: $z-index-nav;
+  display: flex;
+  align-items: center;
+  gap: $space-2;
+  padding: $space-3 $space-4;
+  background: $color-surface;
+  border-bottom: $border-width-default solid $color-border;
+
+  @include tablet-up {
+    gap: $space-3;
+    padding: $space-3 $space-6;
+  }
+}
+
+.titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: $font-size-base;
+  font-weight: 700;
+  line-height: 1.2;
+  color: $color-text-primary;
+}
+
+.subtitle {
+  margin: $space-1 0 0;
+  overflow: hidden;
+  font-size: $font-size-table-label;
+  color: $color-text-faint;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: $radius-sm;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  max-width: $content-max-width-tablet;
+  margin: 0 auto;
+
+  > * {
+    flex: 1;
+  }
+}
+
+.message {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $space-3;
+  margin: 0;
+  padding: $space-6 $space-4;
+  color: $color-text-secondary;
+
+  @include tablet-up {
+    padding: $space-6;
+  }
+}

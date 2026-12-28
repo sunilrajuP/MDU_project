@@ -28,8 +28,8 @@ interface SurveyorJobTableProps {
 
 /**
  * The Surveyor's job list as a table (Figma "My Jobs · Mobile · Table"): site name and address, scheduled date
- * (red once overdue) and an action button. Wider screens split the site name and address into two columns, add
- * Status, then Assigned Date, and name the action.
+ * (red once overdue) and an action button. Tablet-width tables add Status; wider ones split the site name and
+ * address into two columns, then add Assigned Date, and name the action.
  */
 export function SurveyorJobTable({ jobs, sort, onSort, footer }: Readonly<SurveyorJobTableProps>) {
   const navigate = useNavigate();
@@ -67,7 +67,7 @@ export function SurveyorJobTable({ jobs, sort, onSort, footer }: Readonly<Survey
             <th scope="col" className={`${styles.colAddress} ${styles.fromMedium}`} aria-sort={sortedBy('address')}>
               {sortable('address', 'Address')}
             </th>
-            <th scope="col" className={`${styles.colStatus} ${styles.fromMedium}`} aria-sort={sortedBy('status')}>
+            <th scope="col" className={`${styles.colStatus} ${styles.fromCompact}`} aria-sort={sortedBy('status')}>
               {sortable('status', 'Status')}
             </th>
             <th scope="col" className={`${styles.colDate} ${styles.fromWide}`}>Assigned Date</th>
@@ -106,7 +106,7 @@ function JobRow({ job, onOpen }: Readonly<{ job: SurveyorJobSummary; onOpen: (jo
       <td className={`${styles.site} ${styles.fromMedium}`}>
         <SiteAddress address={address} className={`${styles.address} ${styles.addressColumn}`} />
       </td>
-      <td className={styles.fromMedium}>
+      <td className={styles.fromCompact}>
         <StatusBadge status={surveyorDisplayStatus(job)} />
       </td>
       <td className={`${styles.date} ${styles.fromWide}`}>

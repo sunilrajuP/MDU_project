@@ -140,3 +140,102 @@
 .internalQuestionBody {
   padding: $space-3;
 }
+
+// ---- Stepper layout (Figma "Survey Runbook"): one step at a time in the main column. ----
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  min-width: 0;
+}
+
+.stepHeader {
+  display: flex;
+  flex-direction: column;
+  gap: $space-1;
+}
+
+.stepTitle {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-xl;
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+
+  &:focus {
+    outline: none;
+  }
+
+  @include focus-visible-ring;
+
+  @include tablet-up {
+    font-size: $font-size-2xl;
+  }
+}
+
+.stepSubtitle {
+  margin: 0;
+  color: $color-text-secondary;
+  font-size: $font-size-sm;
+}
+
+.stepFields {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+// Question card: the prompt on the left and the Yes / No / N/A chips on the right, wrapping under it when narrow.
+.questionCard {
+  padding: $space-4;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-md;
+  background: $color-surface;
+}
+
+.prompt {
+  margin: 0;
+  color: $color-text-primary;
+  font-size: $font-size-md;
+  line-height: $line-height-compact;
+  overflow-wrap: anywhere;
+}
+
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-3;
+
+  > .prompt {
+    flex: 1 1 12rem; // narrow enough for the choices to stay beside it in a portrait tablet's step column
+  }
+}
+
+.next {
+  gap: $space-2;
+
+  @include tablet-up {
+    min-width: 176px;
+  }
+}
+
+.previewButton {
+  @include tablet-up {
+    min-width: 160px;
+  }
+}
+
+// button.* outranks the shell footer's `> *` sizing rule.
+button.submit {
+  @include tablet-up {
+    flex: 1 1 auto;
+  }
+}

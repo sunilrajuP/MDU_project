@@ -1,5 +1,10 @@
 // Single source of truth for design tokens (H3). Never hard-code colors/spacing/etc. in components.
 // Values verified against the Figma file (QEOLnFe1daU5Lvm0zlPrhg) Field Operations / Create Job / Login frames.
+//
+// Theming: most color tokens resolve to CSS custom properties whose values come from the active theme
+// (dark or light, see _themes.scss). Sass color functions such as rgba() cannot read them, so use the
+// translucent() function from _mixins.scss for translucent versions. Tokens that keep a raw value are the same
+// in every theme (brand purple, white-on-brand text, scrims, equipment colors).
 
 // Brand gradient (login / ambient surfaces) — exact 4-stop gradient from the Login frame
 $color-brand-gradient-start: #4b3ace; // 0%
@@ -8,55 +13,56 @@ $color-brand-gradient-mid2: #1e1480; // 70%
 $color-brand-gradient-end: #0f0854; // 100%
 
 // Core palette (Figma-verified)
-$color-purple-700: #6655e8;
-$color-purple-600: #7667ed;
-$color-purple-500: #8a7fff;
-$color-purple-100: #302d50;
-$color-purple-accent: #27253f;
-$color-navy-900: #11141D;
-$color-navy-800: #1a1e2b;
-$color-nav-active: #b0a7ff; // sidebar active nav icon/label
+$color-purple-700: #6655e8; // brand; same in both themes
+$color-purple-600: #7667ed; // brand hover; same in both themes
+$color-purple-500: var(--color-purple-500); // focus rings, purple link/action text
+$color-purple-100: var(--color-purple-100);
+$color-purple-accent: var(--color-purple-accent);
+$color-navy-900: #11141D; // scrims and backdrops: stays dark in both themes
+$color-navy-800: var(--color-navy-800); // sunken panels
+$color-nav-active: var(--color-nav-active); // sidebar active nav icon/label
 
-$color-surface: #111827;
-$color-surface-muted: #11141D; // page background
-$color-surface-raised: #21273d; // table header, hovered table row, address tooltip
-$color-border: #303548;
-$color-login-background-top: #292541;
-$color-login-background-bottom: #11141D;
-$color-text-primary: #e8e9f4; // headings
-$color-text-secondary: #a5a9b8; // body/labels/addresses
-$color-text-faint: #81889a; // timestamps, hints, placeholders
+$color-surface: var(--color-surface);
+$color-surface-muted: var(--color-surface-muted); // page background
+$color-surface-raised: var(--color-surface-raised); // table header, hovered table row, address tooltip
+$color-border: var(--color-border);
+$color-login-background-top: var(--color-login-background-top);
+$color-login-background-bottom: var(--color-login-background-bottom);
+$color-text-primary: var(--color-text-primary); // headings
+$color-text-secondary: var(--color-text-secondary); // body/labels/addresses
+$color-text-faint: var(--color-text-faint); // timestamps, hints, placeholders
 $color-sidebar-text: $color-text-secondary;
 $color-login-border: $color-border;
 $color-login-text: $color-text-primary;
 $color-login-muted: $color-text-secondary;
 $color-login-accent: $color-purple-700;
 $color-login-accent-hover: $color-purple-600;
-$color-login-online: #57d69a;
-$color-text-inverse: #ffffff;
-$color-total-sites: #00ff7f;
+$color-login-online: var(--color-login-online);
+$color-text-inverse: #ffffff; // text on brand purple and photo overlays: same in both themes
+$color-total-sites: var(--color-total-sites);
 
-// Dark status pills retain distinct semantic colors.
-$color-pill-neutral-bg: #3a3020;
-$color-pill-not-started-bg: #292d3a;
-$color-pill-not-started-text: #a5a9b8;
-$color-pill-neutral-text: #efc16b;
-$color-pill-progress-bg: #1d3046;
-$color-pill-progress-text: #7ab8ff;
-$color-pill-qc-bg: #2b2850;
-$color-pill-qc-text: #b3a5ff;
-$color-pill-returned-bg: #3d252b;
-$color-pill-returned-text: #f18b98;
-$color-pill-overdue-bg: #3d2020;
-$color-pill-overdue-text: #ff6b6b;
-$color-pill-approved-bg: #1d382d;
-$color-pill-approved-text: #80d5a5;
-$color-pill-online-bg: #1d382d;
-$color-pill-online-text: #80d5a5;
+// Status pills retain distinct semantic colors in each theme.
+$color-pill-neutral-bg: var(--color-pill-neutral-bg);
+$color-pill-not-started-bg: var(--color-pill-not-started-bg);
+$color-pill-not-started-text: var(--color-pill-not-started-text);
+$color-pill-neutral-text: var(--color-pill-neutral-text);
+$color-pill-progress-bg: var(--color-pill-progress-bg);
+$color-pill-progress-text: var(--color-pill-progress-text);
+$color-pill-qc-bg: var(--color-pill-qc-bg);
+$color-pill-qc-text: var(--color-pill-qc-text);
+$color-pill-returned-bg: var(--color-pill-returned-bg);
+$color-pill-returned-text: var(--color-pill-returned-text);
+$color-pill-overdue-bg: var(--color-pill-overdue-bg);
+$color-pill-overdue-text: var(--color-pill-overdue-text);
+$color-pill-approved-bg: var(--color-pill-approved-bg);
+$color-pill-approved-text: var(--color-pill-approved-text);
+$color-pill-online-bg: var(--color-pill-online-bg);
+$color-pill-online-text: var(--color-pill-online-text);
 
-$color-online: #57d69a;
-$color-offline: #a5a9b8;
-$color-danger: #ff767f; // generic form/action error (distinct from the "Returned" status pill)
+$color-online: var(--color-online);
+$color-offline: var(--color-offline);
+$color-danger: var(--color-danger); // generic form/action error (distinct from the "Returned" status pill)
+$color-step: var(--color-step); // survey runbook stepper: markers, timeline, current tab
 $color-equipment-cyan: #00bfd0;
 $color-equipment-orange: #ff6a1a;
 $color-equipment-navy: #172d4a;
@@ -96,14 +102,16 @@ $font-size-xl: 26px;
 $font-size-2xl: 28px;
 $line-height-compact: 1.4;
 
-// Shadow (Figma-verified: card 0/3/12 @3% navy, login card 0/16/48 @19%)
-$shadow-sm: 0 3px 12px rgba(0, 0, 0, 0.2);
-$shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
-$shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.42);
+// Shadow (Figma-verified: card 0/3/12 @3% navy, login card 0/16/48 @19%); softer in the light theme.
+$shadow-sm: var(--shadow-sm);
+$shadow-md: var(--shadow-md);
+$shadow-lg: var(--shadow-lg);
 
 // Z-index
 $z-index-dropdown: 20;
 $z-index-nav: 100;
+$z-index-nav-drawer-scrim: 110; // above the app bar and fixed action bars, below sheets and dialogs
+$z-index-nav-drawer: 120;
 $z-index-sheet-scrim: 200;
 $z-index-sheet: 210;
 $z-index-dialog: 300;
@@ -114,7 +122,9 @@ $breakpoint-desktop: 1024px;
 $breakpoint-management-desktop: 1280px;
 
 // Layout
-$sidebar-width: clamp(248px, 24vw, 288px);
+$sidebar-width: clamp(248px, 24vw, 288px); // navigation drawer
+$nav-drawer-max-width: 85vw; // leaves a strip of the dimmed page visible on phones
+$nav-drawer-duration: 0.22s;
 $sidebar-icon-size: clamp(24px, 2.2vw, 28px);
 $bottom-nav-height: 68px;
 $touch-target-min: 48px; // Figma's standard input/button height

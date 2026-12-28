@@ -1,17 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Modal } from '@/components/ui/Modal';
-import { StatusChip } from '@/components/ui/StatusChip';
-import { useUploadMediaMutation, useUploadSurveyMediaMutation, useSaveMediaMarkupMutation } from '@/api/surveyorApi';
+import { useUploadMediaMutation, useUploadSurveyMediaMutation } from '@/api/surveyorApi';
+import { PATHS } from '@/app/paths';
 import { mediaRepo } from '@/data/repos/mediaRepo';
 import { useAppSelector } from '@/store/hooks';
 import { selectAuth } from '@/features/auth/authSlice';
-import type { MarkupObject, MediaAttachment, MediaContext, MediaKind } from '@/types/surveyor';
+import type { MediaAttachment, MediaContext, MediaKind } from '@/types/surveyor';
 import { CameraStep } from './CameraStep';
 import { PreviewStep } from './PreviewStep';
-import { MarkupEditor, type MarkupResult } from './MarkupEditor';
 import { formatCaptureStamp } from './captureFormat';
 import { FALLBACK_PALETTE } from './markup';
-import { loadImage, renderMarkedBlob, type LoadedImage } from './imageUtils';
+import { loadImage, renderMarkedBlob } from './imageUtils';
+import {
+  SAVE_ERROR,
+  evidenceKey,
+  markEditorOpened,
+  rememberCapturedOriginal,
+  requestEvidenceFocus,
+  trackOriginalUpload,
+  uploadOriginalPhoto,
+  type BackendUploadTarget,
+  type PhotoEditorState,
+} from './photoEditorFlow';
+
+export type { BackendUploadTarget } from './photoEditorFlow';
 
 export interface CaptureFlowProps {
   jobRef: string;
@@ -19,7 +32,7 @@ export interface CaptureFlowProps {
   /** Question text, shown under the modal title. */
   itemLabel: string;
   kind: MediaKind;
-  /** Re-open the markup editor for already stored evidence instead of capturing a new photo. */
+  /** Open the Photo Markup Editor page for already stored evidence instead of capturing a new photo. */
   editMediaId?: string;
   /** When set, photos upload to the survey-session media API instead of the legacy runbook endpoint. */
   backendUpload?: BackendUploadTarget;
@@ -28,15 +41,7 @@ export interface CaptureFlowProps {
   onClose: () => void;
 }
 
-export interface BackendUploadTarget {
-  jobId: number | string;
-  sessionId: number | string;
-  itemId: number;
-  floorId?: number | string;
-  unitId?: string;
-}
-
-type Step = 'loading' | 'capture' | 'preview' | 'markup';
+type Step = 'capture' | 'preview';
 
 interface Captured {
   blob: Blob;
@@ -45,73 +50,56 @@ interface Captured {
 }
 
 function stepTitle(step: Step, kind: MediaKind): string {
-  if (step === 'markup') return 'Photo Markup Editor';
   const noun = kind === 'photo' ? 'photo' : 'video';
   if (step === 'preview') return `Review ${noun}`;
   return kind === 'photo' ? 'Photo Capture' : 'Video Capture';
 }
 
-const SAVE_ERROR = 'This could not be saved on the device. Free up storage and try again; your capture is still here.';
-const uploadError = (reason: unknown) =>
-  reason && typeof reason === 'object' && 'message' in reason && typeof reason.message === 'string'
-    ? reason.message : 'Please try again.';
-
 /**
  * ONE reusable evidence flow used by every question:
- * capture -> preview (Retake / Use) -> markup editor -> attach thumbnail to the question.
- * The original is persisted first and never modified; markup is stored as a separate copy.
+ * capture -> preview (Retake / Use) -> Photo Markup Editor page -> back to the question with its thumbnail.
+ * The original is persisted first and never modified; markup is stored as a separate copy by the editor page.
  */
 export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, backendUpload, localOnly, onComplete, onClose }: Readonly<CaptureFlowProps>) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const surveyorName = useAppSelector(selectAuth).name;
   const [uploadMedia] = useUploadMediaMutation();
   const [uploadSurveyMedia] = useUploadSurveyMediaMutation();
-  const [saveMediaMarkup] = useSaveMediaMarkupMutation();
 
-  const [step, setStep] = useState<Step>(editMediaId ? 'loading' : 'capture');
+  const [step, setStep] = useState<Step>('capture');
   const [captured, setCaptured] = useState<Captured | null>(null);
-  const [mediaId, setMediaId] = useState<string | null>(editMediaId ?? null);
-  const [photoNumber, setPhotoNumber] = useState<number>();
+  const [mediaId, setMediaId] = useState<string | null>(null);
   const [capturedAt, setCapturedAt] = useState<string>(() => new Date().toISOString());
-  const [image, setImage] = useState<LoadedImage | null>(null);
-  const [initialMarkup, setInitialMarkup] = useState<{ objects: MarkupObject[]; note: string }>({ objects: [], note: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [savedMarkupAttachment, setSavedMarkupAttachment] = useState<MediaAttachment>();
-  const originalUpload = useRef<Promise<void> | null>(null);
-
-  useEffect(() => () => image?.dispose(), [image]);
-
-  // Edit mode: load the stored original and its vector markup, then jump straight to the editor.
-  useEffect(() => {
-    if (!editMediaId) return undefined;
-    let cancelled = false;
-    void (async () => {
-      const record = await mediaRepo.get(editMediaId);
-      if (cancelled) return;
-      if (record?.kind !== 'photo') {
-        onClose();
-        return;
-      }
-      const loaded = await loadImage(record.originalBlob);
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      setPhotoNumber(record.photoNumber ?? await mediaRepo.ensurePhotoNumber(record.id));
-      setCapturedAt(record.capturedAt);
-      setInitialMarkup({ objects: record.markup?.objects ?? [], note: record.markup?.note ?? '' });
-      setImage(loaded);
-      setStep('markup');
-    })().catch(() => {
-      if (!cancelled) onClose();
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [editMediaId, onClose]);
+  const openedForEdit = useRef<string | null>(null);
 
   const stamp = formatCaptureStamp(capturedAt, surveyorName);
-  const attachment = (id: string, hasMarkup: boolean): MediaAttachment => ({ id, kind, capturedAt, hasMarkup, photoNumber });
+  const attachment = (id: string, photoNumber?: number): MediaAttachment => ({ id, kind, capturedAt, hasMarkup: false, photoNumber });
+
+  /** The editor is its own page; it returns here (same page, same history state) when it closes. */
+  function openEditor(id: string) {
+    const state: PhotoEditorState = {
+      photoEditor: {
+        jobRef, mediaId: id, context, itemLabel, backendUpload, localOnly,
+        returnTo: { pathname: location.pathname, search: location.search, state: location.state },
+      },
+    };
+    markEditorOpened(id);
+    requestEvidenceFocus(evidenceKey(jobRef, context));
+    void navigate(PATHS.SURVEYOR_PHOTO_EDITOR_ROUTE, { state });
+  }
+
+  // Editing stored evidence goes straight to the editor page (once, even when effects run twice).
+  useEffect(() => {
+    if (!editMediaId || openedForEdit.current === editMediaId) return;
+    openedForEdit.current = editMediaId;
+    openEditor(editMediaId);
+    onClose();
+    // Runs once per requested photo; the location it returns to is the one it was opened from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editMediaId]);
 
   function handleCaptured(blob: Blob, durationSec: number | null) {
     setCaptured({ blob, durationSec, capturedAt: new Date().toISOString() });
@@ -120,20 +108,12 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
     setStep('preview');
   }
 
-  async function uploadOriginal(id: string, file: Blob, takenAt: string, width?: number, height?: number) {
-    if (!backendUpload) throw new Error('The survey media upload target is missing.');
-    await uploadSurveyMedia({ ...backendUpload, kind: 'PHOTO', file, metadata: {
-      capturedAt: takenAt, width, height, floorCode: context.floorCode, unitId: backendUpload.unitId,
-    } }).unwrap();
-    await mediaRepo.markOriginalUploaded(id);
-  }
-
   async function handleUse() {
     if (!captured) return;
     setBusy(true);
     setError(undefined);
     const id = mediaId ?? crypto.randomUUID();
-    let newPhotoNumber: number | undefined;
+    let photoNumber: number | undefined;
     try {
       // Persist before confirming success; on failure the capture stays in memory for retry.
       if (!mediaId) {
@@ -149,8 +129,8 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
           originalBlob: captured.blob,
         });
         setMediaId(id);
-        newPhotoNumber = stored.photoNumber;
-        setPhotoNumber(newPhotoNumber);
+        photoNumber = stored.photoNumber;
+        if (kind === 'photo') rememberCapturedOriginal(id, captured.blob);
         if (!localOnly && backendUpload) {
           const pendingUpload = loadImage(captured.blob)
             .then((loaded) => {
@@ -159,14 +139,13 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
               return { width, height };
             })
             .catch(() => ({ width: undefined, height: undefined }))
-            .then(({ width, height }) => uploadOriginal(id, captured.blob, capturedAt, width, height))
+            .then(({ width, height }) => uploadOriginalPhoto(uploadSurveyMedia, backendUpload, {
+              id, file: captured.blob, capturedAt, context, width, height,
+            }))
             .then(() => mediaRepo.markSynced(id));
-          originalUpload.current = pendingUpload;
-          void pendingUpload.catch(async (reason: unknown) => {
-            originalUpload.current = null;
-            await mediaRepo.markFailed(id);
-            setError(`Original photo is saved on this device, but could not be uploaded. ${uploadError(reason)}`);
-          });
+          // The editor page waits for this upload (and reports its failure) before uploading the markup.
+          trackOriginalUpload(id, pendingUpload);
+          void pendingUpload.catch(() => mediaRepo.markFailed(id));
         } else if (!localOnly) void uploadMedia({
           jobRef,
           file: captured.blob,
@@ -186,22 +165,27 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
           .catch(() => undefined); // stays 'pending'; the sync queue retries when online
       }
       if (kind === 'video') {
-        onComplete(attachment(id, false));
+        onComplete(attachment(id, photoNumber));
         return;
       }
-      const loaded = await loadImage(captured.blob);
       // Second stored version: numbered copy without annotations. The original blob above is never touched;
       // a failure here must not lose the capture, and annotating later replaces this copy.
       if (!mediaId) {
         try {
-          const numbered = await renderMarkedBlob(loaded, [], FALLBACK_PALETTE, { stamp, tag: context.tag, photoNumber: newPhotoNumber });
-          await mediaRepo.saveMarkedCopy(id, numbered);
+          const loaded = await loadImage(captured.blob);
+          try {
+            const numbered = await renderMarkedBlob(loaded, [], FALLBACK_PALETTE, { stamp, tag: context.tag, photoNumber });
+            await mediaRepo.saveMarkedCopy(id, numbered);
+          } finally {
+            loaded.dispose();
+          }
         } catch {
           /* the numbered copy is regenerated when the photo is next opened or marked up */
         }
       }
-      setImage(loaded);
-      setStep('markup');
+      // The photo is attached as soon as it is saved; markup is optional and happens on the editor page.
+      onComplete(attachment(id, photoNumber));
+      openEditor(id);
     } catch {
       setError(SAVE_ERROR);
     } finally {
@@ -209,76 +193,14 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
     }
   }
 
-  async function handleSaveMarkup({ objects, note, palette }: MarkupResult) {
-    if (!image || !mediaId) return;
-    if (objects.length === 0 && !note.trim()) {
-      handleCancelMarkup();
-      return;
-    }
-    setBusy(true);
-    setError(undefined);
-    try {
-      const markedBlob = await renderMarkedBlob(image, objects, palette, { stamp, tag: context.tag, photoNumber });
-      const markup = { objects, note, updatedAt: new Date().toISOString() };
-      const original = await mediaRepo.get(mediaId);
-      if (!original) throw new Error('The saved original photo could not be found.');
-      await mediaRepo.saveMarkup(mediaId, markedBlob, markup);
-      setSavedMarkupAttachment(attachment(mediaId, objects.length > 0));
-      if (!localOnly && backendUpload) {
-        // The media API has no markup endpoint: the marked-up copy is uploaded as its own photo, the original stays.
-        try {
-          if (!original.originalUploaded && original.syncStatus !== 'synced') {
-            if (originalUpload.current) {
-              await originalUpload.current;
-            } else {
-              await uploadOriginal(mediaId, captured?.blob ?? original.originalBlob, original.capturedAt, image.width, image.height);
-            }
-          }
-          await uploadSurveyMedia({ ...backendUpload, kind: 'MARKUP', file: markedBlob, metadata: {
-            capturedAt: markup.updatedAt, width: image.width, height: image.height,
-            floorCode: context.floorCode, unitId: backendUpload.unitId,
-          } }).unwrap();
-        } catch (reason: unknown) {
-          await mediaRepo.markFailed(mediaId);
-          setError(`Markup is saved on this device, but could not be uploaded. ${uploadError(reason)}`);
-          setBusy(false);
-          return;
-        }
-        await mediaRepo.markSynced(mediaId);
-      } else if (!localOnly) {
-        void saveMediaMarkup({ jobRef, mediaId, clientRequestId: crypto.randomUUID(), markup, markedFile: markedBlob })
-          .unwrap()
-          .then(() => mediaRepo.markSynced(mediaId))
-          .catch(() => undefined);
-      }
-      onComplete(attachment(mediaId, objects.length > 0));
-    } catch {
-      setError(SAVE_ERROR);
-      setBusy(false);
-    }
-  }
-
-  // Cancelling markup keeps the already-confirmed original (no markup); in edit mode it just closes.
-  function handleCancelMarkup() {
-    if (savedMarkupAttachment) {
-      onComplete(savedMarkupAttachment);
-      return;
-    }
-    if (editMediaId || !mediaId) {
-      onClose();
-      return;
-    }
-    onComplete(attachment(mediaId, false));
-  }
+  if (editMediaId) return null;
 
   return (
     <Modal
       flush
       title={stepTitle(step, kind)}
       subtitle={`${jobRef} · ${itemLabel}`}
-      headerAction={step === 'markup' ? <StatusChip tone="brand">Draft markup</StatusChip> : undefined}
-      onClose={step === 'markup' ? handleCancelMarkup : onClose}
-      closeLabel={step === 'markup' ? 'Close markup editor' : 'Close'}
+      onClose={onClose}
     >
       {step === 'capture' && <CameraStep kind={kind} onCaptured={handleCaptured} />}
       {step === 'preview' && captured && (
@@ -293,18 +215,6 @@ export function CaptureFlow({ jobRef, context, itemLabel, kind, editMediaId, bac
             setStep('capture');
           }}
           onUse={() => void handleUse()}
-        />
-      )}
-      {step === 'markup' && image && (
-        <MarkupEditor
-          image={image}
-          initialObjects={initialMarkup.objects}
-          initialNote={initialMarkup.note}
-          stamp={stamp}
-          saving={busy}
-          error={error}
-          onSave={(result) => void handleSaveMarkup(result)}
-          onCancel={handleCancelMarkup}
         />
       )}
     </Modal>

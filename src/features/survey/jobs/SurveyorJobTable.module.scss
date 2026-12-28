@@ -4,7 +4,9 @@
 // Figma "My Jobs · Mobile · Table" (390 wide): rows 12px from the frame edge, 10px between columns,
 // Scheduled Date 96 and a touch-sized Action column; the site column takes the rest.
 // The layout follows the table's own width (container queries), like the Manager job table.
-$table-medium: 720px; // splits Site Name / Site Address, adds Status and names the action
+// Narrow tablets and landscape phones (600–719px of table) still get the Status column, at $table-compact.
+$table-compact: 600px; // adds Status (site name and address stay stacked)
+$table-medium: 720px; // splits Site Name / Site Address and names the action
 $table-wide: 900px; // adds Assigned Date
 $edge: $space-3;
 $column-gap: 10px;
@@ -81,6 +83,7 @@ $action-height: $touch-target-min;
   width: $column-gap + $action-width + $edge;
 }
 
+.fromCompact,
 .fromMedium,
 .fromWide {
   display: none;
@@ -217,6 +220,12 @@ $action-height: $touch-target-min;
   justify-content: center;
   min-height: 58px;
   padding: $space-2 $space-4;
+}
+
+@container surveyor-jobs (width >= #{$table-compact}) {
+  .fromCompact {
+    display: table-cell;
+  }
 }
 
 @container surveyor-jobs (width >= #{$table-medium}) {

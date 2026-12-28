@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import styles from './SurveyGuideCard.module.scss';
 
 interface SurveyGuideCardProps {
@@ -12,7 +13,7 @@ interface SurveyGuideCardProps {
 const RADIUS = 21;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-/** Purple "Survey guide" card: progress ring, "X of 9 steps complete" and the next step link. */
+/** Purple "Survey guide" card: progress ring, "X of 9 steps complete", progress bar and the next step link. */
 export function SurveyGuideCard({ percent, completeCount, total, nextTitle, onContinue }: Readonly<SurveyGuideCardProps>) {
   return (
     <section className={styles.card} aria-label="Survey guide">
@@ -45,9 +46,13 @@ export function SurveyGuideCard({ percent, completeCount, total, nextTitle, onCo
           </span>
         </div>
       </div>
+      <div className={styles.bar} aria-hidden="true">
+        <span className={styles.barValue} style={{ width: `${percent}%` }} />
+      </div>
       {nextTitle && (
         <button type="button" className={styles.next} onClick={onContinue}>
-          Continue · {nextTitle} →
+          <span className={styles.nextLabel}>Continue · {nextTitle}</span>
+          <ArrowRight size={18} aria-hidden="true" />
         </button>
       )}
     </section>

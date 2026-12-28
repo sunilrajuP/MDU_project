@@ -7,6 +7,7 @@ import { CreateJobPage } from '@/features/createJob/CreateJobPage';
 import { JobDetailsPage } from '@/features/jobs/JobDetailsPage';
 import { SurveyorLayout } from '@/features/survey/layout/SurveyorLayout';
 import { BackendRunbookPage } from '@/features/survey/runbook/BackendRunbookPage';
+import { PhotoEditorPage } from '@/features/survey/capture/PhotoEditorPage';
 import { MyJobsPage } from '@/features/survey/jobs/MyJobsPage';
 import { JobOverviewPage } from '@/features/survey/overview/JobOverviewPage';
 import { MapPage } from '@/features/survey/overview/MapPage';
@@ -55,6 +56,15 @@ export const router = createBrowserRouter([
     element: (
       <RequireRole roles={['Surveyor']}>
         <RequireJob fallback={PATHS.SURVEYOR_ROOT}><BackendRunbookPage /></RequireJob>
+      </RequireRole>
+    ),
+  },
+  // Full-page Photo Markup Editor, opened from a runbook photo.
+  {
+    path: PATHS.SURVEYOR_PHOTO_EDITOR_ROUTE,
+    element: (
+      <RequireRole roles={['Surveyor']}>
+        <PhotoEditorPage />
       </RequireRole>
     ),
   },

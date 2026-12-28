@@ -1,0 +1,103 @@
+// Theme palettes: the values behind the themed color tokens in _tokens.scss.
+// Components never read these custom properties directly; they use the $color-* / $shadow-* tokens.
+// global.scss applies `dark` by default and `light` when <html data-theme="light">.
+// Every property set in one theme must be set in the other.
+
+// The original Figma palette.
+@mixin dark {
+  color-scheme: dark;
+
+  --color-purple-500: #8a7fff;
+  --color-purple-100: #302d50;
+  --color-purple-accent: #27253f;
+  --color-navy-800: #1a1e2b;
+  --color-nav-active: #b0a7ff;
+
+  --color-surface: #111827;
+  --color-surface-muted: #11141d;
+  --color-surface-raised: #21273d;
+  --color-border: #303548;
+  --color-login-background-top: #292541;
+  --color-login-background-bottom: #11141d;
+  --color-text-primary: #e8e9f4;
+  --color-text-secondary: #a5a9b8;
+  --color-text-faint: #81889a;
+  --color-login-online: #57d69a;
+  --color-total-sites: #00ff7f;
+
+  --color-pill-neutral-bg: #3a3020;
+  --color-pill-neutral-text: #efc16b;
+  --color-pill-not-started-bg: #292d3a;
+  --color-pill-not-started-text: #a5a9b8;
+  --color-pill-progress-bg: #1d3046;
+  --color-pill-progress-text: #7ab8ff;
+  --color-pill-qc-bg: #2b2850;
+  --color-pill-qc-text: #b3a5ff;
+  --color-pill-returned-bg: #3d252b;
+  --color-pill-returned-text: #f18b98;
+  --color-pill-overdue-bg: #3d2020;
+  --color-pill-overdue-text: #ff6b6b;
+  --color-pill-approved-bg: #1d382d;
+  --color-pill-approved-text: #80d5a5;
+  --color-pill-online-bg: #1d382d;
+  --color-pill-online-text: #80d5a5;
+
+  --color-online: #57d69a;
+  --color-offline: #a5a9b8;
+  --color-danger: #ff767f;
+  --color-step: #488bff;
+
+  --shadow-sm: 0 3px 12px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.42);
+}
+
+// Light counterpart. Text colors meet WCAG AA (4.5:1) on white surfaces, as do the pill text colors on
+// their own pill backgrounds.
+@mixin light {
+  color-scheme: light;
+
+  --color-purple-500: #5b4bdb;
+  --color-purple-100: #e4e0ff;
+  --color-purple-accent: #efedff;
+  --color-navy-800: #eef0f6;
+  --color-nav-active: #5546d6;
+
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f4f9;
+  --color-surface-raised: #e9ecf4;
+  --color-border: #d9dde8;
+  --color-login-background-top: #e6e2ff;
+  --color-login-background-bottom: #f3f4f9;
+  --color-text-primary: #161a2b;
+  --color-text-secondary: #4a5068;
+  --color-text-faint: #646b80;
+  --color-login-online: #12804e;
+  --color-total-sites: #0c8f4f;
+
+  --color-pill-neutral-bg: #fbf0d5;
+  --color-pill-neutral-text: #7f5100;
+  --color-pill-not-started-bg: #e9ebf1;
+  --color-pill-not-started-text: #4a5068;
+  --color-pill-progress-bg: #dfeafe;
+  --color-pill-progress-text: #1d5fbf;
+  --color-pill-qc-bg: #ebe8ff;
+  --color-pill-qc-text: #5546d6;
+  --color-pill-returned-bg: #fce4e8;
+  --color-pill-returned-text: #b3263c;
+  --color-pill-overdue-bg: #fde2e2;
+  --color-pill-overdue-text: #c42b2b;
+  --color-pill-approved-bg: #daf3e5;
+  --color-pill-approved-text: #17774a;
+  --color-pill-online-bg: #daf3e5;
+  --color-pill-online-text: #17774a;
+
+  --color-online: #12804e;
+  --color-offline: #646b80;
+  --color-danger: #d4313f;
+  --color-step: #2563eb;
+
+  --shadow-sm: 0 2px 8px rgba(22, 26, 43, 0.08);
+  --shadow-md: 0 6px 18px rgba(22, 26, 43, 0.12);
+  --shadow-lg: 0 16px 40px rgba(22, 26, 43, 0.16);
+}
