@@ -241,9 +241,10 @@ export interface MediaContext {
 
 export type MarkupKind = 'line' | 'arrow' | 'rect' | 'shape' | 'triangle' | 'block' | 'dimension' | 'callout' | 'text';
 export type MarkupBlockType = 'bfd' | 'sdt' | 'icd' | 'ntd' | 'riser' | 'conduit' | 'fire-seal' | 'north';
-export type MarkupObjectColor = MarkupColor | 'cyan' | 'orange' | 'navy';
+export type MarkupObjectColor = MarkupColor | 'navy';
 export type LineStyle = 'solid' | 'dashed' | 'dotted' | 'dashDot' | 'phantom';
-export type MarkupColor = 'red' | 'yellow' | 'green' | 'blue' | 'white' | 'purple';
+/** The ten colours offered in the markup editor (Figma order). */
+export type MarkupColor = 'black' | 'white' | 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'pink';
 
 export interface MarkupObject {
   id: string;

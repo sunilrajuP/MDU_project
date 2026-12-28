@@ -1,0 +1,13 @@
+@use '../../../styles/tokens' as *;
+
+.message {
+  margin: 0;
+  font-size: $font-size-md;
+  line-height: 1.5;
+  color: $color-text-primary;
+  overflow-wrap: anywhere;
+}
+
+.action {
+  width: 100%;
+}

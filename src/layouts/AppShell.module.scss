@@ -7,10 +7,7 @@
   min-height: 100dvh;
 }
 
-.sidebar {
-  display: none;
-}
-
+// Full width: the navigation drawer overlays the page instead of taking room beside it.
 .main {
   display: flex;
   flex-direction: column;
@@ -132,7 +129,24 @@
   color: $color-text-secondary;
 }
 
+// Phones: the trigger shrinks to its icon, a square like the theme button, leaving room for the page title
+// beside the menu button. The account menu still names the user and role.
+@include phone-only {
+  .accountTrigger {
+    width: $touch-target-min;
+    padding: 0;
+  }
 
+  .accountRow {
+    justify-content: center;
+  }
+
+  .accountName,
+  .accountChevron,
+  .accountTriggerRole {
+    display: none;
+  }
+}
 
 .accountText {
   display: flex;
@@ -237,135 +251,6 @@
 }
 
 @include tablet-up {
-  .shell {
-    flex-direction: row;
-    min-height: 100dvh;
-  }
-
-  .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: $sidebar-width;
-    height: 100dvh;
-    box-sizing: border-box;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
-    background: $color-surface;
-    color: $color-text-primary;
-    border-right: $border-width-default solid $color-border;
-    padding: $space-8 $space-4 $space-6;
-    gap: $space-8;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: $space-3;
-  }
-
-  .brandMark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: $brand-mark-size;
-    height: $brand-mark-size;
-    border-radius: $radius-sm;
-    background: $color-purple-700;
-    color: $color-text-inverse;
-    flex-shrink: 0;
-  }
-
-  .brandText {
-    display: flex;
-    flex-direction: column;
-    white-space: nowrap;
-  }
-
-  .brandName {
-    font-weight: 600;
-    font-size: $font-size-md;
-    color: $color-text-primary;
-  }
-
-  .brandSubtitle {
-    font-size: $font-size-2xs;
-    color: $color-text-secondary;
-    letter-spacing: $brand-subtitle-letter-spacing;
-  }
-
-  .navList {
-    display: flex;
-    flex-direction: column;
-    gap: $space-2;
-    flex: 1;
-  }
-
-  .navItem {
-    @include touch-target;
-    @include focus-visible-ring;
-    display: flex;
-    align-items: center;
-    gap: $space-3;
-    padding: 0 $space-4;
-    border-radius: $radius-nav;
-    color: $color-sidebar-text;
-    text-decoration: none;
-    background: transparent;
-    border: none;
-    font-size: $font-size-md;
-    font-weight: 500;
-    cursor: pointer;
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .navItem > svg {
-    flex-shrink: 0;
-    width: $sidebar-icon-size;
-    height: $sidebar-icon-size;
-  }
-
-  .navItemActive,
-  .navItem:hover:not(:disabled) {
-    background: rgba($color-nav-active, 0.1);
-    color: $color-nav-active;
-    font-weight: 700;
-  }
-
-  .navItem:hover:not(:disabled) {
-    filter: none;
-  }
-
-  .navItem:hover:not(:disabled):not(:focus-visible) {
-    outline: none;
-  }
-
-  .userFooter {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .userName {
-    font-size: $font-size-md;
-    font-weight: 600;
-    color: $color-text-primary;
-  }
-
-  .roleLabel {
-    font-size: $font-size-xs;
-    color: $color-text-secondary;
-  }
-
-  .main {
-    margin-left: $sidebar-width;
-    width: calc(100% - #{$sidebar-width});
-    min-width: 0;
-  }
-
   .appBar {
     padding: $space-6 $space-6 $space-4;
   }
@@ -387,29 +272,9 @@
   .bottomNav {
     display: none;
   }
-}
 
-// Opt-in (Surveyor): between tablet and desktop, hide the sidebar and keep the bottom navigation.
-@media (min-width: $breakpoint-tablet) and (max-width: #{$breakpoint-desktop - 1px}) {
-  .sidebarDesktopOnly {
-    flex-direction: column;
-
-    .sidebar {
-      display: none;
-    }
-
-    .main {
-      margin-left: 0;
-      width: 100%;
-    }
-
-    .content {
-      padding-bottom: calc(#{$bottom-nav-height} + #{$space-6});
-    }
-
-    .bottomNav {
-      display: flex;
-    }
+  .shell:has(.content > [data-layout='dashboard']) .content {
+    padding: $space-2 $space-5 $space-5;
   }
 }
 
@@ -421,15 +286,5 @@
   .content:has(> [data-layout='dashboard']) {
     display: flex;
     flex-direction: column;
-    background: rgb(29, 29, 36);
-  }
-}
-
-@include tablet-up {
-  .shell:has(.content > [data-layout='dashboard']) {
-    .content {
-      padding: $space-2 $space-5 $space-5;
-      background: $color-surface-muted;
-    }
   }
 }

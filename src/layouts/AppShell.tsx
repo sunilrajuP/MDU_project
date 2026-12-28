@@ -1,34 +1,35 @@
 import { type PropsWithChildren, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { LogOut, Network } from 'lucide-react';
 import { ConnectionPill } from '@/components/ui/ConnectionPill';
 import { AccountControl } from './AccountControl';
+import { NavDrawer, NavMenuButton, type NavItem } from './NavDrawer';
+import { ThemeToggle } from './ThemeToggle';
+import { useNavDrawer } from './useNavDrawer';
 import styles from './AppShell.module.scss';
 
-export interface NavItem {
-  to: string;
-  label: string;
-  icon: ReactNode;
-  end?: boolean;
-}
+export type { NavItem } from './NavDrawer';
 
 interface AppShellProps {
   title: string;
   subtitle?: string;
   roleLabel: string;
   userName: string;
+  /** Navigation drawer destinations; Sign Out is added after them. */
   navItems: NavItem[];
+  /** Bottom navigation destinations (phones). */
   bottomNavItems: NavItem[];
   onSignOut: () => void;
   signingOut?: boolean;
-  /** Show the sidebar on desktop only; tablet and mobile use the bottom navigation. */
-  sidebarDesktopOnly?: boolean;
   /** Replaces the default connection pill (the surveyor passes its sync status pill). */
   connectionStatus?: ReactNode;
   /** Optional element (e.g. a back arrow) rendered before the page title. */
   titleLeading?: ReactNode;
 }
 
+/**
+ * The app frame for every role: an app bar with the menu button (opens the navigation drawer), page title,
+ * connection status, theme switch and account menu; the page; and the bottom navigation on phones.
+ */
 export function AppShell({
   title,
   subtitle,
@@ -38,66 +39,37 @@ export function AppShell({
   bottomNavItems,
   onSignOut,
   signingOut = false,
-  sidebarDesktopOnly = false,
   connectionStatus,
   titleLeading,
   children,
 }: PropsWithChildren<AppShellProps>) {
-  return (
-    <div className={[styles.shell, sidebarDesktopOnly ? styles.sidebarDesktopOnly : ''].join(' ')}>
-      <aside className={styles.sidebar}>
-        <div className={styles.brand}>
-          <span className={styles.brandMark}>
-            <Network size={20} />
-          </span>
-          <div className={styles.brandText}>
-            <span className={styles.brandName}>MDU</span>
-            <span className={styles.brandSubtitle}>FIBRE SURVEY</span>
-          </div>
-        </div>
-        <nav className={styles.navList}>
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                [styles.navItem, item.to !== '#' && isActive ? styles.navItemActive : ''].join(' ')
-              }
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </NavLink>
-          ))}
-          <button type="button" className={styles.navItem} onClick={onSignOut} disabled={signingOut}>
-            <LogOut size={20} />
-            <span>Sign Out</span>
-          </button>
-        </nav>
-      </aside>
+  const drawer = useNavDrawer();
 
-      <div className={styles.main}>
+  return (
+    <div className={styles.shell}>
+      <NavDrawer open={drawer.open} onClose={drawer.closeDrawer} navItems={navItems} onSignOut={onSignOut} signingOut={signingOut} />
+
+      {/* The page is inert behind the open drawer. */}
+      <div className={styles.main} inert={drawer.open}>
         <header className={styles.appBar}>
           <div className={styles.appBarText}>
-            {titleLeading ? (
-              <div className={styles.titleRow}>
-                {titleLeading}
-                <h1 className={styles.pageTitle}>{title}</h1>
-              </div>
-            ) : (
+            <div className={styles.titleRow}>
+              <NavMenuButton open={drawer.open} onOpen={drawer.openDrawer} />
+              {titleLeading}
               <h1 className={styles.pageTitle}>{title}</h1>
-            )}
+            </div>
             {subtitle && <p className={styles.pageSubtitle}>{subtitle}</p>}
           </div>
           <div className={styles.appBarActions}>
-            {connectionStatus ?? <ConnectionPill />}
+            {connectionStatus ?? <ConnectionPill compactOnPhone />}
+            <ThemeToggle />
             <AccountControl userName={userName} roleLabel={roleLabel} onSignOut={onSignOut} signingOut={signingOut} />
           </div>
         </header>
         <main className={styles.content}>{children}</main>
       </div>
 
-      <nav className={styles.bottomNav} aria-label={roleLabel}>
+      <nav className={styles.bottomNav} aria-label={roleLabel} inert={drawer.open}>
         {bottomNavItems.map((item) => (
           <NavLink
             key={item.to}

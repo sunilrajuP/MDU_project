@@ -82,6 +82,14 @@ export const mediaRepo = {
       || a.capturedAt.localeCompare(b.capturedAt));
   },
 
+  /** Every piece of evidence stored for a job, in capture order. */
+  async forJob(jobRef: string): Promise<MediaRecord[]> {
+    const records = await getDb().media.where('jobRef').equals(jobRef).toArray();
+    return records.sort((a, b) =>
+      (a.photoNumber ?? Number.MAX_SAFE_INTEGER) - (b.photoNumber ?? Number.MAX_SAFE_INTEGER)
+      || a.capturedAt.localeCompare(b.capturedAt));
+  },
+
   /** Adds (or replaces) the marked-up copy and vector markup. The original is left untouched. */
   async saveMarkup(id: string, markedBlob: Blob, markup: MarkupData): Promise<void> {
     await getDb().media.update(id, { markedBlob, markup, syncStatus: 'pending' });

@@ -1,0 +1,40 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// The label may wrap without separating it from the sort arrow.
+.button {
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: $space-1;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: $color-text-primary;
+  }
+
+  &:not(:disabled):not(:focus-visible):hover {
+    outline: none;
+  }
+}
+
+.label {
+  min-width: 0;
+}
+
+.icon {
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+
+.active .icon {
+  opacity: 1;
+}

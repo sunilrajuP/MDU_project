@@ -107,48 +107,110 @@ interface AssignJobInput {
   actor: AssignmentActor;
 }
 
+/** The job as it looks once assigned, or why the actor may not assign it. Saves nothing. */
+function prepareAssignment(
+  state: RootState,
+  requestedJob: Job,
+  assignedTo: AssignmentActor,
+  actor: AssignmentActor,
+): { optimistic: Job } | { error: string } {
+  const currentActor = selectCurrentActor(state);
+  const job = selectJobById(state, requestedJob.id);
+  if (!job || !currentActor || currentActor.userId !== actor.userId || currentActor.role !== actor.role
+    || !canAssign(actor, job)) {
+    return { error: 'You are not permitted to assign this job.' };
+  }
+  if (isJobLocked(job)) {
+    return { error: 'Job is already submitted/approved and cannot be reassigned.' };
+  }
+  if (
+    !Number.isSafeInteger(Number(assignedTo.userId)) || Number(assignedTo.userId) <= 0 ||
+    !validAssignmentTargets(actor, selectTeamMembership(state)).some(
+      (candidate) => candidate.userId === assignedTo.userId && candidate.role === assignedTo.role,
+    )
+  ) {
+    return { error: 'Select an eligible assignee.' };
+  }
+
+  const assigneeName = selectAllUsers(state).find((user) => user.id === assignedTo.userId)?.name;
+  return {
+    optimistic: {
+      ...job,
+      ...(actor.role === 'TeamLead'
+        ? { assignedSurveyor: assignedTo, latestSurveyorName: assigneeName }
+        : { assignedTo, assigneeName }),
+      status: actor.role === 'TeamLead'
+        && !['new', 'YetToAssign', 'assigned_teamlead', 'assigned_surveyor'].includes(job.status)
+        ? job.status : assignedTo.role === 'TeamLead' ? 'assigned_teamlead' : 'assigned_surveyor',
+      assignmentHistory: [
+        ...job.assignmentHistory,
+        { byUserId: actor.userId, byRole: actor.role, toUserId: assignedTo.userId, toRole: assignedTo.role, timestamp: new Date().toISOString() },
+      ],
+      dirty: true,
+      syncStatus: 'pending',
+      pendingEditBy: actor,
+    },
+  };
+}
+
 export const assignJobLocalFirst = createAsyncThunk<
   Job,
   AssignJobInput,
   { dispatch: AppDispatch; state: RootState }
->('jobs/assignLocalFirst', async ({ job: requestedJob, assignedTo, actor }, { dispatch, getState, rejectWithValue }) => {
-  const currentActor = selectCurrentActor(getState());
-  const job = selectJobById(getState(), requestedJob.id);
-  if (!job || !currentActor || currentActor.userId !== actor.userId || currentActor.role !== actor.role
-    || !canAssign(actor, job)) {
-    return rejectWithValue('You are not permitted to assign this job.');
-  }
-  if (isJobLocked(job)) {
-    return rejectWithValue('Job is already submitted/approved and cannot be reassigned.');
-  }
-  if (
-    !Number.isSafeInteger(Number(assignedTo.userId)) || Number(assignedTo.userId) <= 0 ||
-    !validAssignmentTargets(actor, selectTeamMembership(getState())).some(
-      (candidate) => candidate.userId === assignedTo.userId && candidate.role === assignedTo.role,
-    )
-  ) {
-    return rejectWithValue('Select an eligible assignee.');
-  }
+>('jobs/assignLocalFirst', async ({ job, assignedTo, actor }, { dispatch, getState, rejectWithValue }) => {
+  const prepared = prepareAssignment(getState(), job, assignedTo, actor);
+  if ('error' in prepared) return rejectWithValue(prepared.error);
+  return saveAndSync(prepared.optimistic, { assignedSurveyorId: Number(assignedTo.userId) }, dispatch);
+});
 
-  const optimistic: Job = {
-    ...job,
-    ...(actor.role === 'TeamLead'
-      ? { assignedSurveyor: assignedTo,
-          latestSurveyorName: selectAllUsers(getState()).find((user) => user.id === assignedTo.userId)?.name }
-      : { assignedTo, assigneeName: selectAllUsers(getState()).find((user) => user.id === assignedTo.userId)?.name }),
-    status: actor.role === 'TeamLead'
-      && !['new', 'YetToAssign', 'assigned_teamlead', 'assigned_surveyor'].includes(job.status)
-      ? job.status : assignedTo.role === 'TeamLead' ? 'assigned_teamlead' : 'assigned_surveyor',
-    assignmentHistory: [
-      ...job.assignmentHistory,
-      { byUserId: actor.userId, byRole: actor.role, toUserId: assignedTo.userId, toRole: assignedTo.role, timestamp: new Date().toISOString() },
-    ],
-    dirty: true,
-    syncStatus: 'pending',
-    pendingEditBy: actor,
-  };
+interface AssignJobsInput {
+  jobs: Job[];
+  assignedTo: AssignmentActor;
+  actor: AssignmentActor;
+}
 
-  return saveAndSync(optimistic, { assignedSurveyorId: Number(assignedTo.userId) }, dispatch);
+/** One selected job after a bulk assignment: `saved` when the assignment was kept (synced or queued), else `error`. */
+export interface AssignJobsOutcome {
+  job: Job;
+  saved?: Job;
+  error?: string;
+}
+
+/**
+ * Assigns several jobs to one person. Every job is saved on this device first, then a single sync sends them
+ * together in one PATCH /api/job/reassign_job (offline, they wait in the queue and go together later).
+ */
+export const assignJobsLocalFirst = createAsyncThunk<
+  AssignJobsOutcome[],
+  AssignJobsInput,
+  { dispatch: AppDispatch; state: RootState }
+>('jobs/assignManyLocalFirst', async ({ jobs, assignedTo, actor }, { dispatch, getState }) => {
+  const outcomes: AssignJobsOutcome[] = [];
+  const queued: { job: Job; saved: Job }[] = [];
+  for (const job of jobs) {
+    const prepared = prepareAssignment(getState(), job, assignedTo, actor);
+    if ('error' in prepared) {
+      outcomes.push({ job, error: prepared.error });
+      continue;
+    }
+    try {
+      const saved = await jobsRepo.saveLocal(prepared.optimistic, { assignedSurveyorId: Number(assignedTo.userId) });
+      dispatch(jobUpserted(saved));
+      queued.push({ job, saved });
+    } catch (failure) {
+      outcomes.push({ job, error: failure instanceof Error ? failure.message : 'The assignment could not be saved on this device.' });
+    }
+  }
+  if (queued.length > 0) await dispatch(syncPendingJobs());
+  for (const { job, saved } of queued) {
+    const result = (await jobsRepo.getById(saved.id))
+      ?? (saved.clientId ? await jobsRepo.getByClientId(saved.clientId) : undefined);
+    if (!result) outcomes.push({ job, error: 'The saved job could not be loaded from this device.' });
+    else if (result.syncStatus === 'failed') outcomes.push({ job, error: result.syncError || 'The server did not accept the assignment.' });
+    else outcomes.push({ job, saved: result });
+  }
+  // Keep the order of the selection.
+  return jobs.map((job) => outcomes.find((outcome) => outcome.job === job)!);
 });
 
 interface EditJobInput {

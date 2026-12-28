@@ -88,16 +88,16 @@ describe('My Jobs', () => {
 });
 
 describe('My Jobs -> Overview -> Runbook flow', () => {
-  it('Continue Survey opens the runbook directly', async () => {
+  it('Continue Survey opens Site Information', async () => {
     const memoryRouter = renderAt('/survey');
     fireEvent.click(await screen.findByRole('button', { name: 'Continue Survey for Block A' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/overview');
   });
 
   it('Rework opens the runbook of a returned job', async () => {
     const memoryRouter = renderAt('/survey');
     fireEvent.click(await screen.findByRole('button', { name: 'Rework for Northbank Apartments' }));
-    expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook');
+    expect(memoryRouter.state.location.pathname).toBe('/survey/runbook');
   });
 
   it('Start Survey goes to the overview, then Start Survey creates the runbook and navigates to it', async () => {
@@ -110,7 +110,7 @@ describe('My Jobs -> Overview -> Runbook flow', () => {
     expect(screen.getByText('42 Lansdowne Street, East Melbourne VIC 3000')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Survey' }));
-    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/jobs/runbook'));
+    await waitFor(() => expect(memoryRouter.state.location.pathname).toBe('/survey/runbook'));
 
     // The job is now in progress, so the overview offers Continue Survey.
     await act(async () => {

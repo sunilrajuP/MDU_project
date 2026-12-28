@@ -3,12 +3,12 @@ import { MapPin } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Modal } from '@/components/ui/Modal';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import type { SurveyorJobSummary } from '@/types/surveyor';
 import { formatDate } from '@/utils/date';
-import { isSurveyorJobOverdue, jobAction, surveyorDisplayStatus } from './jobPresentation';
+import { isSurveyorJobOverdue, jobAction, jobActionState, surveyorDisplayStatus } from './jobPresentation';
+import { OverdueNotice } from './OverdueNotice';
 import { SyncBadge } from './SyncBadge';
 import { latestPinnedAddress } from '@/api/pinnedAddress';
 import styles from './SurveyorJobCard.module.scss';
@@ -102,7 +102,7 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
                   setOverdueNoticeOpen(true);
                   return;
                 }
-                navigate(action.to, { state: { jobRef: job.jobRef, startSurvey: job.status !== 'not_started' } });
+                navigate(action.to, { state: jobActionState(job) });
               }}
               aria-label={`${action.label} for ${job.siteName}`}
             >
@@ -111,23 +111,7 @@ export function SurveyorJobCard({ job }: Readonly<{ job: SurveyorJobSummary }>) 
           )}
         </div>
       </article>
-      {overdueNoticeOpen && (
-        <Modal
-          size="sm"
-          title="Job is overdue"
-          closeLabel="Close"
-          onClose={() => setOverdueNoticeOpen(false)}
-          footer={(
-            <Button type="button" variant="primary" className={styles.noticeAction} onClick={() => setOverdueNoticeOpen(false)}>
-              OK
-            </Button>
-          )}
-        >
-          <p className={styles.noticeMessage}>
-            <strong>{job.siteName}</strong> Scheduled date has passed. Please contact your Team Lead to reschedule this job.
-          </p>
-        </Modal>
-      )}
+      {overdueNoticeOpen && <OverdueNotice siteName={job.siteName} onClose={() => setOverdueNoticeOpen(false)} />}
     </Card>
   );
 }

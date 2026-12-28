@@ -34,7 +34,7 @@
   color: $color-text-faint;
 }
 .requiredMark {
-  color: #ff767f; // swap for your theme's danger color
+  color: $color-danger;
   margin-left: 2px;
 }
 
@@ -62,7 +62,7 @@
   background: $color-pill-neutral-bg;
 }
 .placeholderSelect {
-  color: var(--color-text-muted, #9ca3af);
+  color: $color-text-faint;
 }
 
 .dropdownTrigger {
@@ -149,7 +149,7 @@
   position: fixed;
   right: 0;
   bottom: $bottom-nav-height;
-  left: 0;                       // mobile: no sidebar
+  left: 0; // full width: the navigation drawer overlays the page rather than sitting beside it
   z-index: $z-index-nav;
   background: $color-surface;
   border-top: 1px solid $color-border; // same divider style as the top bar's bottom border
@@ -157,7 +157,6 @@
 
   @include tablet-up {
     bottom: 0;
-    left: $sidebar-width;
   }
 }
 
@@ -175,6 +174,6 @@
 .backLink {
   display: inline-flex;
   align-items: center;
-  color: #a78bfa;
+  color: $color-nav-active;
   font-weight: 600;
 }

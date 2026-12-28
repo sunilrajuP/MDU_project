@@ -58,18 +58,18 @@ beforeEach(async () => {
     }
     if (url === '/api/jobs') return Response.json([row]);
     if (url === '/api/job/21') return Response.json(row);
-    if (url === '/api/job/create_job' || url.includes('update_job') || url.includes('reassign_job')) {
+    if (url === '/api/job/create_job' || url.includes('update_job') || url === '/api/job/reassign_job') {
+      // PATCH /api/job/reassign_job takes { jobIds, assignedId } and answers with the reassigned jobs.
+      const reassign = url === '/api/job/reassign_job';
+      const changes = reassign ? { assignedSurveyorId: body.assignedId } : body;
       row = {
-        ...row, ...body,
-        latestSurveyorName: body.assignedSurveyorId === undefined ? row.latestSurveyorName
-          : body.assignedSurveyorId === null ? null : 'Surveyor',
+        ...row, ...changes,
+        latestSurveyorName: changes.assignedSurveyorId === undefined ? row.latestSurveyorName
+          : changes.assignedSurveyorId === null ? null : 'Surveyor',
       };
-      if (omitMutationSurveyorName) {
-        const response = { ...row };
-        delete response.latestSurveyorName;
-        return Response.json(response);
-      }
-      return Response.json(row);
+      const response = { ...row };
+      if (omitMutationSurveyorName) delete response.latestSurveyorName;
+      return Response.json(reassign ? [response] : response);
     }
     throw new Error(`Unexpected request: ${url}`);
   }));
@@ -266,22 +266,24 @@ describe('Team Lead surveyor assignment', () => {
       </Provider>,
     );
 
-    const updated = screen.getByText('Updated date').parentElement;
-    const scheduled = screen.getByText('Scheduled date').parentElement;
-    const leadDate = screen.getAllByText('Assigned Date')[0].parentElement;
-    const assignedTo = screen.getByText('Assigned to').parentElement;
-    const surveyorDate = screen.getAllByText('Assigned Date')[1].parentElement;
-    const siteField = screen.getByText('Building / Complex').parentElement;
-    expect(updated?.parentElement).toBe(scheduled?.parentElement);
-    expect(leadDate?.parentElement).toBe(updated?.parentElement);
-    expect(updated?.nextElementSibling).toBe(scheduled);
-    expect(Array.from(updated!.parentElement!.children).indexOf(leadDate!)).toBe(2);
-    expect(Array.from(updated!.parentElement!.children).indexOf(scheduled!)).toBe(5);
-    expect(assignedTo?.parentElement).toBe(surveyorDate?.parentElement);
-    expect(assignedTo?.nextElementSibling).toBe(surveyorDate);
-    expect(assignedTo?.parentElement?.className).toBe(siteField?.parentElement?.className);
-    expect(updated?.parentElement?.className).toBe(siteField?.parentElement?.className);
-    expect(surveyorDate?.textContent).toContain('26/11/2026');
+    // Figma Job Details pairs related fields in rows of two.
+    const field = (label: string) => screen.getByText(label).parentElement!;
+    const createdBy = field('Created by');
+    const createdDate = field('Created Date');
+    const scheduled = field('Scheduled date');
+    const leadDate = field('Lead assigned date');
+    const assignedTo = field('Assigned to');
+    const surveyorDate = field('Assigned Date');
+    const siteField = field('Building / Complex');
+    expect(createdBy.nextElementSibling?.textContent).toBe('LeadLead'); // label, then the lead named 'Lead'
+    expect(createdDate.nextElementSibling).toBe(field('Updated date'));
+    expect(scheduled.nextElementSibling).toBe(leadDate);
+    expect(assignedTo.nextElementSibling).toBe(surveyorDate);
+    for (const row of [createdBy, createdDate, scheduled, assignedTo]) {
+      expect(row.parentElement?.className).toBe(siteField.parentElement?.className);
+    }
+    expect(leadDate.textContent).toContain('25/11/2026');
+    expect(surveyorDate.textContent).toContain('26/11/2026');
   });
 
   it('shows the lead but reserves the assignment date position when the lead is the creator', async () => {
@@ -300,11 +302,10 @@ describe('Team Lead surveyor assignment', () => {
     const updated = screen.getByText('Updated date').parentElement;
     const scheduled = screen.getByText('Scheduled date').parentElement;
     expect(lead?.textContent).toBe('LeadCreator');
-    expect(screen.getAllByText('Assigned Date')).toHaveLength(1);
-    expect(lead?.nextElementSibling?.textContent).toBe('');
-    expect(lead?.nextElementSibling?.nextElementSibling).toBe(createdDate);
+    expect(screen.queryByText('Lead assigned date')).toBeNull();
+    expect(screen.getAllByText('Assigned Date')).toHaveLength(1); // the surveyor's
     expect(createdDate?.nextElementSibling).toBe(updated);
-    expect(updated?.nextElementSibling).toBe(scheduled);
+    expect(scheduled?.nextElementSibling).toBeNull();
   });
 
   it('shows an unknown lead as unavailable without requesting details', async () => {

@@ -16,6 +16,8 @@ export const PATHS = {
   SURVEYOR_JOB_MAP_ROUTE: '/survey/map',
   SURVEYOR_JOB_SITE_INFO_ROUTE: '/survey/site-info',
   SURVEYOR_JOB_RUNBOOK_ROUTE: '/survey/runbook',
+  // Opened from a runbook photo; the photo to edit and the page to return to travel in the router state.
+  SURVEYOR_PHOTO_EDITOR_ROUTE: '/survey/runbook/photo-editor',
   QC_ROOT: '/qc',
   DESIGNER_ROOT: '/designer',
 } as const;

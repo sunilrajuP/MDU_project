@@ -154,10 +154,15 @@ export interface UpdateJobRequest {
   siteDetails?: Partial<SiteDetails>;
   assignedTo?: AssignmentActor;
 }
+/** PATCH /api/job/reassign_job: one or more jobs go to the same assignee (a Team Lead or a Surveyor). */
 export interface ReassignJobRequest {
-  id: string;
-  assignedSurveyorId: number | null;
+  /** Job ids as the app stores them; sent as the numeric `jobIds`. */
+  ids: string[];
+  /** Sent as `assignedId`. */
+  assignedId: number | null;
 }
+/** The reassigned jobs, in the order of `ids`. */
+export type ReassignJobResponse = Job[];
 export type UpdateJobResponse = Job;
 
 export interface ApiErrorShape {

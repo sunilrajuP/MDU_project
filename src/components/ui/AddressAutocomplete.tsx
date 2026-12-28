@@ -69,6 +69,7 @@ export function AddressAutocomplete({ label, value, selected, required, onChange
       e.preventDefault();
       choose(items[active]);
     } else if (e.key === 'Escape') {
+      e.preventDefault(); // closes only the suggestions, not a dialog or panel around the field
       setOpen(false);
     }
   }
@@ -79,7 +80,7 @@ export function AddressAutocomplete({ label, value, selected, required, onChange
     <div className={field.field} ref={rootRef}>
       <label className={field.label} htmlFor={id}>
         {label}
-        {required && <span className={field.required} aria-hidden="true" style={{ color: '#ff767f' }}>*</span>}
+        {required && <span className={field.required} aria-hidden="true" style={{ color: 'var(--color-danger)' }}>*</span>}
       </label>
       <div className={field.wrap}>
         <input

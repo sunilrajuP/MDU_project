@@ -6,6 +6,20 @@ const sameActor = (a: AssignmentActor, b: AssignmentActor) => a.userId === b.use
 
 export const jobSyncQueries = { claim: ['entity'] } as const;
 
+/** The assignee of a queued update that changes nothing but the assignee; undefined for any other entry. */
+export function reassignTarget(entry: JobSyncEntry): number | null | undefined {
+  const keys = Object.keys(entry.changes);
+  return entry.kind === 'update' && keys.length === 1 && keys[0] === 'assignedSurveyorId'
+    ? entry.changes.assignedSurveyorId : undefined;
+}
+
+/** Marks an entry as sent; an interrupted request can be recovered after this lease expires. */
+function lease(entry: JobSyncEntry) {
+  entry.status = 'inflight';
+  entry.attempts += 1;
+  entry.nextAttemptAt = Date.now() + 120_000;
+}
+
 export const jobSyncRepo = {
   async claim(owner: AssignmentActor): Promise<JobSyncEntry | undefined> {
     const db = getDb();
@@ -30,12 +44,32 @@ export const jobSyncRepo = {
         };
         entry.createRevision = entry.rev;
       }
-      entry.status = 'inflight';
-      entry.attempts += 1;
-      // An interrupted request can be recovered after this lease expires.
-      entry.nextAttemptAt = Date.now() + 120_000;
+      lease(entry);
       await db.syncQueue.put(entry);
       return entry;
+    });
+  },
+
+  /**
+   * Claims the other jobs queued to move to the same assignee as `first` (a reassign-only entry), so that
+   * they all go out in one reassign request. Returns none when `first` changes more than the assignee.
+   */
+  async claimSameReassignment(owner: AssignmentActor, first: JobSyncEntry): Promise<JobSyncEntry[]> {
+    const target = reassignTarget(first);
+    if (target === undefined) return [];
+    const db = getDb();
+    return db.transaction('rw', db.jobs, db.syncQueue, async () => {
+      const entries = await db.syncQueue.where('entity').equals('job').toArray();
+      const claimed: JobSyncEntry[] = [];
+      for (const entry of entries) {
+        if (entry.seq === first.seq || !sameActor(entry.owner, owner) || entry.status === 'failed'
+          || entry.nextAttemptAt > Date.now() || reassignTarget(entry) !== target
+          || !(await db.jobs.get(entry.entityId))) continue;
+        lease(entry);
+        await db.syncQueue.put(entry);
+        claimed.push(entry);
+      }
+      return claimed;
     });
   },
 

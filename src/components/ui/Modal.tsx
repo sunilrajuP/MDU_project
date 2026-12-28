@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type PropsWithChildren, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { FOCUSABLE, lockBodyScroll, trapTabKey, unlockBodyScroll } from './dialogBehavior';
 import styles from './Modal.module.scss';
 
 interface ModalProps {
@@ -15,29 +16,12 @@ interface ModalProps {
   closeLabel?: string;
   /** Removes body padding so a multi-step child can own its own layout and sticky footer. */
   flush?: boolean;
-  /** `sm` is a compact confirmation card, centred on every screen size. */
-  size?: 'lg' | 'sm';
-}
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-// Stacked modals (e.g. a confirmation over another dialog) share one scroll lock; the page's original overflow is
-// restored only when the last modal closes, whatever order they unmount in.
-let openModals = 0;
-let overflowBeforeLock = '';
-
-function lockBodyScroll() {
-  if (openModals === 0) {
-    overflowBeforeLock = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-  }
-  openModals += 1;
-}
-
-function unlockBodyScroll() {
-  openModals = Math.max(0, openModals - 1);
-  if (openModals === 0) document.body.style.overflow = overflowBeforeLock;
+  /**
+   * `sm` is a compact confirmation card, centred on every screen size.
+   * `xs` is a narrower picker panel (e.g. filters): smaller title, one surface colour, no rules under the header or above the footer.
+   * `full` is an overlay page that covers the whole screen on every size (e.g. the survey preview).
+   */
+  size?: 'lg' | 'sm' | 'xs' | 'full';
 }
 
 /**
@@ -74,25 +58,16 @@ export function Modal({
       onClose();
       return;
     }
-    if (event.key !== 'Tab') return;
-    const focusable = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-    if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
+    trapTabKey(event, panelRef.current);
   }
 
   return createPortal(
-    <div className={[styles.scrim, size === 'sm' ? styles.scrimSm : ''].filter(Boolean).join(' ')}>
+    <div className={[styles.scrim, size === 'full' ? styles.scrimFull : size === 'lg' ? '' : styles.scrimSm].filter(Boolean).join(' ')}>
       <div
         ref={panelRef}
-        className={[styles.panel, size === 'sm' ? styles.panelSm : ''].filter(Boolean).join(' ')}
+        className={[styles.panel, size === 'full' ? styles.panelFull : size === 'lg' ? '' : styles.panelSm, size === 'xs' ? styles.panelXs : '']
+          .filter(Boolean)
+          .join(' ')}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

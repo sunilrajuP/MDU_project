@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera, Image as ImageIcon, Pencil, ScanLine, Trash2, Video, X } from 'lucide-react';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { mediaRepo } from '@/data/repos/mediaRepo';
@@ -6,6 +6,7 @@ import type { MediaAttachment, MediaContext, MediaKind } from '@/types/surveyor'
 import { CaptureFlow, type BackendUploadTarget } from './CaptureFlow';
 import { useMediaBlob, useObjectUrl } from './hooks';
 import { formatCaptureStamp } from './captureFormat';
+import { evidenceKey, takeEvidenceFocus } from './photoEditorFlow';
 import styles from './EvidenceCapture.module.scss';
 
 const MAX_PLAN_IMAGES = 5;
@@ -128,6 +129,15 @@ export function EvidenceCapture({
   localOnly,
 }: Readonly<EvidenceCaptureProps>) {
   const [flow, setFlow] = useState<ActiveFlow | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Coming back from the Photo Markup Editor: bring this question's photos back into view.
+  useEffect(() => {
+    if (!takeEvidenceFocus(evidenceKey(jobRef, context))) return;
+    window.requestAnimationFrame(() => rootRef.current?.scrollIntoView?.({ block: 'center' }));
+    // Checked once, when the question mounts again after the editor closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const photoCount = value.filter((entry) => entry.kind === 'photo').length;
   const videoCount = value.length - photoCount;
   const planLimitReached = variant === 'plan' && photoCount >= MAX_PLAN_IMAGES;
@@ -151,7 +161,7 @@ export function EvidenceCapture({
     .join(' · ');
 
   return (
-    <div className={styles.root}>
+    <div ref={rootRef} className={styles.root}>
       {value.length > 0 && (
         <ul className={styles.thumbs} aria-label={`Evidence for ${itemLabel}`}>
           {value.map((attachment) => (

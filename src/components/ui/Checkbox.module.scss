@@ -1,0 +1,70 @@
+@use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
+
+// Figma "Checkbox": 18px, 1px #a5a9b8 border, 4px radius; checked and "mixed" fill #6655e8 with a white mark.
+$box-size: 18px;
+
+.box {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: $box-size;
+  height: $box-size;
+}
+
+.input {
+  @include focus-visible-ring;
+  grid-area: 1 / 1;
+  width: $box-size;
+  height: $box-size;
+  margin: 0;
+  border: $border-width-default solid $color-text-secondary;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+
+  &:not(:disabled):hover {
+    border-color: $color-nav-active;
+  }
+
+  &:checked,
+  &[type='checkbox']:indeterminate {
+    border-color: $color-purple-700;
+    background: $color-purple-700;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+}
+
+.check,
+.bar {
+  grid-area: 1 / 1;
+  color: $color-text-inverse;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bar {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: $color-text-inverse;
+}
+
+// A radio group with nothing picked also matches :indeterminate, so the bar is limited to checkboxes.
+.input:checked ~ .check,
+.input[type='checkbox']:indeterminate:not(:checked) ~ .bar {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .input {
+    transition: none;
+  }
+}

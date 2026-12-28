@@ -3,11 +3,9 @@ import { Link } from 'react-router-dom';
 import { Pencil, ChevronRight, MapPin } from 'lucide-react';
 import type { Job } from '@/types/domain';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { getDisplayJobStatus, isJobOverdue } from '@/features/jobs/jobStatus';
-import { isJobLocked } from '@/config/rules/assignment';
+import { getDisplayJobStatus } from '@/features/jobs/jobStatus';
+import { useJobSummary } from '@/features/jobs/useJobSummary';
 import { formatDate } from '@/utils/date';
-import { latestPinnedAddress } from '@/api/pinnedAddress';
-import { useGetSiteInfoQuery } from '@/api/surveyorApi';
 import styles from './JobCard.module.scss';
 
 interface JobCardProps {
@@ -33,19 +31,7 @@ export function JobCard({
   const [addressHovered, setAddressHovered] = useState(false);
   const [addressFocused, setAddressFocused] = useState(false);
   const [tooltipDismissed, setTooltipDismissed] = useState(false);
-  // Some site-info responses include the latest pinned address. Keep the local copy as a fallback for
-  // responses produced by versions that do not expose it in SiteInfo.
-  const { data: siteInfoData } = useGetSiteInfoQuery(job.jobRef || job.id);
-  const siteInfo = siteInfoData?.siteInfo;
-  const serverAddress = siteInfo && 'siteAddress' in siteInfo && typeof siteInfo.siteAddress === 'string'
-    ? siteInfo.siteAddress
-    : undefined;
-  const displayAddress = serverAddress ?? latestPinnedAddress(job.jobRef || job.id, job.address);
-  const creatorName = createdByName?.trim() || job.createdByName?.trim();
-  const leadName = assigneeTeamLead ?? job.assigneeName
-    ?? (job.leadAssignmentKnown === false ? 'Not available' : 'Unassigned');
-  const overdue = isJobOverdue(job);
-  const locked = isJobLocked(job);
+  const { displayAddress, creatorName, leadName, overdue, locked } = useJobSummary(job, { assigneeTeamLead, createdByName });
 
   return (
     <div className={styles.card}>

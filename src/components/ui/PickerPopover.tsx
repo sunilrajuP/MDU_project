@@ -63,6 +63,8 @@ export function PickerPopover({ id, label, anchorRef, onClose, className = '', c
       aria-label={`Choose ${label.toLowerCase()}`}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
+          event.preventDefault(); // handled here: don't also close a dialog or panel the picker sits in
+          event.stopPropagation();
           onClose();
           anchorRef.current?.querySelector('input')?.focus();
         }

@@ -1,32 +1,239 @@
 @use '../../../styles/tokens' as *;
 @use '../../../styles/mixins' as *;
 
-// Markup colours are exposed as CSS custom properties so the canvas renderer reads the same design tokens.
+// Markup is burned into evidence photos, so its colours do not follow the app theme. The canvas renderer reads
+// these custom properties (readPalette); the swatches, status dot and text box use the same values.
+$markup-colors: (
+  black: #050709,
+  white: #ffffff,
+  red: #ff6678,
+  orange: #ff922d,
+  yellow: #ffd349,
+  green: #22c56b,
+  cyan: #36bee7,
+  blue: #4386e9,
+  purple: #8d60f3,
+  pink: #e84996,
+);
+
 .root {
-  --markup-red: #{$color-danger};
-  --markup-yellow: #{$color-pill-neutral-text};
-  --markup-green: #{$color-online};
-  --markup-blue: #{$color-pill-progress-text};
-  --markup-white: #{$color-text-inverse};
-  --markup-purple: #{$color-purple-500};
-  --markup-cyan: #{$color-equipment-cyan};
-  --markup-orange: #{$color-equipment-orange};
+  @each $name, $value in $markup-colors {
+    --markup-#{$name}: #{$value};
+  }
   --markup-navy: #{$color-equipment-navy};
   --markup-bfd: #{$color-equipment-bfd};
 
   display: flex;
   flex-direction: column;
-  gap: $space-4;
+  gap: $space-3;
   min-height: 100%;
   padding: $space-4;
+
+  @include tablet-up {
+    padding: $space-4 $space-6 0;
+  }
 }
 
+// ── Toolbar: Tools · Shapes · Size · Colors · History ───────────────────────────────────────────────────────
+// Groups wrap onto more rows on narrow screens; the 1px gap over the border colour draws the dividers between
+// groups in every arrangement.
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $border-width-default;
+  overflow: hidden;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-border;
+}
+
+.group {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-1;
+  padding: $space-2 6px $space-1; // tight enough for all five groups in one row on a landscape tablet
+  background: $color-surface;
+}
+
+.groupItems {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+
+// The five shapes sit in their own bordered strip, as drawn.
+.shapeOptions {
+  padding: 2px;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+}
+
+.groupLabel {
+  font-size: $font-size-2xs;
+  color: $color-text-faint;
+}
+
+.tool {
+  @include focus-visible-ring;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $space-1;
+  min-width: $touch-target-min;
+  min-height: 52px;
+  padding: $space-1;
+  border: $border-width-default solid transparent;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover:not(.toolActive) {
+      background: $color-surface-raised;
+    }
+  }
+}
+
+.toolActive {
+  border-color: $color-purple-500;
+  background: $color-purple-100;
+  color: $color-text-primary;
+}
+
+.sizeOption {
+  min-width: 40px;
+}
+
+.strokeSample {
+  display: block;
+  width: 18px;
+  border-radius: $radius-pill;
+  background: currentColor;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 30px);
+  gap: 1px;
+}
+
+.statusDot,
+.swatch {
+  border-radius: 50%;
+  background: var(--markup-white);
+
+  @each $name, $value in $markup-colors {
+    &[data-color='#{$name}'] {
+      background: var(--markup-#{$name});
+    }
+  }
+}
+
+// 30px tap area with a 22px dot; the selected colour gets a ring.
+.swatch {
+  @include focus-visible-ring;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 4px solid $color-surface;
+  background-clip: padding-box;
+  cursor: pointer;
+
+  &[data-color='black'],
+  &[data-color='white'] {
+    box-shadow: inset 0 0 0 1px $color-border;
+  }
+}
+
+.swatchActive {
+  outline: 2px solid $color-purple-500;
+  outline-offset: -1px;
+}
+
+.iconButton {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: $radius-xs;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.blockPanel {
+  display: grid;
+  gap: $space-2;
+  padding: $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+}
+
+.panelHelp {
+  margin: 0;
+  font-size: $font-size-xs;
+  color: $color-text-faint;
+}
+
+.blockOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}
+
+.blockOption {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  cursor: pointer;
+}
+
+.blockOptionActive {
+  border-color: $color-purple-500;
+  background: $color-purple-accent;
+  color: $color-purple-500;
+}
+
+.labelForm {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: end;
+  gap: $space-2;
+
+  @include tablet-up {
+    grid-template-columns: 1fr auto auto;
+  }
+}
+
+// ── Photo ───────────────────────────────────────────────────────────────────────────────────────────────────
 .canvasWrap {
   position: relative;
   overflow: hidden;
-  border-radius: $radius-md;
+  border-radius: $radius-sm;
   background: $color-navy-800;
-  border: $border-width-default solid $color-border;
 }
 
 .canvas {
@@ -34,9 +241,10 @@
   width: 100%;
   height: auto;
   aspect-ratio: var(--markup-ratio);
-  max-height: 60dvh;
+  // Keeps the toolbar and Save in view on landscape tablets; the photo letterboxes inside.
+  max-height: max(18rem, calc(100dvh - 24rem));
   object-fit: contain;
-  touch-action: none; // drawing must not scroll the modal
+  touch-action: none; // drawing must not scroll the page
   cursor: crosshair;
 }
 
@@ -59,11 +267,17 @@
   color: var(--markup-white);
   pointer-events: auto;
 
-  &[data-color='red'] { color: var(--markup-red); border-color: var(--markup-red); }
-  &[data-color='yellow'] { color: var(--markup-yellow); border-color: var(--markup-yellow); }
-  &[data-color='green'] { color: var(--markup-green); border-color: var(--markup-green); }
-  &[data-color='blue'] { color: var(--markup-blue); border-color: var(--markup-blue); }
-  &[data-color='purple'] { color: var(--markup-purple); border-color: var(--markup-purple); }
+  @each $name, $value in $markup-colors {
+    &[data-color='#{$name}'] {
+      color: var(--markup-#{$name});
+      border-color: var(--markup-#{$name});
+    }
+  }
+
+  // Black text needs a light box to stay readable while it is being placed.
+  &[data-color='black'] {
+    background: rgba(255, 255, 255, 0.85);
+  }
 }
 
 .textGrip {
@@ -73,7 +287,7 @@
   min-width: 28px;
   min-height: 32px;
   cursor: grab;
-  touch-action: none; // dragging the box must not scroll the modal
+  touch-action: none; // dragging the box must not scroll the page
   user-select: none;
 
   &:active { cursor: grabbing; }
@@ -155,188 +369,24 @@
   font-weight: 600;
 }
 
-.colorDot,
-.statusDot,
-.swatch {
-  display: inline-block;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--markup-white);
-
-  &[data-color='red'] { background: var(--markup-red); }
-  &[data-color='yellow'] { background: var(--markup-yellow); }
-  &[data-color='green'] { background: var(--markup-green); }
-  &[data-color='blue'] { background: var(--markup-blue); }
-  &[data-color='white'] { background: var(--markup-white); }
-  &[data-color='purple'] { background: var(--markup-purple); }
-}
-
-.colorDot {
-  position: absolute;
-  top: $space-2;
-  left: $space-2;
-  width: 16px;
-  height: 16px;
-}
-
-.toolbar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: $space-1;
-  padding: $space-2;
-  border-radius: $radius-md;
-  background: $color-surface-muted;
-  border: $border-width-default solid $color-border;
-}
-
-.subtools,
-.blockPanel {
-  display: grid;
-  gap: $space-2;
-  padding: $space-3;
-  border-radius: $radius-md;
-  background: $color-surface-muted;
-  border: $border-width-default solid $color-border;
-}
-
-.subtools {
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-}
-
-.blockPanel {
-  grid-template-columns: 1fr;
-}
-
-.panelHelp {
-  margin: 0;
-  font-size: $font-size-xs;
-  color: $color-text-faint;
-}
-
-.blockOptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-2;
-}
-
-.blockOption {
-  @include touch-target;
-  @include focus-visible-ring;
-  display: inline-flex;
-  align-items: center;
-  gap: $space-2;
-  padding: $space-2 $space-3;
-  border: $border-width-default solid $color-border;
-  border-radius: $radius-sm;
-  background: $color-surface;
-  color: $color-text-secondary;
-  font-size: $font-size-xs;
-  cursor: pointer;
-}
-
-.blockOptionActive {
-  border-color: $color-purple-500;
-  background: $color-purple-accent;
-  color: $color-purple-500;
-}
-
-
-.tool {
-  @include touch-target;
-  @include focus-visible-ring;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: $space-1;
-  padding: $space-2;
-  border: none;
-  border-radius: $radius-sm;
-  background: transparent;
-  color: $color-text-faint;
-  font-size: $font-size-2xs;
-  cursor: pointer;
-}
-
-.toolActive {
-  background: $color-purple-accent;
-  color: $color-purple-500;
-}
-
-.palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $space-3;
-  padding: $space-3;
-  border-radius: $radius-md;
-  background: $color-surface;
-  border: $border-width-default solid $color-border;
-}
-
-.swatch {
-  @include focus-visible-ring;
-  width: 36px;
-  height: 36px;
-  border: 2px solid transparent;
-  cursor: pointer;
-}
-
-.swatchActive {
-  border-color: $color-text-inverse;
-}
-
-.labelForm {
-  display: grid;
-  grid-template-columns: 1fr;
-  align-items: end;
-  gap: $space-2;
-
-  @include tablet-up {
-    grid-template-columns: 1fr auto auto;
-  }
-}
-
-.statusRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $space-3;
-}
-
+// ── Status, note and actions ────────────────────────────────────────────────────────────────────────────────
 .status {
   display: inline-flex;
   align-items: center;
   gap: $space-2;
-  font-size: $font-size-sm;
-  color: $color-text-faint;
-}
-
-.history {
-  display: flex;
-  gap: $space-1;
-}
-
-.iconButton {
-  @include touch-target;
-  @include focus-visible-ring;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: $radius-sm;
-  background: transparent;
+  margin: 0;
+  font-size: $font-size-xs;
   color: $color-text-secondary;
-  cursor: pointer;
+}
 
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
+.statusDot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
 }
 
 .help {
-  margin: 0;
+  margin: -$space-2 0 0;
   font-size: $font-size-xs;
   color: $color-text-faint;
 }
@@ -353,8 +403,15 @@
   display: flex;
   flex-direction: column;
   gap: $space-2;
-  padding: $space-4;
+  padding: $space-3 $space-4;
   margin: auto (-$space-4) (-$space-4);
   border-top: $border-width-default solid $color-border;
   background: $color-surface;
+
+  @include tablet-up {
+    flex-direction: row-reverse;
+    justify-content: flex-start;
+    padding: $space-3 $space-6;
+    margin: auto (-$space-6) 0;
+  }
 }

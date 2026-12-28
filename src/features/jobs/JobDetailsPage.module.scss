@@ -1,11 +1,12 @@
 @use '../../styles/tokens' as *;
 @use '../../styles/mixins' as *;
 
+// The cards are sized for the Job panel; keep them at a readable width on the full page too.
 .page {
   display: flex;
   flex-direction: column;
-  gap: $space-4;
-
+  gap: 14px;
+  max-width: 720px;
 }
 
 .label {
@@ -92,14 +93,14 @@
 
 .divider {
   border: 0;
-  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid $color-border;
   margin: 16px 0;
 }
 
 .hint {
   margin: 12px 0;
   font-size: 12px;
-  color: var(--text-muted, #8b8fa3);
+  color: $color-text-faint;
 }
 
 .reassignBtn {
@@ -108,7 +109,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: var(--accent, #a78bfa);
+  color: $color-nav-active;
 }
 .code {
   display: block;
@@ -123,26 +124,26 @@
   align-items: center;
   margin-top: 12px;
   font-size: 13px;
-  color: var(--text-muted, #8b8fa3);
+  color: $color-text-faint;
 }
 
 .progressValue {
   font-weight: 600;
-  color: var(--accent, #a78bfa);
+  color: $color-nav-active;
 }
 
 .progressTrack {
   height: 6px;
   margin-top: 8px;
   border-radius: 999px;
-  background: var(--border, rgba(255, 255, 255, 0.08));
+  background: $color-border;
   overflow: hidden;
 }
 
 .progressFill {
   height: 100%;
   border-radius: inherit;
-  background: var(--accent, #a78bfa);
+  background: $color-nav-active;
   transition: width 0.3s ease;
 }
 
@@ -171,6 +172,6 @@
 
 }
 .backLink {
-  color:#a78bfa;
+  color: $color-nav-active;
   font-weight: 600;
 }

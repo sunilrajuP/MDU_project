@@ -1,4 +1,5 @@
 @use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
 
 .wrap {
   display: flex;
@@ -37,11 +38,22 @@
 }
 
 .online {
-  background: rgba($color-online, 0.12);
+  background: translucent($color-online, 0.12);
   color: $color-online;
 }
 
 .offline {
-  background: rgba($color-offline, 0.16);
+  background: translucent($color-offline, 0.16);
   color: $color-offline;
+}
+
+// Phones, in app bars: just the dot in a small circle, so the page title keeps its room.
+@include phone-only {
+  .compactOnPhone {
+    padding: $space-2;
+
+    .label {
+      @include visually-hidden;
+    }
+  }
 }

@@ -74,20 +74,39 @@
 }
 
 .headline {
-  font-size: $font-size-lg;
+  font-size: $font-size-md;
   font-weight: 700;
   line-height: $line-height-compact;
 }
 
+.bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: $radius-pill;
+  background: rgba($color-text-inverse, 0.25);
+}
+
+.barValue {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: $color-text-inverse;
+  transition: width 0.3s ease;
+}
+
 .next {
   @include focus-visible-ring;
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2;
+  min-height: $touch-target-min;
   padding: $space-2 $space-3;
   border: none;
   border-radius: $radius-sm;
   background: rgba($color-text-inverse, 0.14);
   color: $color-text-inverse;
-  font-size: $font-size-md;
+  font-size: $font-size-xs;
   font-weight: 650;
   text-align: left;
   cursor: pointer;
@@ -95,4 +114,9 @@
   &:hover {
     background: rgba($color-text-inverse, 0.22);
   }
+}
+
+.nextLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }

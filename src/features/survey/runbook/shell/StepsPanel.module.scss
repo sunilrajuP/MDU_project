@@ -1,0 +1,202 @@
+@use '../../../../styles/tokens' as *;
+@use '../../../../styles/mixins' as *;
+
+$marker-size: 28px;
+$timeline-width: 3px;
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+}
+
+// Close (phone sheet) or collapse (panel beside the step) at the top right, as drawn.
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $space-2;
+  margin: (-$space-2) (-$space-1) (-$space-2) 0;
+}
+
+.sheetTitle {
+  flex: 1;
+  font-size: $font-size-sm;
+  font-weight: 650;
+  color: $color-text-primary;
+
+  @include tablet-up {
+    display: none;
+  }
+}
+
+.control {
+  @include touch-target;
+  @include focus-visible-ring;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: $border-width-default solid $color-border;
+  border-radius: $radius-sm;
+  background: $color-surface;
+  color: $color-text-secondary;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      color: $color-text-primary;
+    }
+  }
+}
+
+.collapse {
+  @include phone-only {
+    display: none;
+  }
+}
+
+.close {
+  border-color: transparent;
+
+  @include tablet-up {
+    display: none;
+  }
+}
+
+.heading {
+  margin: $space-2 0 0;
+  padding: 0 $space-1;
+  font-size: $font-size-xs;
+  font-weight: 650;
+  color: $color-text-primary;
+}
+
+// ── Stepper ─────────────────────────────────────────────────────────────────────────────────────────────────
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: (-$space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+// The timeline runs through every marker: each row draws its own segment (top half on the last row, bottom
+// half on the first), so rows of any height line up. It sits above the selected row's background.
+.item {
+  position: relative;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(#{$space-3} + #{$border-width-default} + #{$marker-size * 0.5} - #{$timeline-width * 0.5});
+    z-index: 1;
+    width: $timeline-width;
+    border-radius: $radius-pill;
+    background: $color-step;
+  }
+
+  &:first-child::before {
+    top: 50%;
+  }
+
+  &:last-child::before {
+    bottom: 50%;
+  }
+
+  &:only-child::before {
+    display: none;
+  }
+}
+
+.step {
+  @include focus-visible-ring;
+  display: flex;
+  align-items: center;
+  gap: $space-3;
+  width: 100%;
+  min-height: 64px;
+  padding: $space-2 $space-3;
+  border: $border-width-default solid transparent;
+  border-radius: $radius-md;
+  background: transparent;
+  color: $color-text-primary;
+  text-align: left;
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover:not(.selected) {
+      background: $color-surface-raised;
+    }
+  }
+}
+
+.selected {
+  border-color: $color-purple-500;
+  background: $color-purple-accent;
+}
+
+.marker {
+  position: relative;
+  z-index: 2; // above the timeline
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: $marker-size;
+  height: $marker-size;
+  border: 2px solid $color-step;
+  border-radius: 50%;
+  background: $color-surface;
+  color: $color-text-secondary;
+  font-size: $font-size-2xs;
+  font-weight: 700;
+}
+
+.done {
+  background: $color-step;
+  color: $color-text-inverse;
+}
+
+.current {
+  box-shadow: 0 0 0 4px translucent($color-step, 0.22);
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: $color-step;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  font-size: $font-size-sm;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  font-size: $font-size-2xs;
+  line-height: 1.3;
+}
+
+.success {
+  color: $color-online;
+}
+
+.warning {
+  color: $color-pill-neutral-text;
+}
+
+.neutral {
+  color: $color-text-faint;
+}

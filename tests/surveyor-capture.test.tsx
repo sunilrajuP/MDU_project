@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { store } from '@/store';
 import { getDb } from '@/data/db/getDb';
@@ -7,6 +9,8 @@ import { mediaRepo } from '@/data/repos/mediaRepo';
 import { EvidenceCapture } from '@/features/survey/capture/EvidenceCapture';
 import { CaptureFlow } from '@/features/survey/capture/CaptureFlow';
 import { CameraStep } from '@/features/survey/capture/CameraStep';
+import { PhotoEditorPage } from '@/features/survey/capture/PhotoEditorPage';
+import { PATHS } from '@/app/paths';
 import { MarkupEditor } from '@/features/survey/capture/MarkupEditor';
 import {
   commitHistory,
@@ -177,7 +181,44 @@ describe('MarkupEditor tools', () => {
     }
   });
 
-  it('groups shapes under Draw and places a selected equipment block on the photo', () => {
+  it('draws the chosen shape with the chosen size and colour', () => {
+    const onSave = vi.fn();
+    render(
+      <MarkupEditor
+        image={{ element: document.createElement('img'), width: 100, height: 100, dispose: vi.fn() }}
+        stamp="Test photo"
+        saving={false}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    const toolbar = within(screen.getByRole('toolbar', { name: 'Markup tools' }));
+    expect(screen.getByText('Red · 4 px')).toBeTruthy();
+    fireEvent.click(toolbar.getByRole('button', { name: 'Box' }));
+    fireEvent.click(toolbar.getByRole('button', { name: '6 px' }));
+    fireEvent.click(toolbar.getByRole('radio', { name: 'Blue' }));
+    expect(toolbar.getByRole('button', { name: 'Box' }).getAttribute('aria-pressed')).toBe('true');
+    expect(toolbar.getByRole('button', { name: '6 px' }).getAttribute('aria-pressed')).toBe('true');
+    expect(toolbar.getByRole('radio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText('Blue · 6 px')).toBeTruthy();
+
+    const canvas = screen.getByRole('img', { name: /Photo markup canvas/ });
+    Object.assign(canvas, { setPointerCapture: vi.fn() });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 60, clientY: 50, pointerId: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
+
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
+      objects: [expect.objectContaining({
+        kind: 'rect',
+        points: [[0.1, 0.1], [0.6, 0.5]],
+        style: { color: 'blue', widthPx: 6, lineStyle: 'solid' },
+      })],
+    }));
+  });
+
+  it('shows the Figma toolbar groups and places a selected equipment block on the photo', () => {
     const onSave = vi.fn();
     render(
       <MarkupEditor
@@ -189,9 +230,16 @@ describe('MarkupEditor tools', () => {
       />,
     );
 
-    const mainToolbar = screen.getByRole('toolbar', { name: 'Markup tools' });
-    expect(mainToolbar.textContent).not.toContain('Line');
-    expect(screen.getByRole('toolbar', { name: 'Draw shapes' })).toBeTruthy();
+    const mainToolbar = within(screen.getByRole('toolbar', { name: 'Markup tools' }));
+    const groupButtons = (name: string) => within(mainToolbar.getByRole('group', { name })).getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+    expect(groupButtons('Tools')).toEqual(['Draw', 'Dimension', 'Text', 'Blocks']);
+    expect(groupButtons('Shapes')).toEqual(['Line', 'Arrow', 'Box', 'Circle', 'Triangle']);
+    expect(groupButtons('Size')).toEqual(['2 px', '4 px', '6 px']);
+    expect(groupButtons('History')).toEqual(['Undo', 'Redo', 'Delete selected markup']);
+    expect(within(mainToolbar.getByRole('radiogroup', { name: 'Colors' })).getAllByRole('radio')
+      .map((swatch) => swatch.getAttribute('aria-label')))
+      .toEqual(['Black', 'White', 'Red', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Purple', 'Pink']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Blocks' }));
     const blockLabels = [
@@ -316,20 +364,42 @@ describe('CaptureFlow', () => {
     await getDb().media.clear();
   });
 
-  function renderFlow(onComplete: (a: MediaAttachment) => void, onClose = vi.fn()) {
+  /** The survey page stand-in at /flow, plus the photo editor page that Use Photo opens. */
+  function renderWithEditor(flow: ReactNode) {
     render(
       <Provider store={store}>
-        <CaptureFlow
-          jobRef="MDU-000001"
-          context={context}
-          itemLabel="Letterbox bank photographed"
-          kind="photo"
-          onComplete={onComplete}
-          onClose={onClose}
-        />
+        <MemoryRouter initialEntries={['/flow']}>
+          <Routes>
+            <Route path="/flow" element={<>{flow}<p>Survey page</p></>} />
+            <Route path={PATHS.SURVEYOR_PHOTO_EDITOR_ROUTE} element={<PhotoEditorPage />} />
+          </Routes>
+        </MemoryRouter>
       </Provider>,
     );
   }
+
+  function renderFlow(onComplete: (a: MediaAttachment) => void, onClose = vi.fn()) {
+    renderWithEditor(
+      <CaptureFlow
+        jobRef="MDU-000001"
+        context={context}
+        itemLabel="Letterbox bank photographed"
+        kind="photo"
+        onComplete={onComplete}
+        onClose={onClose}
+      />,
+    );
+  }
+
+  /** Waits for the editor page and its photo to load. */
+  const editorHeading = async () => {
+    await screen.findByRole('heading', { level: 1, name: 'Photo Markup Editor' });
+    return screen.findByRole('img', { name: /Photo markup canvas/ });
+  };
+  const backOnSurveyPage = () => waitFor(() => {
+    expect(screen.queryByRole('heading', { level: 1, name: 'Photo Markup Editor' })).toBeNull();
+    expect(screen.getByText('Survey page')).toBeTruthy();
+  });
 
   it('limits floor-plan uploads to five images', () => {
     const attachments: MediaAttachment[] = Array.from({ length: 5 }, (_, index) => ({
@@ -360,19 +430,22 @@ describe('CaptureFlow', () => {
   async function chooseFile() {
     const file = new File(['raw-pixels'], 'photo.jpg', { type: 'image/jpeg' });
     fireEvent.change(screen.getByLabelText('Choose photo file'), { target: { files: [file] } });
-    await screen.findByRole('button', { name: 'Use Photo' });
+    await screen.findByRole('button', { name: 'Save & Use Photo' });
     return file;
   }
 
-  it('runs capture -> preview -> markup and keeps the original untouched when markup is saved', async () => {
+  it('runs capture -> preview -> the markup editor page and keeps the original untouched when markup is saved', async () => {
     const onComplete = vi.fn();
     renderFlow(onComplete);
 
     expect(screen.getByRole('dialog', { name: 'Photo Capture' })).toBeTruthy();
     await chooseFile();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Use Photo' }));
+    await editorHeading();
+    expect(screen.getByText('MDU-000001 · Letterbox bank photographed')).toBeTruthy();
+    expect(screen.getByText('Draft markup')).toBeTruthy();
+    expect(screen.queryByText('Survey page')).toBeNull();
 
     const [stored] = await getDb().media.toArray();
     expect(stored.syncStatus === 'pending' || stored.syncStatus === 'synced').toBe(true);
@@ -380,17 +453,22 @@ describe('CaptureFlow', () => {
     // the markup save may only touch markedBlob / markup / syncStatus, never originalBlob.
     const updateSpy = vi.spyOn(getDb().media, 'update');
 
-    fireEvent.change(screen.getByLabelText('Markup note'), { target: { value: 'Seal gap' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Blocks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'BFD 450X600' }));
+    const canvas = screen.getByRole('img', { name: /Photo markup canvas/ });
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent.pointerDown(canvas, { clientX: 40, clientY: 60 });
     fireEvent.click(screen.getByRole('button', { name: 'Save markup & Use Photo' }));
 
-    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    await backOnSurveyPage();
+    expect(onComplete).toHaveBeenCalledTimes(1);
     const after = await mediaRepo.get(stored.id);
     const markupWrites = updateSpy.mock.calls.filter(([, changes]) => 'markedBlob' in (changes as object));
     expect(markupWrites).toHaveLength(1);
     expect(Object.keys(markupWrites[0][1] as object).sort()).toEqual(['markedBlob', 'markup', 'syncStatus']);
     expect(after?.originalBlob).toEqual(stored.originalBlob);
     expect(after?.markedBlob).toBeDefined();
-    expect(after?.markup?.note).toBe('Seal gap');
+    expect(after?.markup?.objects).toEqual([expect.objectContaining({ kind: 'block', blockType: 'bfd' })]);
     expect(onComplete.mock.calls[0][0]).toMatchObject({ id: stored.id, kind: 'photo' });
   });
 
@@ -398,11 +476,12 @@ describe('CaptureFlow', () => {
     const onComplete = vi.fn();
     renderFlow(onComplete);
     await chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Use Photo' }));
+    await editorHeading();
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel markup', hidden: false }));
-    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    await backOnSurveyPage();
+    expect(onComplete).toHaveBeenCalledTimes(1);
     expect(onComplete.mock.calls[0][0]).toMatchObject({ hasMarkup: false });
     expect(await getDb().media.count()).toBe(1);
   });
@@ -411,17 +490,16 @@ describe('CaptureFlow', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const onComplete = vi.fn();
-    render(
-      <Provider store={store}>
-        <CaptureFlow jobRef="MDU-000001" context={{ ...context, floorCode: 'L5', unitId: 'unit-1' }}
-          itemLabel="Unit question" kind="photo" localOnly onComplete={onComplete} onClose={vi.fn()} />
-      </Provider>,
+    renderWithEditor(
+      <CaptureFlow jobRef="MDU-000001" context={{ ...context, floorCode: 'L5', unitId: 'unit-1' }}
+        itemLabel="Unit question" kind="photo" localOnly onComplete={onComplete} onClose={vi.fn()} />,
     );
     await chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Use Photo' }));
-    await screen.findByRole('dialog', { name: 'Photo Markup Editor' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Use Photo' }));
+    await editorHeading();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel markup' }));
-    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    await backOnSurveyPage();
+    expect(onComplete).toHaveBeenCalledTimes(1);
     expect(await getDb().media.count()).toBe(1);
     expect(fetchMock).not.toHaveBeenCalled();
   });

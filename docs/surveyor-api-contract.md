@@ -61,6 +61,10 @@ and Continue Survey, including after reload. Saving the loaded runbook refreshes
 Returned and submitted job statuses take precedence. The job endpoints must still return the
 current lifecycle status so surveys started on another device are also shown correctly.
 
+From My Jobs, Start Survey and Continue Survey open Site Information first. Its Start or Continue
+action opens the runbook; Continue uses the existing session and saved answers. Returned jobs
+continue directly to rework, and submitted jobs have no job-list action.
+
 The active runbook sends `PUT /api/jobs/{jobId}/survey-sessions/{sessionId}/sections/{sectionId}/answers`
 with a JSON array containing only the section identified in the path, for example:
 

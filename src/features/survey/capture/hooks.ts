@@ -6,7 +6,12 @@ export function useObjectUrl(blob: Blob | null | undefined): string | undefined 
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!blob) return undefined;
-    const next = URL.createObjectURL(blob);
+    let next: string;
+    try {
+      next = URL.createObjectURL(blob);
+    } catch {
+      return undefined; // an unreadable stored blob shows no preview rather than breaking the page
+    }
     // Syncing React state with an external resource (object URL lifecycle) is the intended use of an effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setUrl(next);

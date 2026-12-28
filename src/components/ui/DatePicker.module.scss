@@ -1,4 +1,5 @@
 @use '../../styles/tokens' as *;
+@use '../../styles/mixins' as *;
 
 .root {
   min-width: 0;
@@ -11,7 +12,7 @@
 
 .input:focus-visible {
   border-color: $color-purple-500;
-  box-shadow: 0 0 0 3px rgba($color-purple-500, 0.2);
+  box-shadow: 0 0 0 3px translucent($color-purple-500, 0.2);
 }
 
 .calendar {

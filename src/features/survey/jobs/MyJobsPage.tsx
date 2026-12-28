@@ -4,11 +4,16 @@ import { Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Select } from '@/components/ui/Select';
+import { statusLabel } from '@/components/ui/statusLabel';
+import { latestPinnedAddress } from '@/api/pinnedAddress';
 import { NO_LOCAL_JOBS_MESSAGE, useGetSurveyorJobsQuery } from '@/api/surveyorApi';
-import { JOB_PAGE_SIZE, JobPagination } from '@/features/jobs/components/JobPagination';
-import { ReturnedBanner, ReturnedJobCard } from './ReturnedView';
-import { SurveyorJobCard } from './SurveyorJobCard';
-import { isSurveyorJobOverdue } from './jobPresentation';
+import { JobPagination } from '@/features/jobs/components/JobPagination';
+import { nextColumnSort, sortByValue, type ColumnSort, type SortValue } from '@/features/jobs/sorting';
+import { TABLE_PAGE_SIZE } from '@/features/jobs/tablePageSizes';
+import type { SurveyorJobSummary } from '@/types/surveyor';
+import { ReturnedBanner } from './ReturnedView';
+import { SurveyorJobTable, type SurveyorJobSortColumn } from './SurveyorJobTable';
+import { isSurveyorJobOverdue, surveyorDisplayStatus } from './jobPresentation';
 import { markJobListRendered } from '../sync/jobListSignal';
 import styles from './MyJobsPage.module.scss';
 
@@ -26,9 +31,23 @@ export const TOOLBAR_SLOT_ID = 'surveyor-toolbar-slot';
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+// What each sortable column sorts by: the address the table shows, the label of the status badge, and the
+// scheduled time (unscheduled jobs go last either way).
+const SORT_VALUE: Record<SurveyorJobSortColumn, (job: SurveyorJobSummary) => SortValue> = {
+  site: (job) => job.siteName,
+  address: (job) => latestPinnedAddress(job.jobRef, job.address),
+  status: (job) => statusLabel(surveyorDisplayStatus(job)),
+  schedule: (job) => (job.scheduledDate ? Date.parse(job.scheduledDate) : undefined),
+};
+
+/** The default order: nearest scheduled date first. */
+const DEFAULT_SORT: ColumnSort<SurveyorJobSortColumn> = { key: 'schedule', direction: 'ascending' };
+
 export function MyJobsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [page, setPage] = useState(1);
+  // A header click sorts ascending (A–Z, earliest first), then descending, then back to the default order.
+  const [sort, setSort] = useState(DEFAULT_SORT);
   const { data, isLoading, isError, error, refetch } = useGetSurveyorJobsQuery(undefined, { refetchOnMountOrArgChange: true });
 
   // Status 0: the server could not be reached and nothing is saved on this device to show instead.
@@ -46,7 +65,7 @@ export function MyJobsPage() {
   useEffect(() => setSlot(document.getElementById(TOOLBAR_SLOT_ID)), []);
 
   const query = search.trim().toLowerCase();
-  const jobs = (data?.jobs ?? [])
+  const filtered = (data?.jobs ?? [])
     .filter((job) => {
       if (filter === 'all') return true;
       if (filter === 'overdue') return isSurveyorJobOverdue(job);
@@ -54,22 +73,16 @@ export function MyJobsPage() {
       if (filter === 'not_started') return job.status === 'not_started' && !isSurveyorJobOverdue(job);
       return job.status === filter;
     })
-    .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query))
-    // Nearest scheduled date first; unscheduled jobs last.
-    .sort((a, b) => {
-      const at = a.scheduledDate ? Date.parse(a.scheduledDate) : Number.NaN;
-      const bt = b.scheduledDate ? Date.parse(b.scheduledDate) : Number.NaN;
-      if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
-      if (Number.isNaN(at)) return 1;
-      if (Number.isNaN(bt)) return -1;
-      return at - bt;
-    });
+    .filter((job) => !query || job.siteName.toLowerCase().includes(query) || job.address.toLowerCase().includes(query));
+  // Jobs with the same value in the sorted column stay in scheduled order.
+  const bySchedule = sortByValue(filtered, SORT_VALUE.schedule, 'ascending');
+  const jobs = sort === DEFAULT_SORT ? bySchedule : sortByValue(bySchedule, SORT_VALUE[sort.key], sort.direction);
   const isReturnedView = filter === 'returned';
-  const totalPages = Math.max(1, Math.ceil(jobs.length / JOB_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(jobs.length / TABLE_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   if (page !== currentPage) setPage(currentPage);
-  const firstIndex = (currentPage - 1) * JOB_PAGE_SIZE;
-  const pageJobs = jobs.slice(firstIndex, firstIndex + JOB_PAGE_SIZE);
+  const firstIndex = (currentPage - 1) * TABLE_PAGE_SIZE;
+  const pageJobs = jobs.slice(firstIndex, firstIndex + TABLE_PAGE_SIZE);
 
   const summary = isReturnedView
     ? `${surveyorName} · ${plural(jobs.length, 'returned job')}`
@@ -80,7 +93,7 @@ export function MyJobsPage() {
       <div className={styles.toolbar}>
         {data && slot && createPortal(<p className={styles.summary}>{summary}</p>, slot)}
         <div className={styles.searchBox}>
-          <Search size={18} aria-hidden="true" />
+          <Search size={19} aria-hidden="true" />
           <input
             className={styles.searchInput}
             type="text"
@@ -135,17 +148,24 @@ export function MyJobsPage() {
           {jobs.length === 0 ? (
             <p className={styles.empty}>No jobs match this filter.</p>
           ) : (
-            <div className={styles.list}>
-              {pageJobs.map((job) =>
-                isReturnedView ? (
-                  <ReturnedJobCard key={job.jobRef} job={job} surveyorName={surveyorName} />
-                ) : (
-                  <SurveyorJobCard key={job.jobRef} job={job} />
-                ),
+            <SurveyorJobTable
+              jobs={pageJobs}
+              sort={sort}
+              onSort={(column) => {
+                setSort((current) => nextColumnSort(current, column) ?? DEFAULT_SORT);
+                setPage(1);
+              }}
+              footer={(
+                <JobPagination
+                  variant="compact"
+                  total={jobs.length}
+                  page={currentPage}
+                  pageSize={TABLE_PAGE_SIZE}
+                  onPageChange={setPage}
+                />
               )}
-            </div>
+            />
           )}
-          <JobPagination total={jobs.length} page={currentPage} onPageChange={setPage} />
         </>
       )}
     </div>
