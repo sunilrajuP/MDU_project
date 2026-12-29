@@ -501,7 +501,7 @@ export const surveyorApi = createApi({
           dispatch,
           {
             method: 'PUT',
-            // The API wants every item of the section; unanswered photo items go as value = null.
+            // Unanswered photo items go as value = null.
             body: cards.map((card) => ({
               ...card,
               answers: card.answers.map(({ photo, floorCode, ...answer }) => ({

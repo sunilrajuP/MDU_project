@@ -1867,6 +1867,8 @@ describe('backend survey runbook', () => {
   it('retains the floor configuration answer for other repeat-floor sections', async () => {
     const data = survey();
     const section = data.sections[1];
+    // Item 4 is only accepted by the section that lists it.
+    section.items.push({ ...section.items[0], id: 4, sortOrder: 0 });
     section.code = 'FLOOR_PLANS';
     section.title = 'Floor Plans';
     await backendSurveyRepo.receive('7', job.jobRef!, data);

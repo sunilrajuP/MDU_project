@@ -6,6 +6,7 @@ import { StatusChip, type ChipTone } from '@/components/ui/StatusChip';
 import type { MediaRecord } from '@/data/db/schema';
 import { mediaRepo } from '@/data/repos/mediaRepo';
 import { useObjectUrl } from '../../capture/hooks';
+import { RequiredIndicator } from '../shell/RequiredIndicator';
 import { describeMarkup } from './previewAnswers';
 import styles from './SurveyPreview.module.scss';
 
@@ -13,6 +14,8 @@ import styles from './SurveyPreview.module.scss';
 export interface PreviewAnswer {
   key: string;
   prompt: string;
+  /** Marks the question with a red asterisk. */
+  required?: boolean;
   /** The answer as display lines (several for multi-field questions); empty when not answered yet. */
   lines: string[];
   note?: string;
@@ -39,7 +42,7 @@ export interface PreviewStep {
   tone: ChipTone;
   groups: PreviewGroup[];
   /** Pre-flight Validation lists the checks still open instead of questions. */
-  checks?: { key: string; title: string; detail: string }[];
+  checks?: { key: string; title: string; required?: boolean; detail: string }[];
   /** Shown when the step has nothing to list. */
   empty?: string;
 }
@@ -50,8 +53,8 @@ interface SurveyPreviewProps {
   /** e.g. "MDU-000090 · Hyde Creek, Warburton VIC 3799". */
   subtitle: string;
   steps: PreviewStep[];
-  /** Mandatory items still outstanding (from Pre-flight Validation). */
-  outstanding: number;
+  /** Mandatory items still outstanding (from Pre-flight Validation); omitted while that step is hidden. */
+  outstanding?: number;
   onClose: () => void;
 }
 
@@ -131,9 +134,9 @@ export function SurveyPreview({ jobRef, subtitle, steps, outstanding, onClose }:
     <Modal title="Survey preview" subtitle={subtitle} size="full" closeLabel="Close preview" onClose={onClose}>
       <div className={styles.preview}>
         <p className={styles.intro}>Check every answer and photo before you submit. Close the preview to change anything.</p>
-        {outstanding > 0
+        {outstanding !== undefined && (outstanding > 0
           ? <Callout tone="warning">{outstanding} mandatory item{outstanding === 1 ? ' is' : 's are'} still outstanding. See Pre-flight Validation below.</Callout>
-          : <Callout tone="success">All mandatory checks pass.</Callout>}
+          : <Callout tone="success">All mandatory checks pass.</Callout>)}
         {photos.status === 'error' && <Callout tone="danger">Photos could not be loaded: {photos.message}</Callout>}
 
         {steps.map((step) => {
@@ -156,7 +159,7 @@ export function SurveyPreview({ jobRef, subtitle, steps, outstanding, onClose }:
                 <ul className={styles.checks}>
                   {step.checks.map((check) => (
                     <li key={check.key}>
-                      <span className={styles.checkTitle}>{check.title}</span>
+                      <span className={styles.checkTitle}>{check.title}<RequiredIndicator required={!!check.required} /></span>
                       <span className={styles.checkDetail}>{check.detail}</span>
                     </li>
                   ))}
@@ -175,7 +178,7 @@ export function SurveyPreview({ jobRef, subtitle, steps, outstanding, onClose }:
                       const lines = photoCount ? [photoCount] : answer.lines;
                       return (
                         <div key={answer.key} className={styles.row}>
-                          <dt className={styles.prompt}>{answer.prompt}</dt>
+                          <dt className={styles.prompt}>{answer.prompt}<RequiredIndicator required={!!answer.required} /></dt>
                           <dd className={styles.answer}>
                             {lines.map((line, index) => <span key={index} className={styles.line}>{line}</span>)}
                             {!lines.length && <span className={styles.missing}>{answer.emptyText ?? 'Not answered'}</span>}

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, CircleAlert } from 'lucide-react';
 import { Callout } from '@/components/ui/Callout';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { RequiredIndicator } from '../../shell/RequiredIndicator';
 import styles from './PreflightSection.module.scss';
 
 export interface ChecklistItem {
@@ -10,6 +11,8 @@ export interface ChecklistItem {
   groupNo: string;
   groupTitle: string;
   title: string;
+  /** Marks the title with a red asterisk. */
+  required?: boolean;
   detail: string;
   onFix: () => void;
 }
@@ -73,7 +76,7 @@ export function PreflightChecklist({ items, percent, openGroups, onOpenGroupsCha
                 <li key={`${id}-${index}`} className={styles.row}>
                   <span className={styles.dot} aria-hidden="true" />
                   <span className={styles.rowText}>
-                    <span className={styles.rowTitle}>{item.title}</span>
+                    <span className={styles.rowTitle}>{item.title}<RequiredIndicator required={!!item.required} /></span>
                     <span className={styles.rowDetail}>{item.detail}</span>
                   </span>
                   <button type="button" className={styles.fix} onClick={item.onFix} aria-label={`Fix: ${item.title}`}>

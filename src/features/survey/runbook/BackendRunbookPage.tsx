@@ -28,6 +28,7 @@ import { EvidenceCapture } from '../capture/EvidenceCapture';
 import { useBrowserOnlineStatus, useOnlineStatus } from '../useOnlineStatus';
 import { RunbookShell, StepsToggle } from './shell/RunbookShell';
 import { StepsPanel, type StepItem } from './shell/StepsPanel';
+import { RequiredIndicator } from './shell/RequiredIndicator';
 import { RUNBOOK_MAIN_ID } from './shell/runbookLayout';
 import { PreflightChecklist, type ChecklistItem } from './sections/preflight/PreflightChecklist';
 import { SurveyPreview, type PreviewAnswer, type PreviewGroup, type PreviewStep } from './preview/SurveyPreview';
@@ -98,6 +99,8 @@ function RememberRunbookPlace({ step, floor }: Readonly<{ step: SectionKey; floo
 }
 
 const PREFLIGHT_TITLE = 'Pre-flight Validation';
+// Pre-flight Validation is hidden for now; set to true to bring the step back.
+const SHOW_PREFLIGHT: boolean = false;
 const STEP_TITLE_ID = 'runbook-step-title';
 const PREVIEW_BUTTON_ID = 'runbook-preview';
 const FLOOR_CONFIGURATION_ANSWER_ITEM_ID = 4;
@@ -148,15 +151,22 @@ function cardsForSection(record: BackendSurveyRecord, sectionId: number): Survey
           .filter((unit) => configuredFloorCodes.has(unitFloor(unit)))
           .flatMap((unit) => ordered(unitItems).filter(supported).map((item) =>
             localAnswer(unit.answers[item.id], item, { floorCode: unitFloor(unit), unitId: unit.label })));
+        // Blank floor/unit answers are only worth sending to clear a value the server already holds.
+        const worthSending = (answer: SurveyAnswer) => answer.photo || answer.isFlagged ||
+          !!answer.value.trim() || !!answer.note.trim() || !!section.savedAnswers?.some((saved) =>
+            saved.itemId === answer.itemId && saved.floorCode === answer.floorCode && saved.unitId === answer.unitId &&
+            (saved.isFlagged || !!saved.value.trim() || !!saved.note.trim()));
+        // The server rejects an item that is not part of the section.
+        const hasFloorConfigurationItem = section.items.some((item) => item.id === FLOOR_CONFIGURATION_ANSWER_ITEM_ID);
         return [
-          ...(section.code === 'INTERNAL_NETWORK' ? [] : [{
+          ...(!hasFloorConfigurationItem ? [] : [{
             itemId: FLOOR_CONFIGURATION_ANSWER_ITEM_ID,
             value: JSON.stringify(floors),
             isFlagged: false,
             note: '',
           }]),
-          ...floorScopedAnswers,
-          ...unitScopedAnswers,
+          ...floorScopedAnswers.filter(worthSending),
+          ...unitScopedAnswers.filter(worthSending),
         ];
       })()
     : ordered(section.items)
@@ -329,10 +339,6 @@ const todayDate = () => {
 };
 const isPastDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value < todayDate();
 
-function RequiredIndicator({ required }: Readonly<{ required: boolean }>) {
-  return required ? <span className={styles.requiredIndicator}> *</span> : null;
-}
-
 function mandatoryItemComplete(item: SurveyItem, value: string): boolean {
   if (!item.options?.length) return isItemValueComplete(item, value);
   const values = optionValues(value);
@@ -340,8 +346,8 @@ function mandatoryItemComplete(item: SurveyItem, value: string): boolean {
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false, asCount = false, fixedValue,
-}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time'; mandatory?: boolean; validate?: boolean; promptInHeader?: boolean;
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, picker,  validate = false, promptInHeader = false, asCount = false, fixedValue,
+}: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; picker?: 'date' | 'time'; validate?: boolean; promptInHeader?: boolean;
   /** Answer a plain text question with a count: 1–5 from a list, or a number typed after choosing Other. */
   asCount?: boolean;
   /** A value the app owns (the signed-in surveyor's name): shown read-only and saved over any earlier answer. */
@@ -353,7 +359,7 @@ function Question({
   }, [fixedValue, disabled, answer.value]);
   const minDate = isSurveyDate(item.prompt) ? todayDate() : undefined;
   const pastDate = !!minDate && !disabled && isPastDate(answer.value);
-  const missing = validate && !mandatoryItemComplete(item, answer.value);
+  const missing = validate && item.isRequired && !mandatoryItemComplete(item, answer.value);
   const errorId = `survey-error-${item.sectionId}-${item.id}${idSuffix}`;
   if (item.answerType === 'PHOTO') {
     if (photoTarget) {
@@ -368,8 +374,8 @@ function Question({
       );
     }
     return <>
-      <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} />: photo upload is not available yet.</Callout>
-      {validate && !item.isAnswered && <span className={inputStyles.error} role="alert">Please add a photo.</span>}
+      <Callout tone="warning">{item.prompt}<RequiredIndicator required={item.isRequired} />: photo upload is not available yet.</Callout>
+      {validate && item.isRequired && !item.isAnswered && <span className={inputStyles.error} role="alert">Please add a photo.</span>}
     </>;
   }
   if (item.answerType === 'DROPDOWN' && !item.choiceOptions?.length) {
@@ -383,18 +389,18 @@ function Question({
       {item.answerType === 'TEXT' && item.options?.length ? (
         <fieldset id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={styles.questions} disabled={disabled}
           aria-label={promptInHeader ? item.prompt : undefined}>
-          {!promptInHeader && <legend>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></legend>}
+          {!promptInHeader && <legend>{item.prompt}<RequiredIndicator required={item.isRequired} /></legend>}
           {item.options.map((option, index) => {
             const values = optionValues(answer.value);
-            const optionMissing = validate && !(values[option.key] ?? '').trim();
+            const optionMissing = validate && item.isRequired && !(values[option.key] ?? '').trim();
             const optionErrorId = `${errorId}-${index}`;
             return (
               <Input
                 key={option.key}
                 id={`survey-item-${item.sectionId}-${item.id}${idSuffix}-${index}`}
                 label={option.label}
-                labelSuffix={<RequiredIndicator required={option.required || mandatory} />}
-                aria-required={option.required || mandatory || undefined}
+                labelSuffix={<RequiredIndicator required={item.isRequired && !!option.required} />}
+                aria-required={(item.isRequired && option.required) || undefined}
                 aria-invalid={optionMissing || undefined}
                 aria-describedby={optionMissing ? optionErrorId : undefined}
                 error={optionMissing ? 'Please complete this field.' : undefined}
@@ -415,7 +421,7 @@ function Question({
         <div className={inputStyles.field}>
           {!promptInHeader && <label htmlFor={`survey-item-${item.sectionId}-${item.id}${idSuffix}`} className={inputStyles.label}>
             {item.prompt}
-            <RequiredIndicator required={item.isRequired || showRequiredTag} />
+            <RequiredIndicator required={item.isRequired} />
           </label>}
           {picker === 'date' ? (
             <DatePicker
@@ -444,8 +450,8 @@ function Question({
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
           hideLabel={promptInHeader}
-          labelSuffix={<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} />}
-          required={item.isRequired || mandatory}
+          labelSuffix={<RequiredIndicator required={item.isRequired} />}
+          required={item.isRequired}
           error={missing ? 'Field is required.' : undefined}
           errorId={errorId}
           value={answer.value}
@@ -457,8 +463,8 @@ function Question({
           id={`survey-item-${item.sectionId}-${item.id}${idSuffix}`}
           label={item.prompt}
           hideLabel={promptInHeader}
-          labelSuffix={<RequiredIndicator required={item.isRequired || mandatory || showRequiredTag} />}
-          aria-required={item.isRequired || mandatory || undefined}
+          labelSuffix={<RequiredIndicator required={item.isRequired} />}
+          aria-required={item.isRequired || undefined}
           aria-invalid={missing || undefined}
           aria-describedby={missing ? errorId : undefined}
           error={missing ? 'Field is required.' : undefined}
@@ -472,10 +478,10 @@ function Question({
         <>
           {/* Yes / No / N/A sits to the right of the question when there is room (Figma question card). */}
           <div className={styles.choiceRow}>
-            {!promptInHeader && <p className={styles.prompt}>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
+            {!promptInHeader && <p className={styles.prompt}>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>}
             <ChoiceGroup
               label={item.prompt}
-              required={item.isRequired || mandatory}
+              required={item.isRequired}
               error={missing ? 'Field is required.' : undefined}
               errorId={errorId}
               options={item.answerType === 'YES_NO'
@@ -490,10 +496,10 @@ function Question({
         </>
       ) : (
         <>
-          {!promptInHeader && <p className={styles.prompt}>{item.prompt}<RequiredIndicator required={item.isRequired || mandatory} /></p>}
+          {!promptInHeader && <p className={styles.prompt}>{item.prompt}<RequiredIndicator required={item.isRequired} /></p>}
           <ChoiceGroup
             label={item.prompt}
-            required={item.isRequired || mandatory}
+            required={item.isRequired}
             error={missing ? 'Field is required.' : undefined}
             errorId={errorId}
             options={item.choiceOptions!.map(({ value, label }) => ({ value, label }))}
@@ -605,14 +611,15 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
   const photoAnswered = (item: SurveyItem, floorCode?: string, unitId?: string) =>
     photoKeys.has(`${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}`);
   const progressItems = section.items;
-  const serverCount = progressItems.filter((item) => {
+  const serverAnswered = (item: SurveyItem) => {
     if (key === 'nbnDesign' && item.answerType === 'PHOTO') return item.isAnswered || photoAnswered(item);
     const draft = pendingAnswer(record, section.id, item.id);
     const completeValue = mandatoryCard ? mandatoryItemComplete : isItemValueComplete;
     return draft ? completeValue(item, draft.value)
       : item.options?.length || (mandatoryCard && item.answerType !== 'PHOTO')
         ? completeValue(item, item.responseValue ?? '') : item.isAnswered;
-  }).length;
+  };
+  const serverCount = progressItems.filter(serverAnswered).length;
   const floors = section.repeatPerFloor ? floorsFor(record, section) : [];
   const units = key === 'internal'
     ? localUnitsFor(record, section).filter((unit) => floors.some((floor) => floor.code === unitFloor(unit)))
@@ -632,11 +639,17 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
       localAnswered(item, unit.answers[item.id], unitFloor(unit), unit.id)).length, 0);
   const total = (section.repeatPerFloor ? 0 : progressItems.length) +
     floorItems.length * floors.length + unitItems.length * units.length;
+  const requiredMissing =
+    (!section.repeatPerFloor && progressItems.some((item) => item.isRequired && !serverAnswered(item))) ||
+    floors.some((floor) => floorItems.some((item) =>
+      item.isRequired && !localAnswered(item, floorAnswers[floor.code]?.[item.id], floor.code))) ||
+    units.some((unit) => unitItems.some((item) =>
+      item.isRequired && !localAnswered(item, unit.answers[item.id], unitFloor(unit), unit.id)));
   return {
     count,
     total,
-    /** Every question has an answer on this device: what Next and Submit check, so they work before a save returns. */
-    filled: total > 0 ? count === total : section.isCompleted,
+    /** Every required question has an answer on this device: what Next and Submit check, so they work before a save returns. */
+    filled: total > 0 ? !requiredMissing : section.isCompleted,
     /** The step is shown as completed only when the backend says so. */
     done: section.isCompleted,
   };
@@ -651,6 +664,7 @@ function previewGroups(record: BackendSurveyRecord, section: SurveySection, phot
   const row = (item: SurveyItem, answer: SurveyAnswer | undefined, scope: string, photo: boolean, floorCode?: string, unitId?: string): PreviewAnswer => ({
     key: `${item.id}${scope}`,
     prompt: item.prompt,
+    required: item.isRequired,
     lines: answerLines(item, answer?.value ?? '', { photo, picker: key === 'signoff' ? pickerKind(item.prompt) : undefined }),
     note: answer?.note?.trim() || undefined,
     mediaKey: mediaItemKey({
@@ -1233,24 +1247,24 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     const floors = section.repeatPerFloor ? orderFloors(floorsFor(record, section)) : [];
 
     if (!section.repeatPerFloor) {
-      for (const item of byOrder(section.items)) {
+      for (const item of byOrder(section.items).filter((entry) => entry.isRequired)) {
         preflightTotal++;
         const draft = pendingAnswer(record, section.id, item.id);
         const done = (draft ? isItemValueComplete(item, draft.value)
           : (item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered)) ||
           (item.answerType === 'PHOTO' && hasPhoto(section.id, item.id));
         if (done) continue;
-        outstanding.push({ ...base, title: item.prompt, detail: detail(item),
+        outstanding.push({ ...base, title: item.prompt, required: item.isRequired, detail: detail(item),
           onFix: () => goTo(key, item.prompt, [`survey-item-${section.id}-${item.id}`, `survey-note-${section.id}-${item.id}`]) });
       }
     }
     if (key === 'internal') {
       const unitItems = byOrder(section.unitItems ?? section.items);
       for (const unit of localUnitsFor(record, section).filter((entry) => floors.some((floor) => floor.code === unitFloor(entry)))) {
-        for (const item of unitItems) {
+        for (const item of unitItems.filter((entry) => entry.isRequired)) {
           preflightTotal++;
           if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, unitFloor(unit), unit.id) : isAnswered(unit.answers[item.id])) continue;
-          outstanding.push({ ...base, title: `Unit ${unit.label}: ${item.prompt}`, detail: detail(item, ` · Floor ${unitFloor(unit)}`),
+          outstanding.push({ ...base, title: `Unit ${unit.label}: ${item.prompt}`, required: item.isRequired, detail: detail(item, ` · Floor ${unitFloor(unit)}`),
             onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}-${unit.id}`], unitFloor(unit)) });
         }
       }
@@ -1259,11 +1273,11 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       const floorItems = byOrder((key === 'floorPlans' ? section.floorItems?.length ? section.floorItems : section.items : section.floorItems) ?? NO_ITEMS);
       const all = floorAnswersFor(record, section);
       for (const floor of floors) {
-        for (const item of floorItems) {
+        for (const item of floorItems.filter((entry) => entry.isRequired)) {
           preflightTotal++;
           if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, floor.code) : isAnswered(all[floor.code]?.[item.id])) continue;
           const suffix = key === 'internal' ? `-${floor.code}` : `-${section.id}-${floor.code}`;
-          outstanding.push({ ...base, title: `${floor.code}: ${item.prompt}`, detail: detail(item, ` · ${floor.name}`),
+          outstanding.push({ ...base, title: `${floor.code}: ${item.prompt}`, required: item.isRequired, detail: detail(item, ` · ${floor.name}`),
             onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}${suffix}`], floor.code) });
         }
       }
@@ -1275,7 +1289,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   // The steps, in order: the server sections with Pre-flight Validation (built here) just before Sign-off.
   const signoffIndex = sections.findIndex((section) => SECTION_KEYS[section.code] === 'signoff');
   const stepSections: (SurveySection | null)[] = [...sections]; // null = Pre-flight Validation
-  stepSections.splice(signoffIndex < 0 ? stepSections.length : signoffIndex, 0, null);
+  if (SHOW_PREFLIGHT) stepSections.splice(signoffIndex < 0 ? stepSections.length : signoffIndex, 0, null);
   const stepKey = (section: SurveySection | null): SectionKey => (section ? SECTION_KEYS[section.code] : 'preflight');
   const selected: SectionKey = selectedKey && stepSections.some((section) => stepKey(section) === selectedKey)
     ? selectedKey : next ? SECTION_KEYS[next.code] : stepKey(stepSections[0]);
@@ -1284,7 +1298,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   const isLastStep = selectedIndex === stepSections.length - 1;
   /** undefined on the last step (it submits); null when the next step is Pre-flight Validation. */
   const followingSection = isLastStep ? undefined : stepSections[selectedIndex + 1];
-  const stepsComplete = completeCount + (preflightDone ? 1 : 0);
+  const stepsComplete = completeCount + (SHOW_PREFLIGHT && preflightDone ? 1 : 0);
   const headerSubtitle = [jobRef, siteAddress || (siteName !== jobRef ? siteName : '')].filter(Boolean).join(' · ');
 
   // Survey preview (last step): every step in order with its questions and answers; Pre-flight lists open checks.
@@ -1294,7 +1308,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       return {
         key: 'preflight', number: index + 1, title: PREFLIGHT_TITLE,
         status: preflightDone ? 'Ready' : outstandingLabel, tone: preflightDone ? 'success' : 'warning', groups: [],
-        checks: outstanding.map((item, position) => ({ key: String(position), title: item.title, detail: item.detail })),
+        checks: outstanding.map((item, position) => ({ key: String(position), title: item.title, required: item.required, detail: item.detail })),
         empty: preflightDone ? 'All mandatory checks pass.' : undefined,
       };
     }
@@ -1525,9 +1539,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
               <Question
                 key={item.id}
                 item={item}
-                mandatory={key === 'whs' || key === 'bfd'}
                 validate={validatedCards.includes(section.id)}
-                showRequiredTag={key === 'bfd' && item.prompt === 'Potential business (P2P) locations?'}
                 asCount={isCountQuestion(key, item)}
                 showNote={NOTE_SECTIONS.has(key)}
                 photoTarget={PHOTO_SECTIONS.has(key) || (key === 'nbnDesign' && item.answerType === 'PHOTO')
@@ -1606,7 +1618,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     >
       <RememberRunbookPlace step={selected} floor={selectedFloor} />
       {previewOpen && (
-        <SurveyPreview jobRef={jobRef} subtitle={headerSubtitle} steps={previewSteps} outstanding={outstanding.length}
+        <SurveyPreview jobRef={jobRef} subtitle={headerSubtitle} steps={previewSteps} outstanding={SHOW_PREFLIGHT ? outstanding.length : undefined}
           onClose={() => {
             setPreviewOpen(false);
             // Tapping a button does not focus it on iPad Safari, so focus is returned to Preview explicitly.
@@ -1620,7 +1632,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
           onClose={() => setIncompleteCards([])}
           footer={<Button type="button" onClick={() => setIncompleteCards([])}>OK</Button>}
         >
-          <p>Please complete all answers in the mandatory sections before submitting:</p>
+          <p>Please complete the mandatory answers in these sections before submitting:</p>
           <ul>{incompleteCards.map((title) => <li key={title}>{title}</li>)}</ul>
         </Modal>
       )}
