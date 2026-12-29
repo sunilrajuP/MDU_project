@@ -9,7 +9,7 @@ import { StatusChip } from '@/components/ui/StatusChip';
 import { useGetSiteInfoQuery, useGetSurveyorJobQuery } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
 import { formatCoordinates, formatShortDateUpper } from '../format';
-import { DISPLAY_STATUS } from '../jobs/jobPresentation';
+import { surveyorDisplayStatus } from '../jobs/jobPresentation';
 import { hasSavedSiteInfo, toValues, validate } from '../siteinfo/siteInfoForm';
 import { SiteMap, type Basemap } from './SiteMap';
 import { useGpsFix } from './useGpsFix';
@@ -61,7 +61,7 @@ export function JobOverviewPage() {
         <div className={styles.headerTop}>
           <h2 className={styles.heading}>Site Information</h2>
           
-          <StatusBadge status={DISPLAY_STATUS[job.status]} />
+          <StatusBadge status={surveyorDisplayStatus(job)} />
           
         </div>
         

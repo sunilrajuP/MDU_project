@@ -121,9 +121,9 @@ function reassignedApiJobs(body: unknown): ApiJob[] {
 function mapApiJob(job: ApiJob, existing?: Job, role?: Role, detail = false): Job {
   const statuses: JobStatus[] = [
     "new", "assigned_teamlead", "assigned_surveyor", "in_progress",
-    "submitted", "pending_qc", "returned", "approved",
+    "submitted", "pending_qc", "returned", "approved", "overdue",
   ];
-  let status = API_STATUS_TO_JOB_STATUS[job.status]
+  const status = API_STATUS_TO_JOB_STATUS[job.status]
     ?? statuses.find((value) => value.replaceAll("_", "") === job.status.replaceAll("_", "").toLowerCase())
     ?? existing?.status ?? "new";
   const isTeamLead = role === "TeamLead";
@@ -146,13 +146,6 @@ function mapApiJob(job: ApiJob, existing?: Job, role?: Role, detail = false): Jo
       ? undefined : existing?.assignedSurveyor
     : job.assignedSurveyorId === null ? undefined
       : { userId: String(job.assignedSurveyorId), role: "Surveyor" as const };
-  if (isTeamLead && (status === "new" || status === "assigned_teamlead" || status === "assigned_surveyor")) {
-    if (job.latestSurveyorName !== undefined) {
-      status = returnedSurveyorName ? "assigned_surveyor" : "new";
-    } else if (job.assignedSurveyorId !== undefined) {
-      status = job.assignedSurveyorId === null ? "new" : "assigned_surveyor";
-    }
-  }
   return {
     ...existing,
     id: String(job.id),

@@ -36,7 +36,6 @@ import { apiRequest, baseApi } from './baseApi';
 import { reverseGeocode } from './addressApi';
 import { localPinnedAddress, storePinnedAddress } from './pinnedAddress';
 import { authRepo } from '@/data/repos/authRepo';
-import { backendSurveyRepo } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import type { Job } from '@/types/domain';
 import { normalizeChoice, parseBackendSurvey, parseChoiceOptions, parseItemOptions, type BackendSurvey, type SurveyAnswer, type SurveyCardAnswers } from '@/types/backendSurvey';
@@ -218,7 +217,7 @@ interface SessionResponsesDto {
   responses?: {
     itemId: number;
     sectionId: number;
-    floorId?: number | null;
+    floorId?: number | string | null;
     floorCode?: string | null;
     unitId?: string | null;
     value?: string | null;
@@ -227,13 +226,17 @@ interface SessionResponsesDto {
   }[];
 }
 
+// Answers are sent with the floor code as `floorId`, so it can come back under either name.
+const floorCodeOf = (response: { floorCode?: string | null; floorId?: number | string | null }) =>
+  response.floorCode || (typeof response.floorId === 'string' ? response.floorId : undefined);
+
 function toSurveyAnswer(response: NonNullable<SessionResponsesDto['responses']>[number]): SurveyAnswer {
   return {
     itemId: response.itemId,
     value: response.value ?? '',
     isFlagged: response.isFlagged ?? false,
     note: response.note ?? '',
-    ...(response.floorCode ? { floorCode: response.floorCode } : {}),
+    ...(floorCodeOf(response) ? { floorCode: floorCodeOf(response) } : {}),
     ...(response.unitId ? { unitId: response.unitId } : {}),
   };
 }
@@ -247,7 +250,7 @@ function mergeSessionResponses(survey: BackendSurvey, dto: SessionResponsesDto):
   }
   const scopedBySection = new Map<number, SurveyAnswer[]>();
   for (const response of dto.responses ?? []) {
-    if (response.floorCode || response.unitId || response.itemId === 4) {
+    if (floorCodeOf(response) || response.unitId || response.itemId === 4) {
       const current = scopedBySection.get(response.sectionId) ?? [];
       current.push(toSurveyAnswer(response));
       scopedBySection.set(response.sectionId, current);
@@ -352,23 +355,17 @@ const SURVEYOR_STATUS: Record<Job['status'], SurveyorJobStatus> = {
   submitted: 'submitted',
   pending_qc: 'submitted',
   approved: 'submitted',
+  overdue: 'not_started',
 };
 
-async function toSurveyorJobSummary(job: Job, userId?: string): Promise<SurveyorJobSummary> {
-  let status = SURVEYOR_STATUS[job.status];
-  if (status === 'not_started' && userId) {
-    const cached = await backendSurveyRepo.get(userId, job.jobRef ?? job.id);
-    // The job endpoints can lag behind survey-start; a saved active session proves capture has begun.
-    if (cached && String(cached.survey.jobId) === job.id &&
-        cached.survey.status.replaceAll('_', '').toLowerCase() === 'inprogress') {
-      status = 'in_progress';
-    }
-  }
+function toSurveyorJobSummary(job: Job): SurveyorJobSummary {
+  const status = SURVEYOR_STATUS[job.status];
   return {
     jobRef: job.jobRef ?? job.id,
     siteName: job.siteName,
     address: job.address,
     status,
+    overdue: job.status === 'overdue',
     scheduledDate: job.scheduledDate ?? '',
     latestSurveyorAssignedAt: job.surveyorAssignedAt,
     progress: null,
@@ -582,9 +579,9 @@ export const surveyorApi = createApi({
           data: {
             assignedTo: { userId: session?.userId ?? '', name: session?.name ?? '' },
             // Submitted jobs are out of the surveyor's hands, regardless of the API's status spelling.
-            jobs: await Promise.all(res.data.jobs.filter((job) =>
+            jobs: res.data.jobs.filter((job) =>
               job.status !== 'submitted' && job.status !== 'pending_qc' && job.status !== 'approved')
-              .map((job) => toSurveyorJobSummary(job, session?.userId))),
+              .map(toSurveyorJobSummary),
           },
         };
       },
@@ -601,7 +598,7 @@ export const surveyorApi = createApi({
         }
         const job = res.data;
         const session = await authRepo.get();
-        const summary = await toSurveyorJobSummary(job, session?.userId);
+        const summary = toSurveyorJobSummary(job);
         // A location pinned on the map is stored in site information and wins over the job's original coordinates.
         const pinned = await apiRequest<SiteInformationDto>(
           `/api/jobs/${await resolveJobId(jobRef)}/site-information`,
@@ -616,6 +613,7 @@ export const surveyorApi = createApi({
             address: (hasPin && (localPinnedAddress(jobRef) || pinnedSite?.siteAddress))
               || summary.address,
             status: summary.status,
+            overdue: summary.overdue,
             scheduledDate: summary.scheduledDate,
             assignedTo: session?.name ?? '',
             location: {

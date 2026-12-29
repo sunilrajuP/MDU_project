@@ -233,9 +233,8 @@
   }
 }
 
-// button.* outranks the shell footer's `> *` sizing rule.
-button.submit {
+.submit {
   @include tablet-up {
-    flex: 1 1 auto;
+    min-width: 176px;
   }
 }

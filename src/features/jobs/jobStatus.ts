@@ -1,6 +1,7 @@
 import type { AssignmentActor, Job, JobCounts, JobDisplayStatus } from '@/types/domain';
 
 export function isJobOverdue(job: Job): boolean {
+  if (job.status === 'overdue') return true;
   if (job.status === 'submitted' || job.status === 'pending_qc') return false;
   return isScheduledDatePast(job.scheduledDate);
 }
@@ -28,8 +29,9 @@ export function isScheduledDatePast(value?: string): boolean {
   return scheduledDay < today;
 }
 
+/** The badge shows the status the API sent; a passed schedule date does not replace it. */
 export function getDisplayJobStatus(job: Job): JobDisplayStatus {
-  return isJobOverdue(job) ? 'overdue' : job.status;
+  return job.status;
 }
 
 /** Management roles share access to the jobs returned by the backend. */

@@ -8,6 +8,7 @@ export interface AssignmentActor {
 }
 
 export type JobStatus =
+  | 'overdue'
   | 'new'
   | 'YetToAssign'
   | 'assigned_teamlead'

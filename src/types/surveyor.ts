@@ -8,6 +8,8 @@ export interface SurveyorJobSummary {
   siteName: string;
   address: string;
   status: SurveyorJobStatus;
+  /** The API sent the status `Overdue`. */
+  overdue?: boolean;
   scheduledDate: string;
   latestSurveyorAssignedAt?: string;
   progress: { percent: number; currentStep: string } | null;
@@ -31,6 +33,8 @@ export interface SurveyorJobDetail {
   siteName: string;
   address: string;
   status: SurveyorJobStatus;
+  /** The API sent the status `Overdue`. */
+  overdue?: boolean;
   scheduledDate: string;
   assignedTo: string;
   location: { latitude: number; longitude: number; confirmed: boolean; accuracyM: number };

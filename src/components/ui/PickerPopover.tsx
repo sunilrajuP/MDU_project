@@ -8,10 +8,12 @@ interface PickerPopoverProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   className?: string;
+  /** Shrinks to fit under the field, down to this height, before it opens upwards over the content above. */
+  minHeightBelow?: number;
   children: ReactNode;
 }
 
-export function PickerPopover({ id, label, anchorRef, onClose, className = '', children }: PickerPopoverProps) {
+export function PickerPopover({ id, label, anchorRef, onClose, className = '', minHeightBelow, children }: PickerPopoverProps) {
   const popoverRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -26,11 +28,17 @@ export function PickerPopover({ id, label, anchorRef, onClose, className = '', c
       const gap = Number.parseFloat(style.getPropertyValue('--picker-gap'));
       const rect = anchor.getBoundingClientRect();
       popover.style.width = `${Math.min(rect.width, window.innerWidth - margin * 2)}px`;
-      const { height, width } = popover.getBoundingClientRect();
+      popover.style.maxHeight = '';
+      const box = popover.getBoundingClientRect();
+      let height = box.height;
       const below = window.innerHeight - rect.bottom - margin - gap;
       const above = rect.top - margin - gap;
+      if (minHeightBelow && below < height && below >= minHeightBelow) {
+        popover.style.maxHeight = `${below}px`;
+        height = below;
+      }
       const top = below < height && above > below ? rect.top - height - gap : rect.bottom + gap;
-      popover.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))}px`;
+      popover.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - box.width - margin))}px`;
       popover.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - height - margin))}px`;
     }
 
@@ -52,7 +60,7 @@ export function PickerPopover({ id, label, anchorRef, onClose, className = '', c
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', handleScroll, true);
     };
-  }, [anchorRef, onClose]);
+  }, [anchorRef, onClose, minHeightBelow]);
 
   return createPortal(
     <section

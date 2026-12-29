@@ -13,11 +13,11 @@ export const DISPLAY_STATUS: Record<SurveyorJobStatus, JobDisplayStatus> = {
 
 /** A job that has not been started and whose scheduled day has passed. Same date rule as the manager's Overdue. */
 export function isSurveyorJobOverdue(job: SurveyorJobSummary): boolean {
-  return job.status === 'not_started' && isScheduledDatePast(job.scheduledDate);
+  return Boolean(job.overdue) || (job.status === 'not_started' && isScheduledDatePast(job.scheduledDate));
 }
 
-export function surveyorDisplayStatus(job: SurveyorJobSummary): JobDisplayStatus {
-  return isSurveyorJobOverdue(job) ? 'overdue' : DISPLAY_STATUS[job.status];
+export function surveyorDisplayStatus(job: Pick<SurveyorJobSummary, 'status' | 'overdue'>): JobDisplayStatus {
+  return job.overdue ? 'overdue' : DISPLAY_STATUS[job.status];
 }
 
 export interface JobAction {

@@ -1,6 +1,8 @@
 import { getDb } from '../db/getDb';
 import type { BackendSurveyRecord } from '../db/schema';
-import type { BackendSurvey, LocalUnitDraft, SurveyAnswer } from '@/types/backendSurvey';
+import type { BackendSurvey, LocalSurveyUnit, LocalUnitDraft, SurveyAnswer, SurveySection } from '@/types/backendSurvey';
+import { DEFAULT_FLOORS } from '@/features/survey/runbook/config/internalConfig';
+import type { FloorDef } from '@/features/survey/runbook/model/types';
 
 const recordId = (userId: string, jobRef: string) => JSON.stringify([userId, jobRef]);
 const answerId = (sectionId: number, itemId: number) => `${sectionId}:${itemId}`;
@@ -17,6 +19,59 @@ export function withLocalUnitDraft(record: BackendSurveyRecord, draft: LocalUnit
   return { ...record, localUnitDraft: draft, archivedUnitDrafts: archived };
 }
 
+const floorDef = (code: string): FloorDef =>
+  DEFAULT_FLOORS.find((floor) => floor.code === code) ??
+  { code, name: code, kind: code.startsWith('B') ? 'basement' : 'above' };
+
+/** The floor list saved as an answer by sections repeated per floor, if this answer is one. */
+function savedFloors(answer: SurveyAnswer): FloorDef[] {
+  if (answer.floorCode || answer.unitId || !answer.value.startsWith('[')) return [];
+  try {
+    const parsed: unknown = JSON.parse(answer.value);
+    return Array.isArray(parsed) && parsed.every((floor) => typeof floor?.code === 'string' && typeof floor?.name === 'string')
+      ? parsed as FloorDef[] : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Rebuilds floors, units and their answers from the answers saved on the server, for a device that has none of its
+ * own: the job was reassigned to another surveyor, or is being continued on another device.
+ */
+function draftsFromServer(survey: BackendSurvey): LocalUnitDraft[] {
+  const repeated = survey.sections.filter((section: SurveySection) => section.repeatPerFloor);
+  const answers = repeated.flatMap((section) => section.savedAnswers ?? []);
+  const configured = answers.map(savedFloors).find((floors) => floors.length > 0) ?? [];
+  const codes = new Set(configured.map((floor) => floor.code));
+  const floors = [...configured, ...[...new Set(answers.flatMap((answer) => answer.floorCode ?? []))]
+    .filter((code) => !codes.has(code)).map(floorDef)];
+  if (!floors.length) return [];
+  return repeated.map((section) => {
+    const units = new Map<string, LocalSurveyUnit>();
+    const floorAnswers: Record<string, Record<number, SurveyAnswer>> = {};
+    for (const answer of section.savedAnswers ?? []) {
+      const { floorCode, unitId } = answer;
+      if (!floorCode) continue;
+      if (unitId) {
+        const key = JSON.stringify([floorCode, unitId]);
+        const unit = units.get(key) ?? { id: crypto.randomUUID(), label: unitId, floorCode, answers: {} };
+        unit.answers[answer.itemId] = answer;
+        units.set(key, unit);
+      } else {
+        (floorAnswers[floorCode] ??= {})[answer.itemId] = answer;
+      }
+    }
+    return {
+      sessionId: survey.sessionId,
+      sectionId: section.id,
+      floors,
+      floorAnswers,
+      units: [...units.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })),
+    };
+  });
+}
+
 export const backendSurveyRepo = {
   get(userId: string, jobRef: string): Promise<BackendSurveyRecord | undefined> {
     return getDb().backendSurveys.get(recordId(userId, jobRef));
@@ -25,6 +80,7 @@ export const backendSurveyRepo = {
   async receive(userId: string, jobRef: string, survey: BackendSurvey): Promise<{
     record: BackendSurveyRecord;
     discardedPending: boolean;
+    restoredDrafts: LocalUnitDraft[];
   }> {
     const db = getDb();
     return db.transaction('rw', db.backendSurveys, async () => {
@@ -41,8 +97,12 @@ export const backendSurveyRepo = {
         const restored = record.archivedUnitDrafts?.find((draft) => draft.sessionId === survey.sessionId);
         if (restored) record = withLocalUnitDraft(record, restored);
       }
+      const hasLocalDraft = [record.localUnitDraft, ...(record.archivedUnitDrafts ?? [])]
+        .some((draft) => draft?.sessionId === survey.sessionId);
+      const restoredDrafts = hasLocalDraft ? [] : draftsFromServer(survey);
+      for (const draft of restoredDrafts) record = withLocalUnitDraft(record, draft);
       await db.backendSurveys.put(record);
-      return { record, discardedPending };
+      return { record, discardedPending, restoredDrafts };
     });
   },
 

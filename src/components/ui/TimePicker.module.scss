@@ -1,21 +1,58 @@
 @use '../../styles/tokens' as *;
 
 .popover {
+  display: flex;
+  flex-direction: column;
   max-width: 280px;
+
+  > * {
+    flex: none;
+  }
 }
 
+.headings,
 .columns {
   display: grid;
-  grid-template-columns: 1fr 1fr 0.8fr;
-  gap: $space-2;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.headings {
+  padding-bottom: $space-1;
+  border-bottom: 1px solid $color-border;
+  color: $color-text-secondary;
+  font-size: $font-size-xs;
+  font-weight: 600;
+  text-align: center;
+}
+
+// Shrinks when the popover has to fit under the field; each column then scrolls.
+.popover > .columns {
+  flex: 0 1 184px;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
 
 .column {
   display: flex;
   flex-direction: column;
   gap: $space-1;
-  max-height: 220px;
+  min-height: 0;
+  padding: $space-1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  & + & {
+    border-left: 1px solid $color-border;
+  }
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  > * {
+    flex: none;
+  }
 }
 
 .option {

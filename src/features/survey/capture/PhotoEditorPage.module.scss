@@ -8,6 +8,14 @@
   background: $color-surface-muted;
 }
 
+:global(html):has(.page) {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 // Editor header: title and photo, close, draft status.
 .header {
   position: sticky;

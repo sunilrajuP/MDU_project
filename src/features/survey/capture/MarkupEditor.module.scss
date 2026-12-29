@@ -238,12 +238,13 @@ $markup-colors: (
 
 .canvas {
   display: block;
-  width: 100%;
+  // The element keeps the photo's shape (no letterboxing inside it), so a stroke starts exactly where it was pressed.
+  width: min(100%, max(18rem, 100dvh - 24rem) * (var(--markup-ratio)));
+  margin: 0 auto;
   height: auto;
   aspect-ratio: var(--markup-ratio);
-  // Keeps the toolbar and Save in view on landscape tablets; the photo letterboxes inside.
+  // Keeps the toolbar and Save in view on landscape tablets; the photo is centred in the space left over.
   max-height: max(18rem, calc(100dvh - 24rem));
-  object-fit: contain;
   touch-action: none; // drawing must not scroll the page
   cursor: crosshair;
 }

@@ -319,6 +319,16 @@ function FloorPlanCapture({ jobRef, floorCode, floorName, disabled }: Readonly<{
 const pickerKind = (prompt: string): 'date' | 'time' | undefined =>
   /\bdate\b/i.test(prompt) ? 'date' : /\btime\b/i.test(prompt) ? 'time' : undefined;
 
+/** Sign-off questions about who is surveying and when. */
+const isSurveyorName = (prompt: string) => /\bsurveyor(?:'s)? name\b/i.test(prompt);
+const isSurveyDate = (prompt: string) => /\bsurvey date\b/i.test(prompt);
+const PAST_DATE_MESSAGE = 'Survey date cannot be in the past.';
+const todayDate = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+const isPastDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value < todayDate();
+
 function RequiredIndicator({ required }: Readonly<{ required: boolean }>) {
   return required ? <span className={styles.requiredIndicator}> *</span> : null;
 }
@@ -330,10 +340,19 @@ function mandatoryItemComplete(item: SurveyItem, value: string): boolean {
 }
 
 function Question({
-  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false, asCount = false,
+  item, answer, showNote, photoTarget, onChange, idSuffix = '', disabled = false, showRequiredTag = false, picker, mandatory = false, validate = false, promptInHeader = false, asCount = false, fixedValue,
 }: Readonly<{ item: SurveyItem; answer: SurveyAnswer; showNote: boolean; photoTarget?: PhotoTarget; onChange: (answer: SurveyAnswer) => void; idSuffix?: string; disabled?: boolean; showRequiredTag?: boolean; picker?: 'date' | 'time'; mandatory?: boolean; validate?: boolean; promptInHeader?: boolean;
   /** Answer a plain text question with a count: 1–5 from a list, or a number typed after choosing Other. */
-  asCount?: boolean }>) {
+  asCount?: boolean;
+  /** A value the app owns (the signed-in surveyor's name): shown read-only and saved over any earlier answer. */
+  fixedValue?: string }>) {
+  useEffect(() => {
+    if (fixedValue && !disabled && answer.value !== fixedValue) onChange({ ...answer, value: fixedValue });
+    // onChange is recreated on every render; the answer only needs correcting when it differs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fixedValue, disabled, answer.value]);
+  const minDate = isSurveyDate(item.prompt) ? todayDate() : undefined;
+  const pastDate = !!minDate && !disabled && isPastDate(answer.value);
   const missing = validate && !mandatoryItemComplete(item, answer.value);
   const errorId = `survey-error-${item.sectionId}-${item.id}${idSuffix}`;
   if (item.answerType === 'PHOTO') {
@@ -405,6 +424,7 @@ function Question({
               value={answer.value}
               required={item.isRequired}
               disabled={disabled}
+              min={minDate}
               onChange={(value) => onChange({ ...answer, value })}
             />
           ) : (
@@ -417,6 +437,7 @@ function Question({
               onChange={(value) => onChange({ ...answer, value })}
             />
           )}
+          {pastDate && <span className={inputStyles.error} role="alert">{PAST_DATE_MESSAGE}</span>}
         </div>
       ) : item.answerType === 'TEXT' && asCount ? (
         <CountSelect
@@ -444,6 +465,7 @@ function Question({
           errorId={errorId}
           value={answer.value}
           disabled={disabled}
+          readOnly={!!fixedValue}
           onChange={(event) => onChange({ ...answer, value: event.target.value })}
         />
       ) : item.answerType === 'YES_NO' || item.answerType === 'YES_NO_NA' ? (
@@ -679,12 +701,12 @@ function previewGroups(record: BackendSurveyRecord, section: SurveySection, phot
 
 export function BackendRunbookPage() {
   const jobRef = useJobRef();
-  const { userId } = useAppSelector(selectAuth);
+  const { userId, name } = useAppSelector(selectAuth);
   if (!userId || !jobRef) return <RunbookShell jobRef={jobRef}><p role="status">Loading survey…</p></RunbookShell>;
-  return <BackendRunbook key={JSON.stringify([userId, jobRef])} userId={userId} jobRef={jobRef} />;
+  return <BackendRunbook key={JSON.stringify([userId, jobRef])} userId={userId} userName={name ?? ''} jobRef={jobRef} />;
 }
 
-function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: string }>) {
+function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string; userName: string; jobRef: string }>) {
   const dispatch = useAppDispatch();
   const online = useOnlineStatus();
   const browserOnline = useBrowserOnlineStatus();
@@ -767,6 +789,9 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
         if (query.data) {
           const next = await backendSurveyRepo.receive(userId!, jobRef, query.data);
           dispatch(surveyorApi.util.invalidateTags(['SurveyorJobs', { type: 'SurveyorJob', id: jobRef }]));
+          for (const draft of next.restoredDrafts) {
+            syncedLocalDrafts.current.set(`${draft.sessionId}:${draft.sectionId}`, JSON.stringify(draft));
+          }
           if (active) {
             setCurrent(next.record);
             if (next.record.pendingFloorConfiguration?.failure) {
@@ -1007,6 +1032,12 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
     if (incomplete.length) {
       setSubmitError('');
       setIncompleteCards(incomplete.map((section) => section.title));
+      return;
+    }
+    const pastSurveyDate = current.survey.sections.some((section) => section.code === 'SIGN_OFF' &&
+      section.items.some((item) => isSurveyDate(item.prompt) && isPastDate(answerFor(current, section, item).value)));
+    if (pastSurveyDate) {
+      setSubmitError(PAST_DATE_MESSAGE);
       return;
     }
     setPreparingSubmit(true);
@@ -1492,6 +1523,7 @@ function BackendRunbook({ userId, jobRef }: Readonly<{ userId: string; jobRef: s
                   : undefined}
                 disabled={readOnly}
                 picker={key === 'signoff' ? pickerKind(item.prompt) : undefined}
+                fixedValue={key === 'signoff' && isSurveyorName(item.prompt) ? userName : undefined}
                 answer={answerFor(record, section, item)} onChange={(answer) => edit(section.id, answer)} />
             ))}
           </fieldset>

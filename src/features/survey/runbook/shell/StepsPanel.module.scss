@@ -132,6 +132,16 @@ $timeline-width: 3px;
   }
 }
 
+// Outranks the global button hover: its filter would put the number behind the timeline, and its outline would
+// overlap the rows above and below.
+.panel .list .item button.step:hover {
+  filter: none;
+
+  &:not(:focus-visible) {
+    outline: none;
+  }
+}
+
 .selected {
   border-color: $color-purple-500;
   background: $color-purple-accent;

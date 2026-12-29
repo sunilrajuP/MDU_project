@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Clock } from 'lucide-react';
 import field from './FormField.module.scss';
 import dateStyles from './DatePicker.module.scss';
@@ -47,10 +47,40 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const parts = parseTime(value);
-  const current: Parts = parts ?? { hour: 12, minute: 0, period: 'AM' };
+  // What has been picked so far while the field is still empty; nothing is filled in on the user's behalf.
+  const [draft, setDraft] = useState<Partial<Parts>>({});
+  const picked: Partial<Parts> = parts ?? draft;
   const dialogId = `${id}-time`;
+  const columnsRef = useRef<HTMLDivElement>(null);
 
-  const set = (patch: Partial<Parts>) => onChange(toValue({ ...current, ...patch }));
+  // Opens each column at its selected value.
+  useEffect(() => {
+    if (!open) return;
+    columnsRef.current?.querySelectorAll<HTMLElement>('[aria-pressed="true"]').forEach((selected) => {
+      const column = selected.parentElement;
+      if (column) column.scrollTop = selected.offsetTop - column.offsetTop;
+    });
+  }, [open]);
+
+  function set(patch: Partial<Parts>) {
+    const next = { ...picked, ...patch };
+    const { hour, minute, period } = next;
+    if (hour !== undefined && minute !== undefined && period !== undefined) {
+      setDraft({});
+      onChange(toValue({ hour, minute, period }));
+    } else {
+      setDraft(next);
+    }
+  }
+
+  /** Closing with an hour picked keeps it: on the hour, in the current half of the day unless chosen. */
+  function close() {
+    if (!parts && draft.hour !== undefined) {
+      onChange(toValue({ hour: draft.hour, minute: draft.minute ?? 0, period: draft.period ?? (new Date().getHours() >= 12 ? 'PM' : 'AM') }));
+    }
+    setDraft({});
+    setOpen(false);
+  }
 
   function setNow() {
     const now = new Date();
@@ -59,6 +89,7 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
       minute: now.getMinutes(),
       period: now.getHours() >= 12 ? 'PM' : 'AM',
     }));
+    setDraft({});
     setOpen(false);
     inputRef.current?.focus();
   }
@@ -69,7 +100,7 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
       if (!open) setOpen(true);
     } else if (event.key === 'Escape' && open) {
       event.preventDefault();
-      setOpen(false);
+      close();
     }
   }
 
@@ -101,7 +132,7 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
         aria-controls={dialogId}
         aria-required={required}
         disabled={disabled}
-        onClick={() => setOpen((isOpen) => !isOpen)}
+        onClick={() => (open ? close() : setOpen(true))}
         onKeyDown={handleInputKeyDown}
       />
       <span className={field.icon} aria-hidden="true"><Clock size={18} /></span>
@@ -111,25 +142,31 @@ export function TimePicker({ id, label, value, onChange, required = false, disab
           className={styles.popover}
           label={label}
           anchorRef={rootRef}
-          onClose={() => setOpen(false)}
+          minHeightBelow={220}
+          onClose={close}
         >
-          <div className={styles.columns}>
+          <div className={styles.headings} aria-hidden="true">
+            <span>Hour</span>
+            <span>Min</span>
+            <span>AM / PM</span>
+          </div>
+          <div className={styles.columns} ref={columnsRef}>
             <div className={styles.column} role="group" aria-label="Hour">
-              {HOURS.map((hour) => option(parts?.hour === hour, String(hour), () => set({ hour }), `${hour} o'clock`))}
+              {HOURS.map((hour) => option(picked.hour === hour, String(hour), () => set({ hour }), `${hour} o'clock`))}
             </div>
             <div className={styles.column} role="group" aria-label="Minute">
-              {MINUTES.map((minute) => option(parts?.minute === minute, String(minute).padStart(2, '0'), () => set({ minute }), `${minute} minutes`))}
+              {MINUTES.map((minute) => option(picked.minute === minute, String(minute).padStart(2, '0'), () => set({ minute }), `${minute} minutes`))}
             </div>
             <div className={styles.column} role="group" aria-label="AM or PM">
-              {PERIODS.map((period) => option(parts?.period === period, period, () => set({ period }), period))}
+              {PERIODS.map((period) => option(picked.period === period, period, () => set({ period }), period))}
             </div>
           </div>
           <div className={dateStyles.footer}>
-            <button type="button" className={dateStyles.action} onClick={() => { onChange(''); setOpen(false); inputRef.current?.focus(); }}>
+            <button type="button" className={dateStyles.action} onClick={() => { setDraft({}); onChange(''); setOpen(false); inputRef.current?.focus(); }}>
               Clear
             </button>
             <button type="button" className={dateStyles.action} onClick={setNow}>Now</button>
-            <button type="button" className={dateStyles.action} onClick={() => { setOpen(false); inputRef.current?.focus(); }}>
+            <button type="button" className={dateStyles.action} onClick={() => { close(); inputRef.current?.focus(); }}>
               Done
             </button>
           </div>

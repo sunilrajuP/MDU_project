@@ -105,6 +105,15 @@
   }
 }
 
+.day:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+
+  &:hover {
+    background: transparent;
+  }
+}
+
 .outsideMonth {
   color: $color-text-faint;
 }

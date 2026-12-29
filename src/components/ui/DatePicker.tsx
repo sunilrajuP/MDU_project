@@ -13,6 +13,8 @@ interface DatePickerProps {
   required?: boolean;
   disabled?: boolean;
   placeholder?: string;
+  /** Earliest day that can be picked, as `YYYY-MM-DD`. */
+  min?: string;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -71,6 +73,7 @@ export function DatePicker({
   required = false,
   disabled = false,
   placeholder = 'Select date',
+  min,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const selectedDate = parseDate(value);
@@ -176,6 +179,7 @@ export function DatePicker({
                           className={`${styles.day} ${!isCurrentMonth ? styles.outsideMonth : ''} ${isSelected ? styles.selectedDay : ''} ${dateValue === today ? styles.today : ''}`}
                           aria-label={formatAccessibleDate(date)}
                           aria-pressed={isSelected}
+                          disabled={min !== undefined && dateValue < min}
                           onClick={() => chooseDate(date)}
                         >
                           {date.getDate()}
