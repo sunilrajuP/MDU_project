@@ -156,6 +156,17 @@ export const backendSurveyRepo = {
     });
   },
 
+  /** Stores the backend's section status on its own, leaving answers untouched. */
+  async setCompletion(userId: string, jobRef: string, sessionId: string, completion: Record<number, boolean>): Promise<void> {
+    const db = getDb();
+    await db.transaction('rw', db.backendSurveys, async () => {
+      const record = await db.backendSurveys.get(recordId(userId, jobRef));
+      if (record?.survey.sessionId !== sessionId) return;
+      record.survey = withCompletion(record.survey, completion);
+      await db.backendSurveys.put(record);
+    });
+  },
+
   async acknowledge(
     userId: string, jobRef: string, survey: BackendSurvey, sectionId: number, sent: SurveyAnswer[],
   ): Promise<BackendSurveyRecord> {
@@ -178,6 +189,13 @@ export const backendSurveyRepo = {
     });
   },
 };
+
+export function withCompletion(survey: BackendSurvey, completion: Record<number, boolean>): BackendSurvey {
+  return {
+    ...survey,
+    sections: survey.sections.map((section) => ({ ...section, isCompleted: completion[section.id] ?? section.isCompleted })),
+  };
+}
 
 export function pendingAnswer(record: BackendSurveyRecord, sectionId: number, itemId: number): SurveyAnswer | undefined {
   return record.pending[answerId(sectionId, itemId)];

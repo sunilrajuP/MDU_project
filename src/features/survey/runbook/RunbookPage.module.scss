@@ -219,6 +219,16 @@
   }
 }
 
+// Sits at the bottom left, opposite Next / Submit (the footer otherwise aligns its actions right).
+.previous {
+  gap: $space-2;
+
+  @include tablet-up {
+    min-width: 176px;
+    margin-right: auto;
+  }
+}
+
 .next {
   gap: $space-2;
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Eye, Settings } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronUp, Eye, Settings } from 'lucide-react';
 import { useJobRef } from '@/app/useJobRef';
 import { surveyorApi, useGetBackendSurveyQuery, useSaveBackendSurveyAnswersMutation, useSaveFloorConfigurationMutation, useSaveSurveyProgressMutation, useSubmitBackendSurveyMutation } from '@/api/surveyorApi';
 import { PATHS } from '@/app/paths';
@@ -14,7 +14,7 @@ import { Modal } from '@/components/ui/Modal';
 import inputStyles from '@/components/ui/Input.module.scss';
 import { TimePicker } from '@/components/ui/TimePicker';
 import { StatusChip } from '@/components/ui/StatusChip';
-import { backendSurveyRepo, pendingAnswer, withLocalUnitDraft } from '@/data/repos/backendSurveyRepo';
+import { backendSurveyRepo, pendingAnswer, withCompletion, withLocalUnitDraft } from '@/data/repos/backendSurveyRepo';
 import { jobsRepo } from '@/data/repos/jobsRepo';
 import { runbookRepo } from '@/data/repos/runbookRepo';
 import { mediaItemKey, mediaRepo } from '@/data/repos/mediaRepo';
@@ -635,9 +635,10 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
   return {
     count,
     total,
-    done: (total > 0 ? count === total : section.isCompleted &&
-      record.localUnitDraft?.sectionId !== section.id &&
-      !section.items.some((item) => pendingAnswer(record, section.id, item.id))),
+    /** Every question has an answer on this device: what Next and Submit check, so they work before a save returns. */
+    filled: total > 0 ? count === total : section.isCompleted,
+    /** The step is shown as completed only when the backend says so. */
+    done: section.isCompleted,
   };
 }
 
@@ -977,7 +978,15 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
           sessionId: current.survey.sessionId,
           sectionId: section.id,
           cards,
-        }).unwrap();
+        }).unwrap().catch(async (reason: unknown) => {
+          const { completion } = reason as { completion?: Record<number, boolean> };
+          if (completion) {
+            await backendSurveyRepo.setCompletion(userId, jobRef, current!.survey.sessionId, completion);
+            const visible = recordRef.current;
+            if (active.current && visible) setCurrent({ ...visible, survey: withCompletion(visible.survey, completion) });
+          }
+          throw reason;
+        });
         if (localDraftSnapshot !== undefined) {
           syncedLocalDrafts.current.set(`${current.survey.sessionId}:${section.id}`, localDraftSnapshot);
         }
@@ -1027,7 +1036,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     if (!current || !userId || submitting || preparingSubmit) return;
     const incomplete = current.survey.sections
       .filter((section) => section.code === 'WHS' || section.code === 'BFD_WIZARD')
-      .filter((section) => !sectionProgress(current, section, photoKeys).done)
+      .filter((section) => !sectionProgress(current, section, photoKeys).filled)
       .sort((left, right) => left.sortOrder - right.sortOrder);
     if (incomplete.length) {
       setSubmitError('');
@@ -1304,6 +1313,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       return {
         key: 'preflight', title: PREFLIGHT_TITLE, status: preflightDone ? 'Ready' : 'Needs attention',
         tone: preflightDone ? 'success' : 'warning', marker: preflightDone ? 'done' : 'number',
+        disabled: !preflightDone,
       };
     }
     const { count, total, done } = sectionProgress(record, section, photoKeys);
@@ -1314,6 +1324,8 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       status: done ? 'Completed' : `${isNext ? 'Current' : 'Draft'}${total ? ` · ${count}/${total}` : ''}`,
       tone: done ? 'success' : 'neutral',
       marker: done ? 'done' : isNext ? 'current' : 'number',
+      // The list only goes to filled steps and back to the step being worked on; Next opens the others.
+      disabled: !done && !isNext,
     };
   });
 
@@ -1322,11 +1334,13 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     if (followingSection === undefined) return;
     if (selectedSection && !readOnly && (selected === 'whs' || selected === 'bfd')) {
       setValidatedCards((cards) => cards.includes(selectedSection.id) ? cards : [...cards, selectedSection.id]);
-      if (!sectionProgress(recordRef.current ?? record, selectedSection, photoKeys).done) return;
+      if (!sectionProgress(recordRef.current ?? record, selectedSection, photoKeys).filled) return;
     }
     if (selectedSection && !readOnly) void sync(selectedSection.id);
     selectStep(stepKey(followingSection));
   };
+
+  const goPrevious = () => selectStep(stepKey(stepSections[selectedIndex - 1]));
 
   // The selected section's floor tabs (sections repeated per floor) and its questions. Built inline in the render
   // (not in a helper function) so the React Compiler can tell the handlers below only run on events.
@@ -1558,26 +1572,36 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
           onSelect={(key) => selectStep(key as SectionKey)}
         />
       )}
-      footer={isLastStep ? (
+      footer={(
         <>
-          <Button type="button" id={PREVIEW_BUTTON_ID} variant="outline" className={styles.previewButton} onClick={() => setPreviewOpen(true)}>
-            <Eye size={18} aria-hidden="true" />
-            Preview
-          </Button>
-          <Button
-            type="button"
-            className={styles.submit}
-            onClick={() => void submit()}
-            disabled={readOnly || submitting || preparingSubmit || !online || !!storageError}
-          >
-            Submit
-          </Button>
+          {selectedIndex > 0 && (
+            <Button type="button" variant="outline" className={styles.previous} onClick={goPrevious}>
+              <ArrowLeft size={18} aria-hidden="true" />
+              Previous
+            </Button>
+          )}
+          {isLastStep ? (
+            <>
+              <Button type="button" id={PREVIEW_BUTTON_ID} variant="outline" className={styles.previewButton} onClick={() => setPreviewOpen(true)}>
+                <Eye size={18} aria-hidden="true" />
+                Preview
+              </Button>
+              <Button
+                type="button"
+                className={styles.submit}
+                onClick={() => void submit()}
+                disabled={readOnly || submitting || preparingSubmit || !online || !!storageError}
+              >
+                Submit
+              </Button>
+            </>
+          ) : (
+            <Button type="button" className={styles.next} disabled={busy || !!storageError} onClick={goNext}>
+              Next
+              <ArrowRight size={18} aria-hidden="true" />
+            </Button>
+          )}
         </>
-      ) : (
-        <Button type="button" className={styles.next} disabled={busy || !!storageError} onClick={goNext}>
-          Next
-          <ArrowRight size={18} aria-hidden="true" />
-        </Button>
       )}
     >
       <RememberRunbookPlace step={selected} floor={selectedFloor} />

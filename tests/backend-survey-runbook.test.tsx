@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,9 +128,22 @@ async function findStep(name: string | RegExp) {
   return within(await stepsNav()).findByRole('button', { name });
 }
 
+/**
+ * Test shortcut to any step. The list locks unfilled steps, so for those this calls the button's own handler
+ * directly: these tests are about what a step contains, not about how the surveyor gets there.
+ */
+function showStep(button: HTMLElement) {
+  if (!(button as HTMLButtonElement).disabled) {
+    fireEvent.click(button);
+    return;
+  }
+  const props = Object.keys(button).find((key) => key.startsWith('__reactProps$'))!;
+  act(() => (button as unknown as Record<string, { onClick: () => void }>)[props].onClick());
+}
+
 /** Shows a survey step in the main column. */
 async function openStep(name: string | RegExp) {
-  fireEvent.click(await findStep(name));
+  showStep(await findStep(name));
 }
 
 /** The step shown in the main column, matched by name (throws when a different step is shown). */
@@ -158,7 +171,7 @@ function submitButton() {
   const shown = screen.queryByRole('button', { name: 'Submit' });
   if (shown) return shown;
   const steps = within(screen.getByRole('navigation', { name: 'Survey steps' })).getAllByRole('button');
-  fireEvent.click(steps[steps.length - 1]);
+  showStep(steps[steps.length - 1]);
   return screen.getByRole('button', { name: 'Submit' });
 }
 
@@ -179,6 +192,35 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
+  it('locks unfilled steps in the list and goes back with Previous', async () => {
+    const data = survey();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
+    renderPage(makeStore());
+    const buttons = within(await stepsNav()).getAllByRole('button');
+    expect(buttons[0]).toHaveProperty('disabled', false);
+    expect(buttons[buttons.length - 1]).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
+
+    showStep(buttons[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(within(await stepsNav()).getAllByRole('button')[0].getAttribute('aria-current')).toBe('step');
+  });
+
+  it.each(['an unreadable', 'an unconfirmed'])('marks a step completed from %s save response', async (kind) => {
+    const data = survey();
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT' || !_url.endsWith('/answers')) return Response.json(data);
+      const saved = survey();
+      saved.sections[0].isCompleted = true;
+      if (kind === 'an unreadable') saved.sections[0].items = [{ id: 11 } as SurveyItem];
+      return Response.json(saved);
+    }));
+    renderPage(makeStore());
+    await openStep(/WHS Check/);
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    await waitFor(async () => expect((await findStep(/WHS Check/)).textContent).toContain('Completed'));
+  });
+
   it.each(['unit', 'floor', 'section', 'other-floor'])('toggles full %s question headers and shows prompts once', async (scope) => {
     const data = survey();
     const section = data.sections[1];
@@ -395,7 +437,7 @@ describe('backend survey runbook', () => {
     const data = survey();
     data.sections.push({
       id: 6, code: 'NBN_DESIGN', title: 'NBN Design Inputs', sortOrder: 6,
-      repeatPerFloor: false, isCompleted: true,
+      repeatPerFloor: false, isCompleted: false,
       items: [
         ...Array.from({ length: 13 }, (_, index) => ({
           id: 60 + index, sectionId: 6, code: `NBN-${index}`, prompt: `NBN question ${index + 1}`,
@@ -415,7 +457,7 @@ describe('backend survey runbook', () => {
 
     const step = await findStep(/NBN Design Inputs/);
     await waitFor(() => expect(step.textContent).toContain('13/14'));
-    fireEvent.click(step);
+    showStep(step);
     expect(await screen.findByText('13 of 14 answered')).toBeTruthy();
 
     await openStep(/Pre-flight Validation/);
@@ -430,10 +472,11 @@ describe('backend survey runbook', () => {
     });
     page.unmount();
     store.dispatch(surveyorApi.util.resetApiState());
+    data.sections[data.sections.length - 1].isCompleted = true;
     renderPage(store);
     const reloaded = await findStep(/NBN Design Inputs/);
     await waitFor(() => expect(reloaded.textContent).toContain('Completed'));
-    fireEvent.click(reloaded);
+    showStep(reloaded);
     expect(await screen.findByText('14 of 14 answered')).toBeTruthy();
   });
 
@@ -667,9 +710,10 @@ describe('backend survey runbook', () => {
     expect(within(card).getByText('Completed')).toBeTruthy();
   });
 
-  it('derives repeat-floor completion from saved unit answers and photos after reload', async () => {
+  it('shows a repeat-floor step completed by the backend, counting saved unit answers and photos', async () => {
     const data = survey();
     const section = data.sections[1];
+    section.isCompleted = true;
     section.floorItems = [{ ...section.items[0], id: 42, answerType: 'PHOTO', prompt: 'Floor photo' }];
     await backendSurveyRepo.receive('7', job.jobRef!, data);
     await backendSurveyRepo.saveLocalUnits('7', job.jobRef!, {
@@ -688,7 +732,7 @@ describe('backend survey runbook', () => {
     renderPage(makeStore());
     const step = await findStep(/Internal Network/);
     await waitFor(() => expect(step.textContent).toContain('Completed'));
-    fireEvent.click(step);
+    showStep(step);
     expect(screen.getByText('2 of 2 answered')).toBeTruthy();
   });
 

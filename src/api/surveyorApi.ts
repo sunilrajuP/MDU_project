@@ -127,6 +127,7 @@ interface QuestionnaireDto {
     title: string;
     sortOrder: number;
     repeatPerFloor: boolean;
+    isCompleted?: boolean;
     questions: QuestionnaireQuestionDto[];
     floorQuestions?: QuestionnaireQuestionDto[];
     unitQuestions?: QuestionnaireQuestionDto[];
@@ -188,7 +189,8 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
       ));
       const unitItems = section.unitQuestions?.map((question) => buildItem(question));
       const floorItems = section.floorQuestions?.map((question) => buildItem(question));
-      // A section is complete once every required question the app can answer has an answer.
+      // The backend's isCompleted wins. Only when neither response carries it, derive it from the required answers.
+      const completed = dto.sections?.find((entry) => entry.id === section.id)?.isCompleted ?? section.isCompleted;
       const required = items.filter((item) => item.isRequired &&
         ['TEXT', 'YES_NO', 'YES_NO_NA', 'DROPDOWN'].includes(item.answerType));
       return {
@@ -197,7 +199,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
         title: section.title,
         sortOrder: section.sortOrder,
         repeatPerFloor: section.repeatPerFloor,
-        isCompleted: !section.repeatPerFloor && required.length > 0 && required.every((item) => item.isAnswered),
+        isCompleted: completed ?? (!section.repeatPerFloor && required.length > 0 && required.every((item) => item.isAnswered)),
         items,
         savedAnswers: (dto.responses ?? [])
           .filter((response) => response.sectionId === section.id)
@@ -214,6 +216,7 @@ function buildSurvey(jobRef: string, started: StartSurveyDto, questionnaire: Que
 interface SessionResponsesDto {
   jobStatus?: string | null;
   submittedAt?: string | null;
+  sections?: { id: number; isCompleted?: boolean }[];
   responses?: {
     itemId: number;
     sectionId: number;
@@ -384,6 +387,14 @@ interface BackendSubmitResponse {
   submittedAt?: string;
 }
 
+/** The `isCompleted` flags in a save response for this session, read even when the rest of it fails validation. */
+function completionFlags(value: unknown, jobId: number, sessionId: string): Record<number, boolean> {
+  const survey = value as { jobId?: unknown; sessionId?: unknown; sections?: unknown } | null;
+  if (survey?.jobId !== jobId || String(survey.sessionId) !== sessionId || !Array.isArray(survey.sections)) return {};
+  return Object.fromEntries((survey.sections as ({ id?: unknown; isCompleted?: unknown } | null)[]).flatMap((section) =>
+    typeof section?.id === 'number' && typeof section.isCompleted === 'boolean' ? [[section.id, section.isCompleted]] : []));
+}
+
 const jobPath = (jobRef: string) => `/jobs/${encodeURIComponent(jobRef)}`;
 
 // All site-information read/merge/write operations share a per-job lock, including progress and the form.
@@ -503,9 +514,13 @@ export const surveyorApi = createApi({
           }, userId,
         );
         if ('error' in result) return result;
+        // A rejected save keeps its answers pending, but the backend's section status still has to reach the screen.
+        const rejected = (message: string) => ({
+          error: { status: 422, message, completion: completionFlags(result.data, jobId, sessionId) } as ApiErrorShape,
+        });
         let survey = parseBackendSurvey(result.data);
         if (!survey || survey.jobId !== jobId || survey.sessionId !== sessionId) {
-          return { error: { status: 422, message: 'The server returned an invalid or different survey after saving.' } };
+          return rejected('The server returned an invalid or different survey after saving.');
         }
         const unconfirmed = (current: BackendSurvey) => cards.some((card) => {
           const section = current.sections.find((entry) => entry.id === card.sectionId);
@@ -547,7 +562,7 @@ export const surveyorApi = createApi({
           if (!('error' in saved)) survey = mergeSessionResponses(survey, saved.data);
         }
         if (unconfirmed(survey)) {
-          return { error: { status: 422, message: 'The server did not confirm the saved answers.' } };
+          return rejected('The server did not confirm the saved answers.');
         }
         return { data: survey };
       },

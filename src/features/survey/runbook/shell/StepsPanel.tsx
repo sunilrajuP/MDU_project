@@ -14,6 +14,8 @@ export interface StepItem {
   tone: StepTone;
   /** Check for a finished step, a dot for the step to do next, otherwise the step number. */
   marker: 'done' | 'current' | 'number';
+  /** Cannot be opened from the list (the step shown is never disabled). */
+  disabled?: boolean;
 }
 
 interface StepsPanelProps {
@@ -76,6 +78,7 @@ export function StepsPanel({ guide, steps, selectedKey, onSelect }: Readonly<Ste
                   type="button"
                   className={[styles.step, selected ? styles.selected : ''].filter(Boolean).join(' ')}
                   aria-current={selected ? 'step' : undefined}
+                  disabled={step.disabled && !selected}
                   onClick={() => choose(step.key)}
                 >
                   <span className={[styles.marker, styles[step.marker]].join(' ')} aria-hidden="true">

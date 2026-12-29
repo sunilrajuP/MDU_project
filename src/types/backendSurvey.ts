@@ -140,11 +140,57 @@ export function normalizeChoice(value: string): string {
   return value;
 }
 
+type Raw = Record<string, unknown>;
+const isRaw = (value: unknown): value is Raw => !!value && typeof value === 'object' && !Array.isArray(value);
+const rawList = (value: unknown): Raw[] => Array.isArray(value) ? value.filter(isRaw) : [];
+
+/** A question as the save-answers response sends it: the text is `question` and `options` are unparsed. */
+function fromServerItem(item: unknown): unknown {
+  if (!isRaw(item) || typeof item.prompt === 'string' || typeof item.question !== 'string') return item;
+  return {
+    ...item,
+    prompt: item.question,
+    options: parseItemOptions(item.options),
+    ...(item.answerType === 'DROPDOWN' ? { choiceOptions: parseChoiceOptions(item.options) } : {}),
+  };
+}
+
+/**
+ * The save-answers response also lists floor and unit questions together in `items` (tagged `repeatScope`), with
+ * their saved values under each question's `answers`. Splits them into the shape the runbook renders.
+ */
+function fromServerSection(section: unknown, floorCodes: Map<unknown, unknown>): unknown {
+  if (!isRaw(section) || !Array.isArray(section.items)) return section;
+  const items = section.items.map(fromServerItem);
+  if (!rawList(section.items).some((item) => typeof item.question === 'string')) return section;
+  const scoped = (scope: string) => items.filter((item) => isRaw(item) && item.repeatScope === scope);
+  const savedAnswers = rawList(section.items).flatMap((item) => rawList(item.answers))
+    .filter((answer) => answer.floorId || answer.unitId)
+    .map((answer) => ({
+      itemId: answer.itemId,
+      value: answer.value ?? '',
+      isFlagged: answer.isFlagged ?? false,
+      note: answer.note ?? '',
+      // Floor ids come back as e.g. "366-GF"; the app knows that floor by its level code, "GF".
+      ...(answer.floorId ? { floorCode: floorCodes.get(answer.floorId) ?? answer.floorId } : {}),
+      ...(answer.unitId ? { unitId: answer.unitId } : {}),
+    }));
+  return {
+    ...section,
+    items,
+    ...(section.repeatPerFloor ? { floorItems: scoped('FLOOR'), unitItems: scoped('UNIT'), savedAnswers } : {}),
+  };
+}
+
 export function parseBackendSurvey(value: unknown): BackendSurvey | undefined {
   let normalized = value;
   if (value !== null && typeof value === 'object' && 'sessionId' in value &&
       typeof value.sessionId === 'number' && Number.isSafeInteger(value.sessionId) && value.sessionId >= 0) {
     normalized = { ...value, sessionId: String(value.sessionId) };
+  }
+  if (isRaw(normalized) && Array.isArray(normalized.sections)) {
+    const floorCodes = new Map(rawList(normalized.floors).map((floor) => [floor.id, floor.levelCode]));
+    normalized = { ...normalized, sections: normalized.sections.map((section) => fromServerSection(section, floorCodes)) };
   }
   if (normalized !== null && typeof normalized === 'object' &&
       'sections' in normalized && Array.isArray(normalized.sections)) {
