@@ -32,6 +32,13 @@ $markup-colors: (
   @include tablet-up {
     padding: $space-4 $space-6 0;
   }
+
+  // One screen tall (see PhotoEditorPage): the photo shrinks to fit. Scrolling here is only a fallback for when the
+  // tools, notes and buttons alone are taller than the screen, so Save can never end up out of reach.
+  @include tablet-up-fit-screen {
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 // ── Toolbar: Tools · Shapes · Size · Colors · History ───────────────────────────────────────────────────────
@@ -234,6 +241,15 @@ $markup-colors: (
   overflow: hidden;
   border-radius: $radius-sm;
   background: $color-navy-800;
+
+  // Takes the height left after the tools, notes and buttons; the photo is fitted inside it (see .canvas).
+  @include tablet-up-fit-screen {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    min-height: 0;
+    container-type: size;
+  }
 }
 
 .canvas {
@@ -247,6 +263,12 @@ $markup-colors: (
   max-height: max(18rem, calc(100dvh - 24rem));
   touch-action: none; // drawing must not scroll the page
   cursor: crosshair;
+
+  // As large as fits the photo area (both its width and its height) while keeping the photo's shape.
+  @include tablet-up-fit-screen {
+    width: min(100cqw, 100cqh * (var(--markup-ratio)));
+    max-height: none;
+  }
 }
 
 .textLayer {

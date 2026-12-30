@@ -13,6 +13,13 @@
   }
 }
 
+// Tablets and desktops tall enough for a full-screen tool to fit on one screen; phones (in either orientation) scroll.
+@mixin tablet-up-fit-screen {
+  @media (min-width: $breakpoint-tablet) and (min-height: $breakpoint-fit-screen-height) {
+    @content;
+  }
+}
+
 // Phones only: for compacting something that is already right at tablet width and up.
 @mixin phone-only {
   @media (max-width: #{$breakpoint-tablet - 1px}) {

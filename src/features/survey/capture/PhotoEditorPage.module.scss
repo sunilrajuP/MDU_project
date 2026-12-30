@@ -6,6 +6,13 @@
   flex-direction: column;
   min-height: 100dvh;
   background: $color-surface-muted;
+
+  // Tablet and desktop: the editor is exactly one screen and the photo takes the space left over, so the page never
+  // scrolls. Phones keep the scrolling layout.
+  @include tablet-up-fit-screen {
+    height: 100dvh;
+    overflow: hidden;
+  }
 }
 
 :global(html):has(.page) {
@@ -85,6 +92,10 @@
 
   > * {
     flex: 1;
+  }
+
+  @include tablet-up-fit-screen {
+    min-height: 0;
   }
 }
 

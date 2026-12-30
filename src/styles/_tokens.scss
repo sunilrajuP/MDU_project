@@ -120,6 +120,9 @@ $z-index-dialog: 300;
 $breakpoint-tablet: 768px;
 $breakpoint-desktop: 1024px;
 $breakpoint-management-desktop: 1280px;
+// Shortest tablet / desktop viewport that fits a full-screen tool without scrolling (min-height). Phones held
+// sideways are at most ~430px tall, so they keep the scrolling phone layout; short laptop windows do not.
+$breakpoint-fit-screen-height: 500px;
 
 // Layout
 $sidebar-width: clamp(248px, 24vw, 288px); // navigation drawer

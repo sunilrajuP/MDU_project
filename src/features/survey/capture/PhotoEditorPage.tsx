@@ -177,7 +177,7 @@ function PhotoEditor({ target }: Readonly<{ target: PhotoEditorTarget }>) {
         <button type="button" className={styles.close} onClick={close} aria-label="Close markup editor" disabled={busy}>
           <X size={18} aria-hidden="true" />
         </button>
-        <StatusChip tone="brand">Draft markup</StatusChip>
+        {/* <StatusChip tone="brand">Draft markup</StatusChip> */}
       </header>
 
       <main className={styles.main}>
