@@ -99,8 +99,6 @@ function RememberRunbookPlace({ step, floor }: Readonly<{ step: SectionKey; floo
 }
 
 const PREFLIGHT_TITLE = 'Pre-flight Validation';
-// Pre-flight Validation is hidden for now; set to true to bring the step back.
-const SHOW_PREFLIGHT: boolean = false;
 const STEP_TITLE_ID = 'runbook-step-title';
 const PREVIEW_BUTTON_ID = 'runbook-preview';
 const FLOOR_CONFIGURATION_ANSWER_ITEM_ID = 4;
@@ -179,6 +177,31 @@ function cardsForSection(record: BackendSurveyRecord, sectionId: number): Survey
 
 const isAnswered = (answer: SurveyAnswer | undefined) => !!answer?.value.trim();
 const NO_ITEMS: SurveyItem[] = [];
+
+const saveKey = (record: BackendSurveyRecord, section: SurveySection) => `${record.survey.sessionId}:${section.id}`;
+/** A rejection the same answers would get again: only changed answers are worth sending in the background. */
+const refusedSave = (status: unknown) => status === 400 || status === 422;
+
+/** Whether a section has local changes not yet saved: edited answers, or a floor / unit draft changed since its last sync. */
+function sectionChanges(record: BackendSurveyRecord, section: SurveySection, syncedDrafts: Map<string, string>) {
+  const draft = section.repeatPerFloor ? localDraftFor(record, section) : undefined;
+  const draftSnapshot = draft ? JSON.stringify(draft) : undefined;
+  return {
+    changed: section.items.some((item) => pendingAnswer(record, section.id, item.id) !== undefined) ||
+      (draftSnapshot !== undefined && syncedDrafts.get(saveKey(record, section)) !== draftSnapshot),
+    draftSnapshot,
+  };
+}
+
+/**
+ * Whether to send a section's answers, so the same answers never go to the server twice: not when exactly these were
+ * last sent for it (accepted, or refused as invalid). Otherwise background sync sends local changes, and Next also saves
+ * a step not sent yet. `lastSent` is forgotten when a photo changes, as the server may then accept refused answers.
+ */
+function shouldSend(changed: boolean, payload: string, lastSent: string | undefined, byNext: boolean): boolean {
+  if (lastSent === payload) return false;
+  return changed || (byNext && lastSent === undefined);
+}
 
 function FloorQuestionCount({ jobRef, sessionId, sectionKey, floorCode, items, answers, photoRevision }: Readonly<{
   jobRef: string;
@@ -605,20 +628,99 @@ function floorAnswersFor(record: BackendSurveyRecord, section: SurveySection): R
   return localDraftFor(record, section)?.floorAnswers ?? {};
 }
 
+/** Whether a section-level question (not repeated per floor or unit) is answered: the local edit if any, else the server's answer. */
+function itemAnswered(record: BackendSurveyRecord, section: SurveySection, item: SurveyItem, photoKeys: Set<string>): boolean {
+  const key = SECTION_KEYS[section.code];
+  if (key === 'nbnDesign' && item.answerType === 'PHOTO') return item.isAnswered || photoKeys.has(`${section.id}:${item.id}::`);
+  // WHS and BFD need every sub-field of a multi-value question, not only the required ones.
+  const mandatoryCard = key === 'whs' || key === 'bfd';
+  const draft = pendingAnswer(record, section.id, item.id);
+  const completeValue = mandatoryCard ? mandatoryItemComplete : isItemValueComplete;
+  return draft ? completeValue(item, draft.value)
+    : item.options?.length || (mandatoryCard && item.answerType !== 'PHOTO')
+      ? completeValue(item, item.responseValue ?? '') : item.isAnswered;
+}
+
+/** One mandatory question (per floor and per unit in repeated sections) and whether it is answered on this device. */
+interface MandatoryCheck {
+  section: SurveySection;
+  key: SectionKey;
+  /** The row title, e.g. "L1: Riser photo" or "Unit L1-01: Entry photo". */
+  title: string;
+  prompt: string;
+  detail: string;
+  /** Field ids to scroll to when fixing it, best match first. */
+  targetIds: string[];
+  floorCode?: string;
+  done: boolean;
+}
+
+/**
+ * Every mandatory question of the survey, step by step. Pre-flight Validation lists the unanswered ones of the steps
+ * before Sign-off; Submit is blocked while any one is unanswered. A photo counts once it is captured on this device.
+ */
+function mandatoryChecks(record: BackendSurveyRecord, photoKeys: Set<string>): MandatoryCheck[] {
+  const hasPhoto = (sectionId: number, itemId: number, floorCode?: string, unitId?: string) =>
+    photoKeys.has(`${sectionId}:${itemId}:${floorCode ?? ''}:${unitId ?? ''}`);
+  const required = (items: SurveyItem[]) => items.filter((item) => item.isRequired).sort((x, y) => x.sortOrder - y.sortOrder);
+  const sections = [...record.survey.sections]
+    .filter((section) => SECTION_KEYS[section.code] && SECTION_KEYS[section.code] !== 'preflight')
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  return sections.flatMap((section) => {
+    const key = SECTION_KEYS[section.code];
+    const detail = (item: SurveyItem, where = '') =>
+      `${section.title}${where}${item.answerType === 'PHOTO' ? ' · Photo' : ''} · MANDATORY`;
+    if (!section.repeatPerFloor) {
+      return required(section.items).map((item): MandatoryCheck => ({
+        section, key, title: item.prompt, prompt: item.prompt, detail: detail(item),
+        targetIds: [`survey-item-${section.id}-${item.id}`, `survey-note-${section.id}-${item.id}`],
+        done: item.answerType === 'PHOTO'
+          ? item.isAnswered || hasPhoto(section.id, item.id)
+          : itemAnswered(record, section, item, photoKeys),
+      }));
+    }
+    const checks: MandatoryCheck[] = [];
+    const floors = orderFloors(floorsFor(record, section));
+    if (key === 'internal') {
+      const units = localUnitsFor(record, section).filter((unit) => floors.some((floor) => floor.code === unitFloor(unit)));
+      for (const unit of units) {
+        for (const item of required(section.unitItems ?? section.items)) {
+          checks.push({
+            section, key, title: `Unit ${unit.label}: ${item.prompt}`, prompt: item.prompt,
+            detail: detail(item, ` · Floor ${unitFloor(unit)}`),
+            targetIds: [`survey-item-${item.sectionId}-${item.id}-${unit.id}`], floorCode: unitFloor(unit),
+            done: item.answerType === 'PHOTO'
+              ? hasPhoto(section.id, item.id, unitFloor(unit), unit.id)
+              : isItemValueComplete(item, unit.answers[item.id]?.value ?? ''),
+          });
+        }
+      }
+    }
+    const floorItems = (key === 'floorPlans' ? section.floorItems?.length ? section.floorItems : section.items
+      : section.floorItems) ?? NO_ITEMS;
+    const answers = floorAnswersFor(record, section);
+    const suffix = (floorCode: string) => key === 'internal' ? `-${floorCode}` : `-${section.id}-${floorCode}`;
+    for (const floor of floors) {
+      for (const item of required(floorItems)) {
+        checks.push({
+          section, key, title: `${floor.code}: ${item.prompt}`, prompt: item.prompt, detail: detail(item, ` · ${floor.name}`),
+          targetIds: [`survey-item-${item.sectionId}-${item.id}${suffix(floor.code)}`], floorCode: floor.code,
+          done: item.answerType === 'PHOTO'
+            ? hasPhoto(section.id, item.id, floor.code)
+            : isItemValueComplete(item, answers[floor.code]?.[item.id]?.value ?? ''),
+        });
+      }
+    }
+    return checks;
+  });
+}
+
 function sectionProgress(record: BackendSurveyRecord, section: SurveySection, photoKeys: Set<string>) {
   const key = SECTION_KEYS[section.code];
-  const mandatoryCard = key === 'whs' || key === 'bfd';
   const photoAnswered = (item: SurveyItem, floorCode?: string, unitId?: string) =>
     photoKeys.has(`${section.id}:${item.id}:${floorCode ?? ''}:${unitId ?? ''}`);
   const progressItems = section.items;
-  const serverAnswered = (item: SurveyItem) => {
-    if (key === 'nbnDesign' && item.answerType === 'PHOTO') return item.isAnswered || photoAnswered(item);
-    const draft = pendingAnswer(record, section.id, item.id);
-    const completeValue = mandatoryCard ? mandatoryItemComplete : isItemValueComplete;
-    return draft ? completeValue(item, draft.value)
-      : item.options?.length || (mandatoryCard && item.answerType !== 'PHOTO')
-        ? completeValue(item, item.responseValue ?? '') : item.isAnswered;
-  };
+  const serverAnswered = (item: SurveyItem) => itemAnswered(record, section, item, photoKeys);
   const serverCount = progressItems.filter(serverAnswered).length;
   const floors = section.repeatPerFloor ? floorsFor(record, section) : [];
   const units = key === 'internal'
@@ -639,17 +741,9 @@ function sectionProgress(record: BackendSurveyRecord, section: SurveySection, ph
       localAnswered(item, unit.answers[item.id], unitFloor(unit), unit.id)).length, 0);
   const total = (section.repeatPerFloor ? 0 : progressItems.length) +
     floorItems.length * floors.length + unitItems.length * units.length;
-  const requiredMissing =
-    (!section.repeatPerFloor && progressItems.some((item) => item.isRequired && !serverAnswered(item))) ||
-    floors.some((floor) => floorItems.some((item) =>
-      item.isRequired && !localAnswered(item, floorAnswers[floor.code]?.[item.id], floor.code))) ||
-    units.some((unit) => unitItems.some((item) =>
-      item.isRequired && !localAnswered(item, unit.answers[item.id], unitFloor(unit), unit.id)));
   return {
     count,
     total,
-    /** Every required question has an answer on this device: what Next and Submit check, so they work before a save returns. */
-    filled: total > 0 ? !requiredMissing : section.isCompleted,
     /** The step is shown as completed only when the backend says so. */
     done: section.isCompleted,
   };
@@ -738,8 +832,12 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   const location = useLocation();
   const [place] = useState(() => runbookPlace(location.state));
   const [submitError, setSubmitError] = useState('');
-  const [incompleteCards, setIncompleteCards] = useState<string[]>([]);
+  /** Steps with unanswered mandatory questions, shown when Submit is pressed too early. */
+  const [incompleteSections, setIncompleteSections] = useState<{ key: SectionKey; title: string; missing: number }[]>([]);
+  /** Steps whose unanswered mandatory questions show an inline error (after a Pre-flight Fix or a blocked Submit). */
   const [validatedCards, setValidatedCards] = useState<number[]>([]);
+  const showMissing = useCallback((sectionIds: number[]) =>
+    setValidatedCards((cards) => [...new Set([...cards, ...sectionIds])]), []);
   const [record, setRecord] = useState<BackendSurveyRecord>();
   const [error, setError] = useState('');
   const [siteName, setSiteName] = useState(jobRef);
@@ -764,6 +862,10 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   const writeCount = useRef(0);
   const saving = useRef(false);
   const syncedLocalDrafts = useRef(new Map<string, string>());
+  /** Per section (see saveKey): the answers last sent, so neither Next nor background sync sends them twice. */
+  const lastSaves = useRef(new Map<string, string>());
+  /** The survey state a background sync last ran for without sending anything: not synced again until it changes. */
+  const idleRecord = useRef<BackendSurveyRecord | undefined>(undefined);
   const active = useRef(true);
 
   const setCurrent = useCallback((next: BackendSurveyRecord) => {
@@ -896,6 +998,12 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     });
   };
 
+  /** A photo added or removed can change what the server accepts, so the section's answers may be sent again. */
+  const photoChanged = (section: SurveySection) => {
+    const current = recordRef.current;
+    if (current) lastSaves.current.delete(saveKey(current, section));
+  };
+
   const updateLocalUnits = (section: SurveySection, update: (units: LocalSurveyUnit[]) => LocalSurveyUnit[]) =>
     updateLocalDraft(section, (draft) => ({ ...draft, units: update(draft.units) }));
 
@@ -937,6 +1045,8 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     saving.current = true;
     setBusy(true);
     setSyncError('');
+    const started = recordRef.current;
+    let sent = false;
     try {
       await writes.current;
       let current = await backendSurveyRepo.get(userId, jobRef);
@@ -977,15 +1087,13 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       const sections = [...current.survey.sections].sort((a, b) => a.sortOrder - b.sortOrder);
       for (const section of sections) {
         if (requestedSectionId !== undefined && section.id !== requestedSectionId) continue;
-        const answers = section.items
-          .map((item) => pendingAnswer(current!, section.id, item.id))
-          .filter((answer): answer is SurveyAnswer => answer !== undefined);
-        const localDraft = section.repeatPerFloor ? localDraftFor(current, section) : undefined;
-        const localDraftSnapshot = localDraft ? JSON.stringify(localDraft) : undefined;
-        const draftNeedsSync = localDraftSnapshot !== undefined &&
-          syncedLocalDrafts.current.get(`${current.survey.sessionId}:${section.id}`) !== localDraftSnapshot;
-        if (!answers.length && section.id !== requestedSectionId && !draftNeedsSync) continue;
+        const { changed, draftSnapshot: localDraftSnapshot } = sectionChanges(current, section, syncedLocalDrafts.current);
+        if (!changed && requestedSectionId === undefined) continue;
         const cards = cardsForSection(current, section.id);
+        const payload = JSON.stringify(cards);
+        const key = saveKey(current, section);
+        if (!shouldSend(changed, payload, lastSaves.current.get(key), requestedSectionId !== undefined)) continue;
+        sent = true;
         const response = await saveAnswers({
           jobId: current.survey.jobId,
           userId,
@@ -993,7 +1101,10 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
           sectionId: section.id,
           cards,
         }).unwrap().catch(async (reason: unknown) => {
-          const { completion } = reason as { completion?: Record<number, boolean> };
+          const { completion, status } = reason as { completion?: Record<number, boolean>; status?: unknown };
+          // Refused answers are not sent again until they (or the step's photos) change; other failures are retried.
+          if (refusedSave(status)) lastSaves.current.set(key, payload);
+          else lastSaves.current.delete(key);
           if (completion) {
             await backendSurveyRepo.setCompletion(userId, jobRef, current!.survey.sessionId, completion);
             const visible = recordRef.current;
@@ -1001,9 +1112,8 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
           }
           throw reason;
         });
-        if (localDraftSnapshot !== undefined) {
-          syncedLocalDrafts.current.set(`${current.survey.sessionId}:${section.id}`, localDraftSnapshot);
-        }
+        lastSaves.current.set(key, payload);
+        if (localDraftSnapshot !== undefined) syncedLocalDrafts.current.set(key, localDraftSnapshot);
         for (const card of cards) {
           current = await backendSurveyRepo.acknowledge(userId, jobRef, response, card.sectionId, card.answers);
         }
@@ -1034,6 +1144,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       })) {
         throw new Error('Some local answers no longer match the server survey. They remain saved on this device.');
       }
+      if (!sent && requestedSectionId === undefined) idleRecord.current = started;
       return true;
     } catch (reason) {
       if (active.current) setSyncError(message(reason));
@@ -1044,17 +1155,20 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     }
   }, [jobRef, saveAnswers, saveFloorConfiguration, setCurrent, storageError, userId]);
 
-  // Background saves do not disable Submit; wait for local writes after validating the mandatory cards.
+  // Background saves do not disable Submit; wait for local writes after checking every mandatory question.
   const submit = async () => {
     const current = recordRef.current;
     if (!current || !userId || submitting || preparingSubmit) return;
-    const incomplete = current.survey.sections
-      .filter((section) => section.code === 'WHS' || section.code === 'BFD_WIZARD')
-      .filter((section) => !sectionProgress(current, section, photoKeys).filled)
-      .sort((left, right) => left.sortOrder - right.sortOrder);
-    if (incomplete.length) {
+    const missing = mandatoryChecks(current, photoKeys).filter((check) => !check.done);
+    if (missing.length) {
+      const bySection = new Map<number, { key: SectionKey; title: string; missing: number }>();
+      for (const check of missing) {
+        const entry = bySection.get(check.section.id) ?? { key: check.key, title: check.section.title, missing: 0 };
+        bySection.set(check.section.id, { ...entry, missing: entry.missing + 1 });
+      }
       setSubmitError('');
-      setIncompleteCards(incomplete.map((section) => section.title));
+      showMissing([...bySection.keys()]);
+      setIncompleteSections([...bySection.values()]);
       return;
     }
     const pastSurveyDate = current.survey.sections.some((section) => section.code === 'SIGN_OFF' &&
@@ -1081,14 +1195,17 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     }
   };
 
+  // Background sync: only when there is something it would actually send (see shouldSend), so answers the server
+  // refused are not sent again after every Next, and a sync that sends nothing does not start another one.
   useEffect(() => {
     if (!record || isReadOnly(record.survey.status) || !online || busy || syncError || storageError) return;
-    const localDraftNeedsSync = record.survey.sections.some((section) => {
-      if (!section.repeatPerFloor) return false;
-      const draft = localDraftFor(record, section);
-      return !!draft && syncedLocalDrafts.current.get(`${record.survey.sessionId}:${section.id}`) !== JSON.stringify(draft);
+    if (record === idleRecord.current) return;
+    const unsent = record.survey.sections.some((section) => {
+      const { changed } = sectionChanges(record, section, syncedLocalDrafts.current);
+      return changed && shouldSend(changed, JSON.stringify(cardsForSection(record, section.id)),
+        lastSaves.current.get(saveKey(record, section)), false);
     });
-    if (!Object.keys(record.pending).length && !localDraftNeedsSync && !record.pendingFloorConfiguration) return;
+    if (!unsent && !record.pendingFloorConfiguration) return;
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) void sync(); });
     return () => { cancelled = true; };
@@ -1232,64 +1349,29 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     }, 350);
   };
 
-  // Pre-flight also counts evidence blockers that are not rendered as section questions.
-  const outstanding: ChecklistItem[] = [];
-  let preflightTotal = 0;
-  const hasPhoto = (sectionId: number, itemId: number, floorCode?: string, unitId?: string) =>
-    photoKeys.has(`${sectionId}:${itemId}:${floorCode ?? ''}:${unitId ?? ''}`);
-  for (const section of sections) {
-    const key = SECTION_KEYS[section.code];
-    if (key === 'signoff') continue;
-    const base = { groupId: key, groupNo: String(section.sortOrder).padStart(2, '0'), groupTitle: section.title };
-    const detail = (item: SurveyItem, where = '') =>
-      `${section.title}${where}${item.answerType === 'PHOTO' ? ' · Photo' : ''}${item.isRequired ? ' · MANDATORY' : ''}`;
-    const byOrder = (items: SurveyItem[]) => [...items].sort((x, y) => x.sortOrder - y.sortOrder);
-    const floors = section.repeatPerFloor ? orderFloors(floorsFor(record, section)) : [];
-
-    if (!section.repeatPerFloor) {
-      for (const item of byOrder(section.items).filter((entry) => entry.isRequired)) {
-        preflightTotal++;
-        const draft = pendingAnswer(record, section.id, item.id);
-        const done = (draft ? isItemValueComplete(item, draft.value)
-          : (item.options?.length ? isItemValueComplete(item, item.responseValue ?? '') : item.isAnswered)) ||
-          (item.answerType === 'PHOTO' && hasPhoto(section.id, item.id));
-        if (done) continue;
-        outstanding.push({ ...base, title: item.prompt, required: item.isRequired, detail: detail(item),
-          onFix: () => goTo(key, item.prompt, [`survey-item-${section.id}-${item.id}`, `survey-note-${section.id}-${item.id}`]) });
-      }
-    }
-    if (key === 'internal') {
-      const unitItems = byOrder(section.unitItems ?? section.items);
-      for (const unit of localUnitsFor(record, section).filter((entry) => floors.some((floor) => floor.code === unitFloor(entry)))) {
-        for (const item of unitItems.filter((entry) => entry.isRequired)) {
-          preflightTotal++;
-          if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, unitFloor(unit), unit.id) : isAnswered(unit.answers[item.id])) continue;
-          outstanding.push({ ...base, title: `Unit ${unit.label}: ${item.prompt}`, required: item.isRequired, detail: detail(item, ` · Floor ${unitFloor(unit)}`),
-            onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}-${unit.id}`], unitFloor(unit)) });
-        }
-      }
-    }
-    if (section.repeatPerFloor) {
-      const floorItems = byOrder((key === 'floorPlans' ? section.floorItems?.length ? section.floorItems : section.items : section.floorItems) ?? NO_ITEMS);
-      const all = floorAnswersFor(record, section);
-      for (const floor of floors) {
-        for (const item of floorItems.filter((entry) => entry.isRequired)) {
-          preflightTotal++;
-          if (item.answerType === 'PHOTO' ? hasPhoto(section.id, item.id, floor.code) : isAnswered(all[floor.code]?.[item.id])) continue;
-          const suffix = key === 'internal' ? `-${floor.code}` : `-${section.id}-${floor.code}`;
-          outstanding.push({ ...base, title: `${floor.code}: ${item.prompt}`, required: item.isRequired, detail: detail(item, ` · ${floor.name}`),
-            onFix: () => goTo(key, item.prompt, [`survey-item-${item.sectionId}-${item.id}${suffix}`], floor.code) });
-        }
-      }
-    }
-  }
-  const preflightPercent = preflightTotal === 0 ? 100 : Math.round(100 * (preflightTotal - outstanding.length) / preflightTotal);
-  const preflightDone = outstanding.length === 0;
-
   // The steps, in order: the server sections with Pre-flight Validation (built here) just before Sign-off.
   const signoffIndex = sections.findIndex((section) => SECTION_KEYS[section.code] === 'signoff');
   const stepSections: (SurveySection | null)[] = [...sections]; // null = Pre-flight Validation
-  if (SHOW_PREFLIGHT) stepSections.splice(signoffIndex < 0 ? stepSections.length : signoffIndex, 0, null);
+  stepSections.splice(signoffIndex < 0 ? stepSections.length : signoffIndex, 0, null);
+
+  // Pre-flight Validation: the unanswered mandatory questions of every step before Sign-off, grouped by step.
+  const preflightChecks = mandatoryChecks(record, photoKeys).filter((check) => check.key !== 'signoff');
+  const outstanding: ChecklistItem[] = preflightChecks.filter((check) => !check.done).map((check) => ({
+    groupId: check.key,
+    groupNo: String(stepSections.indexOf(check.section) + 1).padStart(2, '0'),
+    groupTitle: check.section.title,
+    title: check.title,
+    required: true,
+    detail: check.detail,
+    onFix: () => {
+      showMissing([check.section.id]);
+      goTo(check.key, check.prompt, check.targetIds, check.floorCode);
+    },
+  }));
+  const preflightPercent = preflightChecks.length === 0 ? 100
+    : Math.round(100 * (preflightChecks.length - outstanding.length) / preflightChecks.length);
+  const preflightDone = outstanding.length === 0;
+
   const stepKey = (section: SurveySection | null): SectionKey => (section ? SECTION_KEYS[section.code] : 'preflight');
   const selected: SectionKey = selectedKey && stepSections.some((section) => stepKey(section) === selectedKey)
     ? selectedKey : next ? SECTION_KEYS[next.code] : stepKey(stepSections[0]);
@@ -1298,7 +1380,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   const isLastStep = selectedIndex === stepSections.length - 1;
   /** undefined on the last step (it submits); null when the next step is Pre-flight Validation. */
   const followingSection = isLastStep ? undefined : stepSections[selectedIndex + 1];
-  const stepsComplete = completeCount + (SHOW_PREFLIGHT && preflightDone ? 1 : 0);
+  const stepsComplete = completeCount + (preflightDone ? 1 : 0);
   const headerSubtitle = [jobRef, siteAddress || (siteName !== jobRef ? siteName : '')].filter(Boolean).join(' · ');
 
   // Survey preview (last step): every step in order with its questions and answers; Pre-flight lists open checks.
@@ -1325,9 +1407,8 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
   const stepItems: StepItem[] = stepSections.map((section) => {
     if (!section) {
       return {
-        key: 'preflight', title: PREFLIGHT_TITLE, status: preflightDone ? 'Ready' : 'Needs attention',
+        key: 'preflight', title: PREFLIGHT_TITLE, status: preflightDone ? 'Ready' : outstandingLabel,
         tone: preflightDone ? 'success' : 'warning', marker: preflightDone ? 'done' : 'number',
-        disabled: !preflightDone,
       };
     }
     const { count, total, done } = sectionProgress(record, section, photoKeys);
@@ -1338,18 +1419,15 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
       status: done ? 'Completed' : `${isNext ? 'Current' : 'Draft'}${total ? ` · ${count}/${total}` : ''}`,
       tone: done ? 'success' : 'neutral',
       marker: done ? 'done' : isNext ? 'current' : 'number',
-      // The list only goes to filled steps and back to the step being worked on; Next opens the others.
-      disabled: !done && !isNext,
     };
   });
 
-  /** Next: WHS and BFD must be complete first; the step is synced and the following step opens. */
+  /**
+   * Next: the step is synced and the following step opens, whether or not its mandatory questions are answered.
+   * Missing answers are collected in Pre-flight Validation and checked again on Submit.
+   */
   const goNext = () => {
     if (followingSection === undefined) return;
-    if (selectedSection && !readOnly && (selected === 'whs' || selected === 'bfd')) {
-      setValidatedCards((cards) => cards.includes(selectedSection.id) ? cards : [...cards, selectedSection.id]);
-      if (!sectionProgress(recordRef.current ?? record, selectedSection, photoKeys).filled) return;
-    }
     if (selectedSection && !readOnly) void sync(selectedSection.id);
     selectStep(stepKey(followingSection));
   };
@@ -1452,7 +1530,8 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
             <div className={unitStyles.unitHeading}><h4>Internal Network questions</h4></div>
             {[...section.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => (
               <InternalQuestion key={item.id} item={item} answer={answerFor(record, section, item)}
-                photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly }}
+                photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key, disabled: readOnly,
+                  onLocalChange: () => photoChanged(section) }}
                 disabled={readOnly}
                 onChange={(answer) => edit(section.id, answer)} />
             ))}
@@ -1469,7 +1548,10 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
                     disabled={readOnly}
                     photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
                       disabled: readOnly, floorCode, unitId: unit.id, unitLabel: unit.label,
-                      onLocalChange: () => updateLocalUnits(section, (units) => units) }}
+                      onLocalChange: () => {
+                        photoChanged(section);
+                        updateLocalUnits(section, (units) => units);
+                      } }}
                     answer={unit.answers[item.id] ?? { itemId: item.id, value: '', isFlagged: false, note: '' }}
                     onChange={(answer) => updateLocalUnits(section, (units) => units.map((entry) =>
                       entry.id === unit.id ? { ...entry, answers: { ...entry.answers, [item.id]: answer } } : entry))} />
@@ -1492,6 +1574,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
                 photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
                   disabled: readOnly, floorCode,
                   onLocalChange: () => {
+                    photoChanged(section);
                     setFloorPhotoRevision((revision) => revision + 1);
                     updateLocalDraft(section, (draft) => draft);
                   } }}
@@ -1524,6 +1607,7 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
                     photoTarget={{ jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
                       disabled: readOnly, floorCode, hideCapture: key === 'floorPlans',
                       onLocalChange: () => {
+                        photoChanged(section);
                         setFloorPhotoRevision((revision) => revision + 1);
                         updateLocalDraft(section, (draft) => draft);
                       } }}
@@ -1544,8 +1628,10 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
                 showNote={NOTE_SECTIONS.has(key)}
                 photoTarget={PHOTO_SECTIONS.has(key) || (key === 'nbnDesign' && item.answerType === 'PHOTO')
                   ? { jobRef, jobId: record.survey.jobId, sessionId: record.survey.sessionId, sectionKey: key,
-                      disabled: readOnly, onLocalChange: key === 'nbnDesign'
-                        ? () => setFloorPhotoRevision((revision) => revision + 1) : undefined }
+                      disabled: readOnly, onLocalChange: () => {
+                        photoChanged(section);
+                        if (key === 'nbnDesign') setFloorPhotoRevision((revision) => revision + 1);
+                      } }
                   : undefined}
                 disabled={readOnly}
                 picker={key === 'signoff' ? pickerKind(item.prompt) : undefined}
@@ -1618,22 +1704,31 @@ function BackendRunbook({ userId, userName, jobRef }: Readonly<{ userId: string;
     >
       <RememberRunbookPlace step={selected} floor={selectedFloor} />
       {previewOpen && (
-        <SurveyPreview jobRef={jobRef} subtitle={headerSubtitle} steps={previewSteps} outstanding={SHOW_PREFLIGHT ? outstanding.length : undefined}
+        <SurveyPreview jobRef={jobRef} subtitle={headerSubtitle} steps={previewSteps} outstanding={outstanding.length}
           onClose={() => {
             setPreviewOpen(false);
             // Tapping a button does not focus it on iPad Safari, so focus is returned to Preview explicitly.
             window.requestAnimationFrame(() => document.getElementById(PREVIEW_BUTTON_ID)?.focus());
           }} />
       )}
-      {incompleteCards.length > 0 && (
+      {incompleteSections.length > 0 && (
         <Modal
           size="sm"
-          title="Complete mandatory sections"
-          onClose={() => setIncompleteCards([])}
-          footer={<Button type="button" onClick={() => setIncompleteCards([])}>OK</Button>}
+          title="Complete mandatory fields"
+          onClose={() => setIncompleteSections([])}
+          footer={incompleteSections.some((entry) => entry.key !== 'signoff') ? (
+            <>
+              <Button type="button" variant="outline" onClick={() => setIncompleteSections([])}>OK</Button>
+              <Button type="button" onClick={() => { setIncompleteSections([]); selectStep('preflight'); }}>
+                Review in {PREFLIGHT_TITLE}
+              </Button>
+            </>
+          ) : <Button type="button" onClick={() => setIncompleteSections([])}>OK</Button>}
         >
-          <p>Please complete the mandatory answers in these sections before submitting:</p>
-          <ul>{incompleteCards.map((title) => <li key={title}>{title}</li>)}</ul>
+          <p>The survey cannot be submitted yet. Please complete the mandatory fields in these sections:</p>
+          <ul>{incompleteSections.map((entry) => (
+            <li key={entry.key}>{entry.title} · {entry.missing} missing</li>
+          ))}</ul>
         </Modal>
       )}
       {submitError && <Callout tone="danger">Could not submit the survey: {submitError}</Callout>}

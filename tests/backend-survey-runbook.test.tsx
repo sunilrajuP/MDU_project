@@ -1,5 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -128,17 +128,9 @@ async function findStep(name: string | RegExp) {
   return within(await stepsNav()).findByRole('button', { name });
 }
 
-/**
- * Test shortcut to any step. The list locks unfilled steps, so for those this calls the button's own handler
- * directly: these tests are about what a step contains, not about how the surveyor gets there.
- */
+/** Opens a step from the steps list (every step can be opened from there). */
 function showStep(button: HTMLElement) {
-  if (!(button as HTMLButtonElement).disabled) {
-    fireEvent.click(button);
-    return;
-  }
-  const props = Object.keys(button).find((key) => key.startsWith('__reactProps$'))!;
-  act(() => (button as unknown as Record<string, { onClick: () => void }>)[props].onClick());
+  fireEvent.click(button);
 }
 
 /** Shows a survey step in the main column. */
@@ -192,16 +184,18 @@ afterEach(() => {
 });
 
 describe('backend survey runbook', () => {
-  it('locks unfilled steps in the list and goes back with Previous', async () => {
+  it('opens any step from the list, finished or not, and goes back with Previous', async () => {
     const data = survey();
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
     const buttons = within(await stepsNav()).getAllByRole('button');
-    expect(buttons[0]).toHaveProperty('disabled', false);
-    expect(buttons[buttons.length - 1]).toHaveProperty('disabled', true);
+    // Nothing is finished yet: every step, Pre-flight Validation included (last here, as there is no Sign-off), opens.
+    expect(buttons[buttons.length - 1].textContent).toContain('Pre-flight Validation');
+    for (const button of buttons) expect(button).toHaveProperty('disabled', false);
     expect(screen.queryByRole('button', { name: 'Previous' })).toBeNull();
 
-    showStep(buttons[1]);
+    fireEvent.click(buttons[1]);
+    expect(buttons[1].getAttribute('aria-current')).toBe('step');
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     expect(within(await stepsNav()).getAllByRole('button')[0].getAttribute('aria-current')).toBe('step');
   });
@@ -273,13 +267,12 @@ describe('backend survey runbook', () => {
     }
   });
 
-  it('shows missing field errors on save for WHS and BFD and advances when completed', async () => {
+  it('moves past unanswered WHS and BFD questions and lists them by step in Pre-flight Validation', async () => {
     const data = survey();
     data.sections[0].items = [
       data.sections[0].items[0],
       { ...data.sections[0].items[0], id: 13, prompt: 'Site details', answerType: 'TEXT', sortOrder: 2 },
     ];
-    data.sections[0].items[0].isRequired = false;
     data.sections[1].sortOrder = 3;
     data.sections.push({
       ...data.sections[0], id: 2, code: 'BFD_WIZARD', title: 'BFD Selection Wizard', sortOrder: 2,
@@ -291,47 +284,86 @@ describe('backend survey runbook', () => {
         ],
       }],
     });
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith('/answers') && init?.method === 'PUT') {
-        acceptCards(data, JSON.parse(String(init.body)) as SurveyCardAnswers[]);
-      }
-      return Response.json(data);
-    }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(data)));
     renderPage(makeStore());
     await openStep(/WHS Check/);
     setSimulatedOffline(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    const ppe = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
-    expect(ppe.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getAllByText('Please answer this question.')).toHaveLength(2);
-    expect(screen.getByRole('textbox', { name: /Site details/ }).getAttribute('aria-invalid')).toBe('true');
-    expect(currentStep(/WHS Check/)).toBeTruthy();
-    fireEvent.click(within(ppe).getByRole('radio', { name: 'No' }));
-    fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: '  ' } });
-    expect(screen.getAllByText('Please answer this question.')).toHaveLength(1);
-    fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: 'Checked' } });
-    expect(screen.queryByText('Please answer this question.')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+
+    // Next no longer stops on missing mandatory answers or flags them.
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await findCurrentStep(/BFD Selection Wizard/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getAllByText('Please complete this field.')).toHaveLength(2);
-    fireEvent.change(screen.getByRole('textbox', { name: /Residential/ }), { target: { value: '0' } });
-    await waitFor(async () => {
-      const saved = await backendSurveyRepo.get('7', 'MDU-000006');
-      expect(saved?.pending['2:21']?.value).toContain('"residential":"0"');
-    });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByRole('textbox', { name: /Residential/ }).getAttribute('aria-invalid')).toBeNull();
-    expect(screen.getByRole('textbox', { name: /Commercial/ }).getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByText('Please complete this field.')).toBeTruthy();
-    fireEvent.change(screen.getByRole('textbox', { name: /Commercial/ }), { target: { value: '2' } });
-    expect(screen.queryByText('Please complete this field.')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+    expect(screen.queryByText('Field is required.')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await findCurrentStep(/Internal Network/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/Pre-flight Validation/)).toBeTruthy();
+
+    // Pre-flight lists every unanswered mandatory question, grouped by step.
+    expect(screen.getByRole('heading', { name: '3 items outstanding' })).toBeTruthy();
+    const whs = screen.getByRole('region', { name: 'WHS Check outstanding items' });
+    expect(within(whs).getByText('2 to fix')).toBeTruthy();
+    const bfd = screen.getByRole('region', { name: 'BFD Selection Wizard outstanding items' });
+    expect(within(bfd).getByText('1 to fix')).toBeTruthy();
+
+    // Fix opens the step with the missing fields flagged.
+    fireEvent.click(within(whs).getByRole('button', { name: 'Fix: Site details' }));
+    expect(await findCurrentStep(/WHS Check/)).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: /Site details/ }).getAttribute('aria-invalid')).toBe('true');
+    const ppe = screen.getByRole('radiogroup', { name: 'PPE confirmed?' });
+    expect(ppe.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.click(within(ppe).getByRole('radio', { name: 'No' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Site details/ }), { target: { value: 'Checked' } });
+    expect(screen.queryByText('Field is required.')).toBeNull();
+
+    // Pre-flight opens from the steps list while items are outstanding, and now only lists BFD.
+    const outstandingStep = await findStep(/Pre-flight Validation\s*1 item outstanding/);
+    expect(outstandingStep).toHaveProperty('disabled', false);
+    fireEvent.click(outstandingStep);
+    expect(await screen.findByRole('heading', { name: '1 item outstanding' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'WHS Check outstanding items' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('region', { name: 'BFD Selection Wizard outstanding items' }))
+      .getByRole('button', { name: 'Fix: Unit counts' }));
+    expect(await findCurrentStep(/BFD Selection Wizard/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: /Residential/ }), { target: { value: '4' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /Commercial/ }), { target: { value: '2' } });
+
+    // And still opens once every mandatory question is answered.
+    const readyStep = await findStep(/Pre-flight Validation\s*Ready/);
+    expect(readyStep).toHaveProperty('disabled', false);
+    fireEvent.click(readyStep);
+    expect(await findCurrentStep(/Pre-flight Validation/)).toBeTruthy();
+    expect(screen.getByText('All mandatory checks pass. The survey is ready for sign-off.')).toBeTruthy();
+  });
+
+  it('blocks submit on missing Sign-off fields and flags them in place', async () => {
+    const data = survey();
+    data.sections[0].items = [{ ...data.sections[0].items[0], responseValue: 'false', isAnswered: true }];
+    data.sections.push({
+      ...data.sections[0], id: 9, code: 'SIGN_OFF', title: 'Surveyor Sign-off & Submit', sortOrder: 9,
+      items: [{ ...data.sections[0].items[0], id: 91, sectionId: 9, prompt: 'Sign-off comments', answerType: 'TEXT',
+        responseValue: null, isAnswered: false }],
+    });
+    const submitted = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/submit')) submitted();
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    const preflight = await findStep(/Pre-flight Validation/);
+    expect(preflight.textContent).toContain('Ready');
+    fireEvent.click(submitButton());
+
+    const dialog = await screen.findByRole('dialog', { name: 'Complete mandatory fields' });
+    expect(within(dialog).getByText(/Surveyor Sign-off & Submit · 1 missing/)).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: /Review in Pre-flight Validation/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    const comments = screen.getByRole('textbox', { name: /Sign-off comments/ });
+    expect(comments.getAttribute('aria-invalid')).toBe('true');
+    expect(submitted).not.toHaveBeenCalled();
+
+    fireEvent.change(comments, { target: { value: 'All good' } });
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce());
   });
 
   it.each(['WHS', 'BFD_WIZARD', 'both'])('blocks submit with a warning when %s is incomplete', async (code) => {
@@ -365,11 +397,15 @@ describe('backend survey runbook', () => {
     await findStep(/WHS Check/);
     fireEvent.click(submitButton());
 
-    const dialog = await screen.findByRole('dialog', { name: 'Complete mandatory cards' });
-    for (const section of incomplete) expect(within(dialog).getByText(section.title)).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Complete mandatory fields' });
+    for (const section of incomplete) expect(within(dialog).getByText(new RegExp(`${section.title} · 1 missing`))).toBeTruthy();
     expect(submitted).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Review in Pre-flight Validation' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await findCurrentStep(/Pre-flight Validation/)).toBeTruthy();
+    for (const section of incomplete) {
+      expect(screen.getByRole('region', { name: `${section.title} outstanding items` })).toBeTruthy();
+    }
   });
 
   it('allows submission after fixing both mandatory cards using the latest local answers', async () => {
@@ -734,6 +770,71 @@ describe('backend survey runbook', () => {
     await waitFor(() => expect(step.textContent).toContain('Completed'));
     showStep(step);
     expect(screen.getByText('2 of 2 answered')).toBeTruthy();
+  });
+
+  it('does not send a step again on Next once its answers are auto-saved', async () => {
+    const data = survey();
+    const requests: SurveyCardAnswers[][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push(cards);
+        acceptCards(data, cards);
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    await openStep(/WHS Check/);
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/Internal Network/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(requests).toHaveLength(1);
+  });
+
+  it('does not send answers the server refused again until they change', async () => {
+    const data = survey();
+    data.sections[1].repeatPerFloor = false;
+    const requests: SurveyCardAnswers[][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/answers') && init?.method === 'PUT') {
+        const cards = JSON.parse(String(init.body)) as SurveyCardAnswers[];
+        requests.push(cards);
+        if (cards[0].sectionId === 1) return Response.json({ message: 'Photo evidence required' }, { status: 422 });
+        acceptCards(data, cards);
+      }
+      return Response.json(data);
+    }));
+    renderPage(makeStore());
+    await openStep(/WHS Check/);
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'Yes' }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+
+    // Next on the refused step sends nothing: the server already refused exactly these answers.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/Internal Network/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', false));
+    expect(requests).toHaveLength(1);
+
+    // Next on the following step saves only that step; the refused answers are not sent again after it.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await findCurrentStep(/Pre-flight Validation/)).toBeTruthy();
+    await waitFor(() => expect(requests).toHaveLength(2));
+    expect(requests[1][0].sectionId).toBe(4);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(requests).toHaveLength(2);
+
+    // Changed answers are sent again, once.
+    await openStep(/WHS Check/);
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'PPE confirmed?' })).getByRole('radio', { name: 'No' }));
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(requests[2][0].answers.find((answer) => answer.itemId === 11)?.value).toBe('false');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(requests).toHaveLength(3);
   });
 
   it('saves the selected section before unrelated pending sections', async () => {
@@ -2310,9 +2411,11 @@ describe('backend survey runbook', () => {
   it('accepts a server echo of floor photo answers with null unit IDs', async () => {
     const data = survey();
     data.sections[0].items.forEach((item) => Object.assign(item, { responseValue: 'true', isAnswered: true }));
+    // Optional, so the unanswered floor photo and unit question do not hold Submit back.
+    data.sections[1].items[0].isRequired = false;
     data.sections[1].floorItems = [{
       id: 50, sectionId: 4, code: 'FLOOR_PHOTO', prompt: 'Floor photo', answerType: 'PHOTO',
-      isRequired: true, minPhotos: 1, flagOn: null, sortOrder: 1, responseValue: null,
+      isRequired: false, minPhotos: 1, flagOn: null, sortOrder: 1, responseValue: null,
       isAnswered: false, isFlagged: false, note: null,
     }];
     let submitted = false;

@@ -125,16 +125,8 @@ $timeline-width: 3px;
   text-align: left;
   cursor: pointer;
 
-  &:disabled {
-    cursor: not-allowed;
-  }
-
-  &:disabled .text {
-    opacity: 0.55;
-  }
-
   @media (hover: hover) {
-    &:hover:not(.selected, :disabled) {
+    &:hover:not(.selected) {
       background: $color-surface-raised;
     }
   }
